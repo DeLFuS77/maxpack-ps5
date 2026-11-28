@@ -4,7 +4,8 @@
 use crate::images::{fnv1a32, MOUNT_BASE};
 use crate::mounter::display_name;
 use crate::titles::valid_tid;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
 /// Where the records of our mounts live, one file per mount name.
 pub const STATE_DIR: &str = "/data/maxpack/image-mounts";
@@ -37,6 +38,12 @@ pub fn parse_record(text: &str) -> Option<(i32, String)> {
     Some((unit, image.to_string()))
 }
 
+/// Whether `image`'s record reads back as this very path: an absolute path with no line break or NUL. An image
+/// whose record would not is never mounted (its mount could never be found again).
+pub fn recordable(image: &str) -> bool {
+    parse_record(&record_text(0, image)).is_some_and(|(_, i)| i == image)
+}
+
 /// The unit of a `/dev/lvd<digits>` source.
 pub fn unit_of(from: &str) -> Option<i32> {
     let digits = from.strip_prefix("/dev/lvd")?;
@@ -55,12 +62,39 @@ pub enum Live {
     Dead,
 }
 
+/// What statfs said at one of our mount points.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Statfs {
+    /// It answered: the mount holding the path (`f_mntonname`, `f_mntfromname`).
+    Answer { on: String, from: String },
+    /// ENOENT: the folder is missing.
+    Missing,
+    /// Any other error.
+    Failed,
+}
+
+/// `Live` at our mount point `mp`. A statfs error is a dead mount only while the mount table (`on`, `from`) still
+/// lists `mp` itself: mounted this boot, its drive gone. A missing folder, statfs reporting another filesystem (the
+/// parent's), or a statfs error at a path the table does not list, is nothing mounted; so a record from before a
+/// reboot never gets its unit detached.
+pub fn live_of(mp: &str, statfs: &Statfs, table: &[(String, String)]) -> Live {
+    match statfs {
+        Statfs::Answer { on, from } if on == mp => Live::Mounted(from.clone()),
+        Statfs::Answer { .. } | Statfs::Missing => Live::Absent,
+        Statfs::Failed if table.iter().any(|(on, _)| on == mp) => Live::Dead,
+        Statfs::Failed => Live::Absent,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MountAction {
     Reuse,
     Mount,
     ReleaseOther,
     ReleaseDead,
+    /// Our live mount of this image, but the file is not the one this run mounted or first reused (rewritten at the
+    /// same path): its titles unmounted, released and mounted again.
+    ReleaseChanged,
 }
 
 /// A live mount is reused only when it is the recorded unit holding this very image; anything
@@ -76,6 +110,17 @@ pub fn decide(live: &Live, record: Option<&(i32, String)>, image: &str) -> Mount
     }
 }
 
+/// `decide`, knowing the image's (size, mtime) when this run mounted it or first reused it (`seen`) and now: a reuse
+/// whose file is no longer that one (an FTP re-upload at the same path) is `ReleaseChanged`. Equality only: the
+/// console's clock may be years off. A mount first seen in this run (an earlier copy's) cannot tell, and is reused.
+pub fn decide_seen(live: &Live, record: Option<&(i32, String)>, image: &str, seen: Option<(u64, i64)>, now: (u64, i64))
+    -> MountAction {
+    match decide(live, record, image) {
+        MountAction::Reuse if seen.is_some_and(|s| s != now) => MountAction::ReleaseChanged,
+        action => action,
+    }
+}
+
 /// The unit to detach after unmounting. A live mount's own unit wins; with nothing mounted the
 /// record is from before a reboot and its number may be another device's now; a dead mount was
 /// attached this boot, so its recorded unit is ours.
@@ -84,6 +129,121 @@ pub fn unit_to_detach(live: &Live, record: Option<i32>) -> Option<i32> {
         Live::Mounted(from) => unit_of(from),
         Live::Absent => None,
         Live::Dead => record,
+    }
+}
+
+/// The unit releasing `mp` detaches: `unit_to_detach`, with a dead mount's recorded unit only when the mount table's
+/// row at `mp` names that same unit (proof the record is this mount's).
+pub fn unit_to_release(mp: &str, live: &Live, record: Option<i32>, table: &[(String, String)]) -> Option<i32> {
+    let record = match live {
+        Live::Dead => record.filter(|u| table.iter().any(|(on, from)| on == mp && unit_of(from) == Some(*u))),
+        Live::Mounted(_) | Live::Absent => record,
+    };
+    unit_to_detach(live, record)
+}
+
+/// Whether `unit` still backs a mount of `table` (read after the unmount): it is not detached then.
+pub fn backs_a_mount(unit: i32, table: &[(String, String)]) -> bool {
+    table.iter().any(|(_, from)| unit_of(from) == Some(unit))
+}
+
+/// The mount failures of the scan's passes, by image path. One is believed when the next pass fails again for the
+/// same file (size and mtime equal; the messages may differ, a unit number in them); a believed one is not tried
+/// again while the file stays as it is. A path a pass did not try is forgotten at its end, so an image whose drive
+/// was unplugged is tried again when it is back.
+pub struct MountFailures<P> {
+    /// (size, mtime, why) of each believed failure.
+    believed: HashMap<P, (u64, i64, String)>,
+    /// The failures not believed yet, of this pass and of the last one: (size, mtime).
+    pending: HashMap<P, (u64, i64)>,
+    last: HashMap<P, (u64, i64)>,
+    /// The paths tried this pass.
+    seen: HashSet<P>,
+}
+
+impl<P: Eq + Hash + Clone> MountFailures<P> {
+    pub fn new() -> Self {
+        MountFailures { believed: HashMap::new(), pending: HashMap::new(), last: HashMap::new(), seen: HashSet::new() }
+    }
+
+    /// The believed failure of `path` while its size and mtime stay: it is not tried again then. Either way the path
+    /// counts as tried this pass.
+    pub fn believed(&mut self, path: &P, size: u64, mtime: i64) -> Option<String> {
+        self.seen.insert(path.clone());
+        match self.believed.get(path) {
+            Some((s, m, why)) if *s == size && *m == mtime => Some(why.clone()),
+            Some(_) => {
+                self.believed.remove(path);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// A failure of this pass: true when it is believed now (the last pass failed for the same size and mtime).
+    pub fn failed(&mut self, path: P, size: u64, mtime: i64, why: String) -> bool {
+        self.seen.insert(path.clone());
+        if self.last.get(&path) == Some(&(size, mtime)) {
+            self.pending.remove(&path);
+            self.believed.insert(path, (size, mtime, why));
+            return true;
+        }
+        self.pending.insert(path, (size, mtime));
+        false
+    }
+
+    /// A mount that worked: the path's failures are forgotten.
+    pub fn mounted(&mut self, path: &P) {
+        self.seen.insert(path.clone());
+        self.believed.remove(path);
+        self.pending.remove(path);
+    }
+
+    /// Ends a scan pass: the paths it did not try are forgotten, and so are the last pass's failures; this pass's are
+    /// believed if the next pass fails again.
+    pub fn end_pass(&mut self) {
+        let seen = std::mem::take(&mut self.seen);
+        self.believed.retain(|p, _| seen.contains(p));
+        self.last = std::mem::take(&mut self.pending);
+    }
+}
+
+impl<P: Eq + Hash + Clone> Default for MountFailures<P> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Lines a pass may meet again each time (a busy release, a mount at our mount point that is not ours or dead, the
+/// mount table not readable): one per key, logged only when its text changes.
+#[derive(Default)]
+pub struct Repeats {
+    last: Vec<(String, String)>,
+}
+
+impl Repeats {
+    pub const fn new() -> Self {
+        Repeats { last: Vec::new() }
+    }
+
+    /// Whether `line` is new for `key` (log it then); it becomes the key's last line.
+    pub fn changed(&mut self, key: &str, line: &str) -> bool {
+        match self.last.iter_mut().find(|(k, _)| k == key) {
+            Some((_, last)) if last == line => false,
+            Some((_, last)) => {
+                *last = line.to_string();
+                true
+            }
+            None => {
+                self.last.push((key.to_string(), line.to_string()));
+                true
+            }
+        }
+    }
+
+    /// What `key` stood for is over: its next line is logged again.
+    pub fn reset(&mut self, key: &str) {
+        self.last.retain(|(k, _)| k != key);
     }
 }
 
@@ -250,6 +410,121 @@ mod tests {
         assert_eq!(one(format!("/mnt/shadowmnt/x_{h}"), "/mnt/usb0/x"), None);               // not a device
         assert_eq!(one(format!("/mnt/shadowmnt/a/x_{h}"), "/dev/lvd2"), None);               // not directly in a base
         assert_eq!(one(format!("/mnt/shadowmnt/x_{h}x"), "/dev/lvd2"), None);
+    }
+    #[test] fn recordable_paths() {
+        for ok in [IMG, "/data/homebrew/\u{65e5}\u{672c}.exfat", "/mnt/usb0/a b [x].EXFAT"] { assert!(recordable(ok), "{ok}"); }
+        // A line break would cut the record, and a trailing one is dropped on reading: never read back as it is.
+        for bad in ["/mnt/usb0/a\nb.exfat", "/mnt/usb0/a.exfat\n", "/mnt/usb0/a\0b.exfat", "rel.exfat", ""] {
+            assert!(!recordable(bad), "{bad:?}");
+        }
+    }
+    #[test] fn live_from_statfs_and_the_table() {
+        let mp = "/mnt/maxpack/CopperValePPSA01234_566e046e";
+        let ans = |on: &str, from: &str| Statfs::Answer { on: on.into(), from: from.into() };
+        let listed = t(&[(mp, "/dev/lvd3")]);
+        assert_eq!(live_of(mp, &ans(mp, "/dev/lvd3"), &[]), Live::Mounted("/dev/lvd3".into()));
+        // statfs reports the parent's filesystem, or the folder is missing: nothing is mounted, the table aside.
+        assert_eq!(live_of(mp, &ans("/mnt", "/dev/md0"), &listed), Live::Absent);
+        assert_eq!(live_of(mp, &Statfs::Missing, &listed), Live::Absent);
+        // A statfs error is a dead mount only while the table lists the mount point itself.
+        assert_eq!(live_of(mp, &Statfs::Failed, &listed), Live::Dead);
+        assert_eq!(live_of(mp, &Statfs::Failed, &[]), Live::Absent);
+        let (x, sub) = (format!("{mp}x"), format!("{mp}/sub"));
+        let near = t(&[(&x, "/dev/lvd3"), (&sub, "/dev/lvd3"), ("/mnt/maxpack", "/dev/lvd3")]);
+        assert_eq!(live_of(mp, &Statfs::Failed, &near), Live::Absent);
+    }
+    #[test] fn units_released() {
+        let mp = "/mnt/maxpack/CopperValePPSA01234_566e046e";
+        let m = |f: &str| Live::Mounted(f.into());
+        assert_eq!(unit_to_release(mp, &m("/dev/lvd7"), Some(3), &[]), Some(7));
+        assert_eq!(unit_to_release(mp, &m("/dev/md1"), Some(3), &[]), None);
+        assert_eq!(unit_to_release(mp, &Live::Absent, Some(3), &t(&[(mp, "/dev/lvd3")])), None);  // a record from before a reboot
+        // A dead mount's recorded unit only when the table's row at the mount point names that same unit.
+        assert_eq!(unit_to_release(mp, &Live::Dead, Some(3), &t(&[(mp, "/dev/lvd3")])), Some(3));
+        assert_eq!(unit_to_release(mp, &Live::Dead, Some(3), &t(&[(mp, "/dev/lvd4")])), None);
+        assert_eq!(unit_to_release(mp, &Live::Dead, Some(3), &t(&[("/mnt/shadowmnt/x_566e046e", "/dev/lvd3")])), None);
+        assert_eq!(unit_to_release(mp, &Live::Dead, Some(3), &t(&[(mp, "/mnt/usb0/x")])), None);
+        assert_eq!(unit_to_release(mp, &Live::Dead, None, &t(&[(mp, "/dev/lvd3")])), None);
+        assert_eq!(unit_to_release(mp, &Live::Dead, Some(3), &[]), None);
+    }
+    #[test] fn units_still_in_use() {
+        let table = t(&[("/mnt/shadowmnt/x_566e046e", "/dev/lvd3"), ("/mnt/usb0", "/dev/da0s1"),
+            ("/system_ex/app/PPSA01234", "/mnt/x")]);
+        assert!(backs_a_mount(3, &table));
+        for unit in [0, 4, 31] { assert!(!backs_a_mount(unit, &table), "{unit}"); }
+        assert!(!backs_a_mount(3, &[]));
+    }
+    #[test] fn reuse_of_a_changed_image() {
+        let (rec, live) = ((7, IMG.to_string()), Live::Mounted("/dev/lvd7".into()));
+        let d = |seen, now| decide_seen(&live, Some(&rec), IMG, seen, now);
+        // First seen in this run (an earlier copy's mount): reused; the same size and mtime since: reused.
+        assert_eq!(d(None, (100, 5)), MountAction::Reuse);
+        assert_eq!(d(Some((100, 5)), (100, 5)), MountAction::Reuse);
+        // Another size or mtime, either way (only equality counts: the console clock may be years off).
+        for now in [(101, 5), (100, 6), (100, 4), (0, 5)] { assert_eq!(d(Some((100, 5)), now), MountAction::ReleaseChanged, "{now:?}"); }
+        // Only a reuse is affected.
+        assert_eq!(decide_seen(&Live::Absent, Some(&rec), IMG, Some((1, 1)), (2, 2)), MountAction::Mount);
+        assert_eq!(decide_seen(&Live::Dead, Some(&rec), IMG, Some((1, 1)), (2, 2)), MountAction::ReleaseDead);
+        assert_eq!(decide_seen(&Live::Mounted("/dev/lvd8".into()), Some(&rec), IMG, Some((1, 1)), (1, 1)), MountAction::ReleaseOther);
+    }
+    #[test] fn mount_failures_believed_on_the_next_pass() {
+        let (a, b) = ("/mnt/usb0/a.exfat", "/data/homebrew/b.exfat");
+        let mut m: MountFailures<&str> = MountFailures::new();
+        assert_eq!(m.believed(&a, 10, 5), None);
+        assert!(!m.failed(a, 10, 5, "lvd attach: Operation not permitted".into()));
+        m.end_pass();
+        // The next pass fails again for the same file, with another message (a unit number in it): believed.
+        assert_eq!(m.believed(&a, 10, 5), None);
+        assert!(m.failed(a, 10, 5, "nmount exfatfs /dev/lvd4 -> x: Invalid argument".into()));
+        m.end_pass();
+        assert_eq!(m.believed(&a, 10, 5).as_deref(), Some("nmount exfatfs /dev/lvd4 -> x: Invalid argument"));
+        m.end_pass();
+        assert!(m.believed(&a, 10, 5).is_some());
+        // The file changed: tried again, and the old belief is gone.
+        assert_eq!(m.believed(&a, 11, 5), None);
+        assert_eq!(m.believed(&a, 10, 5), None);
+        // Another size or mtime in the next pass, or a pass in between that did not fail, is a first failure again.
+        for (size, mtime) in [(11, 5), (10, 6)] {
+            let mut m: MountFailures<&str> = MountFailures::new();
+            m.failed(a, 10, 5, "x".into());
+            m.end_pass();
+            assert!(!m.failed(a, size, mtime, "x".into()), "{size} {mtime}");
+        }
+        let mut m: MountFailures<&str> = MountFailures::new();
+        m.failed(a, 10, 5, "x".into());
+        m.end_pass();
+        assert_eq!(m.believed(&a, 10, 5), None);   // tried, not failed (MaxPack did not mount then)
+        m.end_pass();
+        assert!(!m.failed(a, 10, 5, "x".into()));
+        // A mount that works forgets the failures.
+        let mut m: MountFailures<&str> = MountFailures::new();
+        m.failed(a, 10, 5, "x".into());
+        m.mounted(&a);
+        m.end_pass();
+        assert!(!m.failed(a, 10, 5, "x".into()));
+        // A path a pass did not try is forgotten (a drive unplugged and back is tried again).
+        let mut m: MountFailures<&str> = MountFailures::new();
+        m.failed(a, 10, 5, "x".into());
+        m.failed(b, 20, 5, "y".into());
+        m.end_pass();
+        m.failed(a, 10, 5, "x".into());
+        m.failed(b, 20, 5, "y".into());
+        m.end_pass();
+        assert!(m.believed(&b, 20, 5).is_some());
+        m.end_pass();
+        assert_eq!(m.believed(&a, 10, 5), None);
+        assert!(m.believed(&b, 20, 5).is_some());
+    }
+    #[test] fn repeated_lines() {
+        let mut r = Repeats::new();
+        assert!(r.changed("release /mnt/maxpack/A_00000001", "busy"));
+        assert!(!r.changed("release /mnt/maxpack/A_00000001", "busy"));
+        assert!(r.changed("release /mnt/maxpack/B_00000002", "busy"));
+        assert!(r.changed("release /mnt/maxpack/A_00000001", "gone"));
+        assert!(r.changed("release /mnt/maxpack/A_00000001", "busy"));
+        r.reset("release /mnt/maxpack/A_00000001");
+        assert!(r.changed("release /mnt/maxpack/A_00000001", "busy"));
+        assert!(!r.changed("release /mnt/maxpack/B_00000002", "busy"));
     }
     #[test] fn foreign_by_drive() {
         let imgs = ["/mnt/usb0/homebrew/a.exfat".to_string(), IMG.replace("usb0", "usb1")];   // the second's fnv1a32: 5f0697f7
