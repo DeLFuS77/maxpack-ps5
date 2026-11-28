@@ -57,7 +57,8 @@ pub struct ScanResult {
     /// Sources still being copied (stability_wait_seconds): path and title id when known.
     /// Skipped this pass, but not gone: the caller keeps their entry, registration and cache.
     pub unstable: Vec<(PathBuf, Option<String>)>,
-    /// ShadowMountPlus disk images where a source could be: listed, never mounted (design stage 3).
+    /// Disk images where a source could be: the ShadowMountPlus kinds, listed and never mounted (design stage 3),
+    /// and each `.exfat`, read without mounting it, with its title id or why MaxPack does not play it.
     pub images: Vec<Image>,
     /// .p5z files the engine refuses (cut short, damaged, too many volumes): not games.
     pub unplayable: Vec<(PathBuf, Unplayable)>,
@@ -68,8 +69,14 @@ pub struct ScanResult {
 pub struct Image {
     pub path: PathBuf,
     pub kind: &'static str,
-    /// From a `[PPSA01234]` in the file name; None without one.
+    /// From an `.exfat`'s own param.json once it was read, else from a `[PPSA01234]` in the file name; None
+    /// without one.
     pub title_id: Option<String>,
+    /// Why MaxPack does not play this `.exfat`: "not_exfat", "unreadable", "no_game", "bad_param" or
+    /// "mount_failed". None for one it plays and for every other format.
+    pub code: Option<&'static str>,
+    /// The English reason of `code`.
+    pub detail: Option<String>,
 }
 
 /// Seconds since the youngest max(mtime, ctime) of `paths` when that is under `wait` (SMP
@@ -229,6 +236,14 @@ fn scan_error(result: &mut ScanResult, path: PathBuf, error: impl std::fmt::Disp
     result.errors.push((path, message));
 }
 
+/// An `.exfat` MaxPack does not play: in `images` with `code` and `detail` (the page and the PC learn why there,
+/// not from `errors`), its title id from its file name, and logged once.
+fn image_refused(result: &mut ScanResult, path: PathBuf, name: &str, code: &'static str, why: String) {
+    log_once(&path, &format!("cannot be played ({code}): {why}"));
+    let title_id = maxpack_logic::images::bracket_title_id(name).map(str::to_string);
+    result.images.push(Image { path, kind: "exfat", title_id, code: Some(code), detail: Some(why) });
+}
+
 /// Logs only new or changed messages per path: a bad entry would otherwise log every scan.
 fn log_once(path: &Path, message: &str) {
     let logged = LOGGED.get_or_init(|| Mutex::new(HashMap::new()));
@@ -353,9 +368,38 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
             }
         };
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        // An .exfat, before the other images: read without mounting it (crate::image::probe) and listed with the
+        // title id of its param.json, or with why MaxPack does not play it.
+        if metadata.is_file() && maxpack_logic::images::is_exfat_name(&name) {
+            use crate::image::{Probe, ProbeError};
+            use std::os::unix::fs::MetadataExt;
+            // A half-copied image is not read.
+            if let Some(age) = still_written(std::slice::from_ref(&path), stability_wait) {
+                skip_unstable(&mut result, path, None, age);
+                continue;
+            }
+            let probe: Probe = match crate::image::probe(&path, metadata.len(), metadata.mtime()) {
+                Ok(probe) => probe,
+                Err(ProbeError::Refused { code, why }) => {
+                    image_refused(&mut result, path, &name, code, why);
+                    continue;
+                }
+                Err(ProbeError::Io(e)) => {
+                    image_refused(&mut result, path, &name, "unreadable", e.to_string());
+                    continue;
+                }
+            };
+            match parse_param(&probe.param) {
+                Ok((title_id, _, _)) => {
+                    result.images.push(Image { path, kind: "exfat", title_id: Some(title_id), code: None, detail: None });
+                }
+                Err(e) => image_refused(&mut result, path, &name, "bad_param", e.to_string()),
+            }
+            continue;
+        }
         if let Some(kind) = metadata.is_file().then(|| maxpack_logic::images::smp_image_kind(&name)).flatten() {
             let title_id = maxpack_logic::images::bracket_title_id(&name).map(str::to_string);
-            result.images.push(Image { path, kind, title_id });
+            result.images.push(Image { path, kind, title_id, code: None, detail: None });
             continue;
         }
         let (kind, size, param) = if metadata.is_file()
@@ -479,8 +523,10 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
     result.games.sort_by(|a, b| a.title_name.cmp(&b.title_name));
     // A fixed error that comes back is logged again.
     if let Some(logged) = LOGGED.get() {
-        let errors: HashSet<&PathBuf> =
-            result.errors.iter().map(|(p, _)| p).chain(result.unplayable.iter().map(|(p, _)| p)).collect();
+        let errors: HashSet<&PathBuf> = result.errors.iter().map(|(p, _)| p)
+            .chain(result.unplayable.iter().map(|(p, _)| p))
+            .chain(result.images.iter().filter(|i| i.code.is_some()).map(|i| &i.path))
+            .collect();
         logged.lock().unwrap_or_else(|e| e.into_inner()).retain(|p, _| errors.contains(p));
     }
     // A source copied again later is logged again.

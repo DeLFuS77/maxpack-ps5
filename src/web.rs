@@ -1087,11 +1087,18 @@ fn api_state(state: &State, loopback: bool) -> Vec<u8> {
     let tail = &lines[lines.len().saturating_sub(LOG_LINES)..];
     let mut running: Vec<String> = state.running.lock().unwrap().iter().cloned().collect();
     running.sort();
-    // {path, kind, title_id?}: no title_id key when the file name has none.
+    // {path, kind, title_id?, code?, detail?}: no title_id key when neither the image's param.json nor its file name
+    // gave one; code and detail only on an .exfat MaxPack does not play (why, in English).
     let images: Vec<_> = state.images.lock().unwrap().iter().map(|i| {
         let mut o = serde_json::json!({"path": i.path.to_string_lossy(), "kind": i.kind});
         if let Some(t) = &i.title_id {
             o["title_id"] = t.as_str().into();
+        }
+        if let Some(c) = i.code {
+            o["code"] = c.into();
+        }
+        if let Some(d) = &i.detail {
+            o["detail"] = d.as_str().into();
         }
         o
     }).collect();

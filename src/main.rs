@@ -12,6 +12,7 @@ mod ampr_index;
 mod cache;
 mod config;
 mod crash;
+mod image;
 mod installer;
 mod jobs;
 mod launch;
