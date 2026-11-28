@@ -1569,7 +1569,7 @@ fn build_inner(src: &Source, s: &Settings, before: &HashSet<PathBuf>) -> Result<
             // zero chunk, ampr_index). ponytail: any other file is extracted whole to the internal
             // SSD (its size, holes included): sparse holes off its 256 KiB block grid, or a short
             // compressed block running past its end (packers such as ps5-dump-forge put several
-            // small files in one block; issue #52: Astro Bot, 4668 of 156246 files, 19 MB).
+            // small files in one block; issue #52: 4668 of 156246 files, 19 MB).
             let packed = if extracted(e.path) {
                 None
             } else {

@@ -7,6 +7,16 @@ pub const RANK_FOLDER: u8 = 0;
 pub const RANK_PKG: u8 = 1;
 pub const RANK_P5Z: u8 = 2;
 
+/// Whether `claim` would put a source of `rank` into `games` (it is not a duplicate of the holder
+/// of `tid` in `seen`): nothing holds the title, or the source is not nested and has a lower rank.
+pub fn wins(seen: &HashMap<String, (u8, Option<usize>)>, tid: &str, rank: u8, nested: bool) -> bool {
+    match seen.get(tid) {
+        None => true,
+        Some(_) if nested => false,
+        Some(&(held, _)) => rank < held,
+    }
+}
+
 /// Duplicate rule: the lowest rank wins; within a rank the first source in scan order wins and
 /// the others go to `duplicates`. A source still being copied (`source` None) claims its title id
 /// the same way, so a mid-copy winner keeps the other copy out of the library (an unstable
@@ -18,21 +28,18 @@ pub const RANK_P5Z: u8 = 2;
 /// copied). A slot of `games` is emptied when a later source beats it.
 pub fn claim<T>(seen: &mut HashMap<String, (u8, Option<usize>)>, games: &mut Vec<Option<T>>,
                 duplicates: &mut Vec<T>, tid: &str, rank: u8, nested: bool, source: Option<T>) {
-    match seen.get(tid) {
-        Some(_) if nested => duplicates.extend(source),
-        // The holder wins unless this one has a lower rank.
-        Some(&(held, _)) if rank >= held => duplicates.extend(source),
-        held => {
-            if let Some(&(_, Some(i))) = held {
-                duplicates.extend(games[i].take());
-            }
-            let slot = source.map(|s| {
-                games.push(Some(s));
-                games.len() - 1
-            });
-            seen.insert(tid.to_string(), (rank, slot));
-        }
+    if !wins(seen, tid, rank, nested) {
+        duplicates.extend(source);
+        return;
     }
+    if let Some(&(_, Some(i))) = seen.get(tid) {
+        duplicates.extend(games[i].take());
+    }
+    let slot = source.map(|s| {
+        games.push(Some(s));
+        games.len() - 1
+    });
+    seen.insert(tid.to_string(), (rank, slot));
 }
 
 #[cfg(test)]
@@ -73,5 +80,19 @@ mod tests {
         assert_eq!(run(&[("z1", RANK_P5Z, false, false), ("z2", RANK_P5Z, false, true)]), (vec![], vec!["z2"]));
         assert_eq!(run(&[("z1", RANK_P5Z, false, false), ("z2", RANK_P5Z, true, true)]), (vec![], vec!["z2"]));
         assert_eq!(run(&[("z1", RANK_P5Z, false, false), ("f", RANK_FOLDER, false, true)]), (vec!["f"], vec![]));
+    }
+
+    /// `wins` says what `claim` then does.
+    #[test]
+    fn wins_matches_claim() {
+        for (held, rank, nested) in [(None, RANK_FOLDER, false), (None, RANK_FOLDER, true), (Some((RANK_FOLDER, Some(0))), RANK_FOLDER, false),
+            (Some((RANK_PKG, Some(0))), RANK_FOLDER, false), (Some((RANK_PKG, Some(0))), RANK_FOLDER, true),
+            (Some((RANK_P5Z, None)), RANK_FOLDER, false), (Some((RANK_FOLDER, None)), RANK_P5Z, false)] {
+            let (mut seen, mut games, mut dups) = (HashMap::new(), Vec::new(), Vec::new());
+            if let Some(h) = held { if h.1.is_some() { games.push(Some("old")); } seen.insert("PPSA01234".to_string(), h); }
+            let (w, before) = (wins(&seen, "PPSA01234", rank, nested), games.len());
+            claim(&mut seen, &mut games, &mut dups, "PPSA01234", rank, nested, Some("new"));
+            assert_eq!(w, games.len() > before, "{held:?} {rank} {nested}");
+        }
     }
 }

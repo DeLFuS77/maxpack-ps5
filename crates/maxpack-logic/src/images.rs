@@ -1,4 +1,101 @@
-/// ShadowMountPlus image kind by file extension (case-insensitive). MaxPack does not mount these yet (stage 3).
+/// Where MaxPack mounts the `.exfat` images it plays; never a scan root or a source (roots.rs).
+pub const MOUNT_BASE: &str = "/mnt/maxpack";
+/// The longest stem kept in a mount name: with the base and the hash the mount point stays under
+/// the 88 bytes of a statfs `f_mntonname`.
+pub const STEM_MAX: usize = 27;
+/// The most bytes read from a `param.json` inside an image.
+pub const MAX_PARAM_BYTES: u64 = 4 << 20;
+/// The largest FAT (bytes) MaxPack lets the engine load for an image.
+pub const MAX_FAT_BYTES: u64 = 256 << 20;
+
+/// The file is an exFAT image by its name (`.exfat`, any case); not a receive in progress.
+pub fn is_exfat_name(file_name: &str) -> bool {
+    smp_image_kind(file_name) == Some("exfat")
+}
+
+/// 32-bit FNV-1a, the hash ShadowMountPlus (`sm_fnv1a32`) and Kraken Mount put in a mount name.
+pub fn fnv1a32(bytes: &[u8]) -> u32 {
+    bytes.iter().fold(0x811c_9dc5u32, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+}
+
+/// The mount name of an image: its file name without the extension, cut to ASCII letters, digits,
+/// `-` and `_` (at most STEM_MAX of them), then `_` and the hash of the whole image path.
+pub fn mount_name(image: &str) -> String {
+    let file = image.rsplit('/').next().unwrap_or(image);
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    let kept: String = stem.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(STEM_MAX).collect();
+    format!("{kept}_{:08x}", fnv1a32(image.as_bytes()))
+}
+
+/// The folder an image is mounted on.
+pub fn mount_point(image: &str) -> String {
+    format!("{MOUNT_BASE}/{}", mount_name(image))
+}
+
+/// The `MOUNT_BASE/<name>` that `path` is or lies inside; None for the base itself and any other path.
+pub fn mount_of(path: &str) -> Option<String> {
+    let rest = path.strip_prefix(MOUNT_BASE)?.strip_prefix('/')?;
+    let name = rest.split('/').next().filter(|n| !n.is_empty())?;
+    Some(format!("{MOUNT_BASE}/{name}"))
+}
+
+/// Checks an image's first sector before the engine opens it: the exFAT signature at byte 3, and
+/// a FAT small enough to load. Returns the ClusterCount (u32 LE at byte 92).
+pub fn boot_check(sector0: &[u8]) -> Result<u32, String> {
+    if sector0.len() < 512 || &sector0[3..11] != b"EXFAT   " {
+        return Err("not an exFAT image".to_string());
+    }
+    let count = u32::from_le_bytes([sector0[92], sector0[93], sector0[94], sector0[95]]);
+    if (u64::from(count) + 2) * 4 > MAX_FAT_BYTES {
+        return Err(format!("its FAT is too large to read: {count} clusters"));
+    }
+    Ok(count)
+}
+
+/// The game folder of an image, from its file list (paths relative to the image root): "" when the
+/// root holds `eboot.bin` and `sce_sys/param.json`, else the first folder directly in the root
+/// (sorted, not starting with `.`) that holds both. Names are compared exactly.
+pub fn game_of(files: &[String]) -> Option<String> {
+    let has = |dir: &str| {
+        let p = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+        let (e, j) = (format!("{p}eboot.bin"), format!("{p}sce_sys/param.json"));
+        files.iter().any(|f| *f == e) && files.iter().any(|f| *f == j)
+    };
+    if has("") {
+        return Some(String::new());
+    }
+    let mut dirs: Vec<&str> = files.iter().filter_map(|f| f.split_once('/').map(|(d, _)| d)).filter(|d| !d.is_empty() && !d.starts_with('.')).collect();
+    dirs.sort_unstable();
+    dirs.dedup();
+    dirs.into_iter().find(|d| has(d)).map(str::to_string)
+}
+
+/// The path of a game's `param.json` inside the image.
+pub fn param_path(game: &str) -> String {
+    if game.is_empty() {
+        "sce_sys/param.json".to_string()
+    } else {
+        format!("{game}/sce_sys/param.json")
+    }
+}
+
+/// How the game folder's files are packed: `ampr_zstd.index` is "zstd", `ampr_assets.index` "lz4",
+/// otherwise "plain". Only the game folder is looked at.
+pub fn packing_of(files: &[String], game: &str) -> &'static str {
+    let at = |n: &str| {
+        let p = if game.is_empty() { n.to_string() } else { format!("{game}/{n}") };
+        files.iter().any(|f| *f == p)
+    };
+    if at("ampr_zstd.index") {
+        "zstd"
+    } else if at("ampr_assets.index") {
+        "lz4"
+    } else {
+        "plain"
+    }
+}
+
+/// ShadowMountPlus image kind by file extension (case-insensitive). MaxPack mounts and plays `.exfat` only.
 pub fn smp_image_kind(file_name: &str) -> Option<&'static str> {
     let (stem, ext) = file_name.rsplit_once('.')?;
     if stem.is_empty() {
@@ -49,7 +146,7 @@ mod tests {
 
     #[test]
     fn bracket_title_id_from_name() {
-        assert_eq!(bracket_title_id("Astro Bot [PPSA01234].ffpkg"), Some("PPSA01234"));
+        assert_eq!(bracket_title_id("Copper Vale [PPSA01234].ffpkg"), Some("PPSA01234"));
         assert_eq!(bracket_title_id("[CUSA00001][v1.00] x.exfat"), Some("CUSA00001"));
         assert_eq!(bracket_title_id("x [v1.00] [PPSA01234].ffpfs"), Some("PPSA01234"));
         for name in [
@@ -71,5 +168,65 @@ mod tests {
         assert_eq!(smp_image_kind("x.p5z"), None);
         assert_eq!(smp_image_kind("ffpkg"), None);
         assert_eq!(smp_image_kind(".ffpkg.txt"), None);
+    }
+
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn exfat_names() {
+        for n in ["Copper Vale [PPSA01234].exfat", "A.EXFAT", "a.b.exfat"] { assert!(is_exfat_name(n), "{n}"); }
+        for n in [".exfat", "exfat", "x.ffpkg", "x.p5z", "x.exfat.maxpack-recv", "x.exfat.part"] { assert!(!is_exfat_name(n), "{n}"); }
+    }
+
+    #[test]
+    fn mount_names() {
+        assert_eq!((fnv1a32(b""), fnv1a32(b"a")), (0x811c9dc5, 0xe40c292c));
+        assert_eq!(mount_point("/data/homebrew/Copper Vale [PPSA01234].exfat"), "/mnt/maxpack/CopperValePPSA01234_7eb01562");
+        assert_eq!(mount_name("/mnt/usb0/homebrew/The Copper Vale Collection - Definitive Edition.exfat"), "TheCopperValeCollection-Def_86c35a0d");
+        assert_eq!(mount_name("/data/homebrew/\u{65e5}\u{672c}.exfat"), "_9eb98c23");
+        assert_eq!(mount_name("/mnt/usb0/A.EXFAT"), "A_a0bcfac8");
+        assert_eq!(mount_name("/mnt/usb0/homebrew/Copper Vale [PPSA01234].exfat"), "CopperValePPSA01234_566e046e");
+        assert_eq!(mount_name("/mnt/usb1/homebrew/Copper Vale [PPSA01234].exfat"), "CopperValePPSA01234_5f0697f7");
+        // statfs f_mntonname is 88 bytes with its NUL
+        assert!(mount_point(&format!("/mnt/usb0/{}.exfat", "x".repeat(300))).len() < 88);
+    }
+
+    #[test]
+    fn mount_of_paths() {
+        let mp = "/mnt/maxpack/CopperValePPSA01234_7eb01562";
+        assert_eq!(mount_of(&format!("{mp}/sce_sys/param.json")).as_deref(), Some(mp));
+        assert_eq!(mount_of(mp).as_deref(), Some(mp));
+        for p in ["/mnt/maxpack", "/mnt/maxpack/", "/mnt/maxpackx/a", "/data/homebrew/a", "mnt/maxpack/a"] { assert_eq!(mount_of(p), None, "{p}"); }
+    }
+
+    #[test]
+    fn boot_sector() {
+        let s = |sig: &[u8], n: u32| { let mut b = vec![0u8; 512]; b[3..11].copy_from_slice(sig); b[92..96].copy_from_slice(&n.to_le_bytes()); b };
+        assert_eq!(boot_check(&s(b"EXFAT   ", 1048)), Ok(1048));
+        assert_eq!(boot_check(&s(b"EXFAT   ", 67_108_862)), Ok(67_108_862));
+        assert!(boot_check(&s(b"EXFAT   ", 67_108_863)).unwrap_err().contains("too large"));
+        assert!(boot_check(&s(b"NTFS    ", 1048)).unwrap_err().contains("not an exFAT image"));
+        assert!(boot_check(&s(b"EXFAT   ", 1048)[..511]).unwrap_err().contains("not an exFAT image"));
+    }
+
+    #[test]
+    fn game_rule() {
+        assert_eq!(game_of(&v(&["eboot.bin", "sce_sys/param.json", "maxpack.sums", "B/eboot.bin", "B/sce_sys/param.json"])), Some(String::new()));
+        assert_eq!(game_of(&v(&["B/eboot.bin", "B/sce_sys/param.json", "A/eboot.bin", "A/sce_sys/param.json"])), Some("A".into()));
+        assert_eq!(game_of(&v(&["A/eboot.bin", "B/eboot.bin", "B/sce_sys/param.json"])), Some("B".into()));
+        assert_eq!(game_of(&v(&["eboot.bin", "A/eboot.bin", "A/sce_sys/param.json"])), Some("A".into()));
+        assert_eq!(game_of(&v(&["A/B/eboot.bin", "A/B/sce_sys/param.json", ".x/eboot.bin", ".x/sce_sys/param.json"])), None);
+        assert_eq!(game_of(&v(&["EBOOT.BIN", "sce_sys/param.json"])), None);
+        assert_eq!((param_path(""), param_path("A")), ("sce_sys/param.json".into(), "A/sce_sys/param.json".into()));
+    }
+
+    #[test]
+    fn packing_rule() {
+        assert_eq!(packing_of(&v(&["eboot.bin", "ampr_zstd.index"]), ""), "zstd");
+        assert_eq!(packing_of(&v(&["A/eboot.bin", "A/ampr_assets.index"]), "A"), "lz4");
+        assert_eq!(packing_of(&v(&["ampr_zstd.index", "A/eboot.bin"]), "A"), "plain");
+        assert_eq!(packing_of(&v(&["eboot.bin"]), ""), "plain");
     }
 }

@@ -38,6 +38,9 @@ pub enum Forbidden {
     MaxPackData,
     /// The other mounters' data folders (OTHER_MOUNTER_DATA).
     OtherMounterData,
+    /// MaxPack's image mounts, `/mnt/maxpack`: the `.exfat` games are found by their image file, so
+    /// the mounts are never scanned as folder games.
+    ImageMounts,
 }
 
 impl Forbidden {
@@ -50,6 +53,7 @@ impl Forbidden {
             Forbidden::Sandbox => "the games' sandboxes",
             Forbidden::MaxPackData => "MaxPack's own data folder",
             Forbidden::OtherMounterData => "another mounter's data folder",
+            Forbidden::ImageMounts => "MaxPack's image mounts",
         }
     }
 }
@@ -63,6 +67,9 @@ pub fn never_source(path: &str) -> Option<Forbidden> {
         p.remove(0);
     }
     let at = |i: usize| p.get(i).map(String::as_str);
+    if p.starts_with(&parts(crate::images::MOUNT_BASE)) {
+        return Some(Forbidden::ImageMounts);
+    }
     let ext_drive = at(0) == Some("mnt")
         && at(1).and_then(|d| d.strip_prefix("ext")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     if at(0).is_some_and(|c| c.starts_with("system")) {
@@ -410,6 +417,16 @@ mod tests {
         let km = "scanpath = [\"/data/krakenmount/caches\", \"/ok\"]";
         let got = first_scan_paths(&s(&["/d"]), Some(km), Some("[scan]\npath=/data/shadowmount"), Some("/data/shadowmount/x/G\n"));
         assert_eq!(got, Some(s(&["/d", "/ok"])));
+    }
+
+    #[test]
+    fn image_mounts_are_never_a_root_or_source() {
+        for p in ["/mnt/maxpack", "/mnt/maxpack/", "/mnt/maxpack/CopperValePPSA01234_7eb01562/eboot.bin", "/mnt//maxpack/x"] {
+            assert_eq!(never_source(p), Some(Forbidden::ImageMounts), "{p}");
+            assert_eq!(never_root(p), Some(Forbidden::ImageMounts), "{p}");
+        }
+        assert_eq!((never_source("/mnt/maxpackx"), never_source("/mnt/usb0/maxpack")), (None, None));
+        assert_eq!(Forbidden::ImageMounts.why(), "MaxPack's image mounts");
     }
 
     #[test]
