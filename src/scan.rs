@@ -7,6 +7,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 use maxpack_logic::dups::{claim, RANK_FOLDER, RANK_P5Z, RANK_PKG};
+use maxpack_logic::image_mount::Hold;
 use maxpack_logic::p5z::{refusal, Refusal, Unplayable};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -79,6 +80,10 @@ pub struct ScanResult {
     /// not be read now): in `unstable` too, so their title is held and their entry and registration kept as for a
     /// source still being copied; unlike one being copied, their mount, if any, is kept (main.rs, Ruling R7).
     pub retry_images: Vec<PathBuf>,
+    /// Excluded `.exfat` files (never opened) another tool has mounted, or may have (the mount table could not be
+    /// read), with the titles MaxPack may know each by (maxpack_logic::image_mount::{hold, image_titles}). Not games:
+    /// main.rs only keeps their titles out of purge and auto-remove, and a held one's launch gets no overlay of ours.
+    pub excluded_held: Vec<(PathBuf, Hold, Vec<String>)>,
 }
 
 /// The title of an earlier cache of a game folder in `image`'s mount point (its stamp source), the smallest if
@@ -312,21 +317,32 @@ fn is_backports(path: &Path) -> bool {
 /// entries, sorted, of each subfolder that is not a game folder, not `backports` and not itself a
 /// root (SMP scan_depth=2). A path already in `listed` (this pass) is left out, and so is an `exclude`d
 /// one (`excluded`), which is never opened: an excluded root is not listed, an excluded folder not
-/// descended into.
+/// descended into. An excluded entry named as an `.exfat` goes to `skipped` (the scan only asks whether another
+/// tool has it mounted).
 /// ponytail: one level below a root only (SMP's default depth), and none below a drive root
 /// (/mnt/usbN, /mnt/extN): its homebrew and etaHEN/games are roots of their own, and walking
 /// every top folder of a drive (Movies/...) each pass costs too much on USB. A game two folders
 /// down, or in another folder at a drive's root, needs its own scanpath line.
-fn candidates(root: &Path, roots: &[String], exclude: &[String], listed: &mut HashSet<PathBuf>, result: &mut ScanResult)
-    -> (Vec<PathBuf>, Vec<PathBuf>) {
+fn candidates(root: &Path, roots: &[String], exclude: &[String], listed: &mut HashSet<PathBuf>, result: &mut ScanResult,
+    skipped: &mut Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let (mut top, mut nested) = (Vec::new(), Vec::new());
     // Never opened: no listing, so no scan error for an unreadable one either.
     if excluded(root, exclude) {
         return (top, nested);
     }
+    // By its name only: nothing excluded is opened, nor stat'ed.
+    let mut skip = |path: PathBuf| {
+        if path.file_name().is_some_and(|n| maxpack_logic::images::is_exfat_name(&n.to_string_lossy())) {
+            skipped.push(path);
+        }
+    };
     let drive_root = root.parent() == Some(Path::new("/mnt"));
     for path in list(root, result).unwrap_or_default() {
-        if is_backports(&path) || excluded(&path, exclude) || !listed.insert(path.clone()) {
+        if excluded(&path, exclude) {
+            skip(path);
+            continue;
+        }
+        if is_backports(&path) || !listed.insert(path.clone()) {
             continue;
         }
         let descend = !drive_root && path.is_dir()
@@ -334,7 +350,9 @@ fn candidates(root: &Path, roots: &[String], exclude: &[String], listed: &mut Ha
             && !roots.iter().any(|r| Path::new(r) == path);
         if descend {
             for child in list(&path, result).unwrap_or_default() {
-                if !is_backports(&child) && !excluded(&child, exclude) && listed.insert(child.clone()) {
+                if excluded(&child, exclude) {
+                    skip(child);
+                } else if !is_backports(&child) && listed.insert(child.clone()) {
                     nested.push(child);
                 }
             }
@@ -342,6 +360,14 @@ fn candidates(root: &Path, roots: &[String], exclude: &[String], listed: &mut Ha
         top.push(path);
     }
     (top, nested)
+}
+
+/// The mount table as (on, from), or why it cannot be read: which images other tools have mounted
+/// (maxpack_logic::image_mount::foreign_mount).
+fn foreign_table() -> Result<Vec<(String, String)>, String> {
+    crate::web::mount_table()
+        .map(|t| t.into_iter().map(|(on, from, _)| (on, from)).collect())
+        .map_err(|e| e.to_string())
 }
 
 /// `path` is an `exclude` entry or under one (whole components; maxpack_logic::exclude::excluded).
@@ -359,7 +385,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
     -> ScanResult {
     let mut result =
         ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), images: Vec::new(),
-            unplayable: Vec::new(), retry_images: Vec::new() };
+            unplayable: Vec::new(), retry_images: Vec::new(), excluded_held: Vec::new() };
     // Title id -> (rank of the winner, its index in `games`; None while the winner is still being copied).
     let mut seen: HashMap<String, (u8, Option<usize>)> = HashMap::new();
     // A slot is emptied when a later source beats it.
@@ -369,15 +395,15 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
     let pending_lock = || P5Z_PENDING.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
     let last = std::mem::take(&mut *pending_lock());
     let mut pending = P5zPending::new();
-    // The mount table as (on, from), or why it cannot be read: read once per pass, at the first .exfat that wins its
-    // title, to see whether another tool has it mounted.
+    // The mount table (`foreign_table`): read once per pass, at the first .exfat that wins its title or is excluded, to
+    // see whether another tool has it mounted.
     let mut mounts: Option<Result<Vec<(String, String)>, String>> = None;
     // Every root's own entries first, in root order, then the nested ones: a nested copy never
     // beats a source found directly in a root (claim).
-    let (mut listed, mut order, mut later) = (HashSet::new(), Vec::new(), Vec::new());
+    let (mut listed, mut order, mut later, mut skipped) = (HashSet::new(), Vec::new(), Vec::new(), Vec::new());
     for root in roots {
         let root = Path::new(root);
-        let (top, nested) = candidates(root, roots, exclude, &mut listed, &mut result);
+        let (top, nested) = candidates(root, roots, exclude, &mut listed, &mut result, &mut skipped);
         order.extend(top.into_iter().map(|p| (root, p, false)));
         later.extend(nested.into_iter().map(|p| (root, p, true)));
     }
@@ -473,10 +499,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                 claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, Some(source));
                 continue;
             }
-            let table = mounts.get_or_insert_with(|| crate::web::mount_table()
-                .map(|t| t.into_iter().map(|(on, from, _)| (on, from)).collect())
-                .map_err(|e| e.to_string()));
-            let held = match table.as_ref() {
+            let held = match mounts.get_or_insert_with(foreign_table).as_ref() {
                 Ok(table) => maxpack_logic::image_mount::foreign_mount(&img, table),
                 // Nothing is attached without it: tried again next pass as it is, as for a read error above (the title
                 // held, its entry, registration and mount kept), and listed with why.
@@ -636,6 +659,24 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
         claim(&mut seen, &mut games, &mut result.duplicates, &tid, rank, nested, Some(source));
     }
     *pending_lock() = pending;
+    // An excluded .exfat is never opened, but another tool may have it mounted: then the titles MaxPack may know it
+    // by (its file name's, those of the caches built from its mount) are left to that tool, as a held game's are
+    // (main.rs).
+    skipped.sort();
+    skipped.dedup();
+    let cached_text: Vec<(String, String)> = if skipped.is_empty() {
+        Vec::new()
+    } else {
+        cached.iter().map(|(source, tid)| (source.to_string_lossy().into_owned(), tid.clone())).collect()
+    };
+    for path in skipped {
+        let Some(img) = path.to_str() else { continue };
+        let table = mounts.get_or_insert_with(foreign_table);
+        if let Some(hold) = maxpack_logic::image_mount::hold(img, table.as_ref().ok().map(Vec::as_slice)) {
+            let titles = maxpack_logic::image_mount::image_titles(img, &cached_text);
+            result.excluded_held.push((path, hold, titles));
+        }
+    }
     // The .exfat files this pass did not probe are read again when they are back, and those it did not try to mount
     // are tried again.
     crate::image::end_probe_pass();

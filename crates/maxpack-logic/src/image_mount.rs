@@ -1,7 +1,7 @@
 //! Mounted `.exfat` images: the mount record, when a mount is reused, released or detached, the LVD
 //! profile of an image and the mounts other tools hold. Pure rules, tested on the PC; the payload
 //! does the real mounting on top of them. The bases of other tools' mounts are read, never written.
-use crate::images::{fnv1a32, MOUNT_BASE};
+use crate::images::{bracket_title_id, fnv1a32, mount_point, MOUNT_BASE};
 use crate::mounter::display_name;
 use crate::titles::valid_tid;
 use std::collections::{HashMap, HashSet};
@@ -359,6 +359,64 @@ pub fn delete_refusal(tool: &str) -> String {
         delete it")
 }
 
+/// Whether another tool holds an image the scan never opens (an excluded one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// That tool has it mounted.
+    Held(&'static str),
+    /// The mount table could not be read: one may have.
+    Unknown,
+}
+
+/// The `Hold` of `image` from the mount table (None: it could not be read); None when no other tool has it mounted.
+pub fn hold(image: &str, table: Option<&[(String, String)]>) -> Option<Hold> {
+    match table {
+        Some(table) => foreign_mount(image, table).map(Hold::Held),
+        None => Some(Hold::Unknown),
+    }
+}
+
+/// The titles MaxPack may know an image by without opening it: its file name's `[TID]`, and the title of every cache
+/// built from a game folder in its mount point (`cached`: (stamp source, title id)). Sorted, once each.
+pub fn image_titles(image: &str, cached: &[(String, String)]) -> Vec<String> {
+    let mp = mount_point(image);
+    let name = image.rsplit('/').next().unwrap_or(image);
+    let in_mount = cached.iter().filter(|(source, tid)| (*source == mp || under(source, &mp)) && valid_tid(tid));
+    let mut out: Vec<String> =
+        bracket_title_id(name).map(str::to_string).into_iter().chain(in_mount.map(|(_, tid)| tid.clone())).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The titles a pass leaves to another tool (`left_alone`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct LeftAlone {
+    /// Never purged nor auto-removed: the titles of the excluded images another tool holds or may hold.
+    pub spare: Vec<String>,
+    /// Launched through that tool's registration: MaxPack overlays nothing on them.
+    pub foreign: Vec<String>,
+}
+
+/// The titles a pass leaves to another tool. `held`: the title ids of the held games (in the library, so already
+/// kept from purge and auto-remove; always foreign, since the held image holds the title). `excluded`: each excluded
+/// image another tool holds or may hold, with its `image_titles`. `ours`: the titles a copy of ours holds (the
+/// library's other games, the sources still being copied), whose launch stays ours even when an excluded image another
+/// tool holds names them too. Sorted, once each.
+pub fn left_alone(held: &[&str], excluded: &[(Hold, &[String])], ours: &[&str]) -> LeftAlone {
+    let mut spare: Vec<String> = excluded.iter().flat_map(|(_, titles)| titles.iter().cloned()).collect();
+    let held_excluded =
+        excluded.iter().filter(|(h, _)| matches!(h, Hold::Held(_))).flat_map(|(_, titles)| titles.iter());
+    let mut foreign: Vec<String> = held.iter().map(|t| t.to_string())
+        .chain(held_excluded.filter(|t| !ours.contains(&t.as_str())).cloned())
+        .collect();
+    for v in [&mut spare, &mut foreign] {
+        v.sort();
+        v.dedup();
+    }
+    LeftAlone { spare, foreign }
+}
+
 /// /api/eject's refusal (409) of a drive holding an image (`name`, its file name) that `tool` has mounted.
 pub fn eject_refusal(name: &str, tool: &str) -> String {
     format!("{name} is mounted by {tool}; MaxPack does not release another tool's mounts: restart the console, then \
@@ -609,5 +667,40 @@ mod tests {
         assert_eq!(holder(None, IMG, &theirs), Some("Kraken Mount"));
         assert_eq!(holder(None, IMG, &ours), None);
         assert_eq!(holder(None, "/mnt/usb0/homebrew/a.exfat", &theirs), None);
+    }
+    #[test] fn hold_of_an_excluded_image() {
+        let theirs = t(&[("/mnt/krakenmount/CopperValePPSA01234_566e046e", "/dev/lvd5")]);
+        let ours = t(&[("/mnt/maxpack/CopperValePPSA01234_566e046e", "/dev/lvd4")]);
+        assert_eq!(hold(IMG, Some(&theirs)), Some(Hold::Held("Kraken Mount")));
+        assert_eq!((hold(IMG, Some(&ours)), hold(IMG, Some(&[]))), (None, None));
+        // Without the mount table, another tool may have it mounted.
+        assert_eq!(hold(IMG, None), Some(Hold::Unknown));
+    }
+    #[test] fn titles_of_an_image_never_opened() {
+        let mp = "/mnt/maxpack/CopperValePPSA01234_566e046e";
+        let cached = t(&[(&format!("{mp}/game"), "TEST00001"), (mp, "TEST00002"), (&format!("{mp}x/game"), "TEST00003"),
+            ("/mnt/usb0/homebrew/Copper Vale", "TEST00002"), (&format!("{mp}/sub"), "NPXS20001")]);
+        // Its file name's [TID] and the caches built from a game folder in its mount point, sorted, once each.
+        assert_eq!(image_titles(IMG, &cached), ["PPSA01234", "TEST00001", "TEST00002"]);
+        assert_eq!(image_titles("/mnt/usb0/homebrew/b [TEST00003].exfat", &[]), ["TEST00003"]);
+        assert!(image_titles("/mnt/usb0/homebrew/a.exfat", &cached).is_empty());
+    }
+    #[test] fn titles_left_to_another_tool() {
+        let (held, unknown) = (vec!["PPSA01234".to_string()], vec!["TEST00002".to_string()]);
+        let excluded = [(Hold::Held("ShadowMount+"), held.as_slice()), (Hold::Unknown, unknown.as_slice())];
+        // Never purged or auto-removed: every excluded image's titles, held or perhaps held.
+        let left = left_alone(&["TEST00001"], &excluded, &[]);
+        assert_eq!(left.spare, ["PPSA01234", "TEST00002"]);
+        // No overlay of ours: the held games' titles and the held excluded images', not one that may be held.
+        assert_eq!(left.foreign, ["PPSA01234", "TEST00001"]);
+        // A copy of ours holding the title (a game MaxPack plays, or one still being copied): its launch is ours.
+        let left = left_alone(&[], &excluded, &["PPSA01234"]);
+        assert_eq!(left.spare, ["PPSA01234", "TEST00002"]);
+        assert!(left.foreign.is_empty());
+        // A held game's title is the library's: a copy still being copied that lost it to the held image changes
+        // nothing.
+        assert_eq!(left_alone(&["TEST00001"], &[], &["TEST00001"]).foreign, ["TEST00001"]);
+        let left = left_alone(&[], &[], &[]);
+        assert!(left.spare.is_empty() && left.foreign.is_empty());
     }
 }

@@ -205,10 +205,12 @@ fn process(
 ) {
     let tid = &src.title_id;
     // An image another tool has mounted (Ruling R6): never built, registered or mounted here, and that tool's mount is
-    // left alone; the entry says which tool holds it. Logged once per image per run.
+    // left alone; no overlay of ours at its launch, which goes through that tool's registration. The entry says which
+    // tool holds it. Logged once per image per run.
     if let Some(tool) = src.held_by {
         static HELD_LOGGED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
         registered.remove(tid);
+        state.titles.lock().unwrap().remove(tid);
         let e = maxpack_logic::image_mount::held_line(tid, &src.path.to_string_lossy(), tool);
         {
             let mut logged = HELD_LOGGED.lock().unwrap_or_else(|e| e.into_inner());
@@ -924,9 +926,10 @@ pub(crate) fn gone(path: &std::path::Path) -> bool {
 
 /// Built caches (a `.done` stamp) whose stamp source is gone, as title id -> source. Not a title
 /// this scan lists (moved, or still being copied), a running one, one an image of this scan names
-/// (`[TID]`: ShadowMountPlus may serve it from there now), or one with DLC in /user/addcont/<TID>
+/// (`[TID]`: ShadowMountPlus may serve it from there now), one left to another tool (`spare`: an excluded
+/// image of it is mounted by that tool, or may be), or one with DLC in /user/addcont/<TID>
 /// (SMP keeps those; a stat error there protects too).
-fn missing_sources(r: &scan::ScanResult, running: &HashSet<String>) -> HashMap<String, String> {
+fn missing_sources(r: &scan::ScanResult, running: &HashSet<String>, spare: &[String]) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for e in std::fs::read_dir(cache::CACHES).into_iter().flatten().flatten() {
         let tid = e.file_name().to_string_lossy().into_owned();
@@ -934,6 +937,7 @@ fn missing_sources(r: &scan::ScanResult, running: &HashSet<String>) -> HashMap<S
         let Ok(stamp) = serde_json::from_slice::<serde_json::Value>(&raw) else { continue };
         let Some(source) = stamp["source"].as_str() else { continue };
         if running.contains(&tid)
+            || spare.contains(&tid)
             || r.games.iter().any(|g| g.title_id == tid)
             || r.unstable.iter().any(|(p, t)| t.as_ref() == Some(&tid) || p.as_os_str() == source)
             || r.images.iter().any(|i| {
@@ -949,15 +953,29 @@ fn missing_sources(r: &scan::ScanResult, running: &HashSet<String>) -> HashMap<S
     out
 }
 
+/// What scan `r` leaves to another tool (maxpack_logic::image_mount::left_alone): the held games' titles, and those
+/// of the excluded images another tool has, or may have, mounted; a copy of ours (a library game, a source still being
+/// copied) keeps its own title.
+fn left_alone(r: &scan::ScanResult) -> maxpack_logic::image_mount::LeftAlone {
+    let held: Vec<&str> = r.games.iter().filter(|g| g.held_by.is_some()).map(|g| g.title_id.as_str()).collect();
+    let ours: Vec<&str> = r.games.iter().filter(|g| g.held_by.is_none()).map(|g| g.title_id.as_str())
+        .chain(r.unstable.iter().filter_map(|(_, t)| t.as_deref()))
+        .collect();
+    let excluded: Vec<_> = r.excluded_held.iter().map(|(_, hold, titles)| (*hold, titles.as_slice())).collect();
+    maxpack_logic::image_mount::left_alone(&held, &excluded, &ours)
+}
+
 /// One auto-remove step after a full scan pass: start/reset timers, then unregister the due
 /// titles as /api/delete does (unmount without force, uninstall); the cache stays for a return.
-fn auto_remove(state: &State, s: &Settings, r: &scan::ScanResult, timers: &mut MissingTimers, now: u64) {
+fn auto_remove(
+    state: &State, s: &Settings, r: &scan::ScanResult, spare: &[String], timers: &mut MissingTimers, now: u64,
+) {
     if !s.auto_remove_missing {
         *timers = MissingTimers { skipped: std::mem::take(&mut timers.skipped), ..Default::default() };
         return;
     }
     let running = state.running.lock().unwrap().clone();
-    let missing = missing_sources(r, &running);
+    let missing = missing_sources(r, &running, spare);
     let keys: HashSet<String> = missing.keys().cloned().collect();
     for tid in timers.due(&keys, now, s.auto_remove_delay_secs) {
         // A game may have started since `running` was read, or another mounter (which may have
@@ -1118,6 +1136,9 @@ fn main() {
         if state.paused() || !state.mounts() {
             continue;
         }
+        // What this pass leaves to another tool (Ruling R6): the titles of the held games and of the excluded images
+        // another tool has (or may have) mounted.
+        let left = left_alone(&r);
         // Purge after the scan, so `keep` is this scan's library and every kept title rebuilds below.
         // purge() empties kept caches too, and a source still being copied is not rebuilt this pass:
         // the request waits until no source is in flight.
@@ -1129,9 +1150,12 @@ fn main() {
         } else if state.mounts() && state.purge.swap(false, Ordering::SeqCst) {
             PURGE_WAIT_LOGGED.store(false, Ordering::SeqCst);
             let keep: Vec<String> = r.games.iter().map(|g| g.title_id.clone()).collect();
+            // A title left to another tool is kept too (its cache emptied, not rebuilt here): purge would unmount
+            // that tool's /system_ex/app/<TID>.
+            let kept: Vec<String> = keep.iter().chain(&left.spare).cloned().collect();
             // Looked at again before each title: purge unmounts /system_ex/app/<TID>, where another
             // mounter started meanwhile may have mounted that title id.
-            match cache::purge(&keep, &|| state.mounts()) {
+            match cache::purge(&kept, &|| state.mounts()) {
                 Ok(true) => log!("caches purged; {} kept for rebuild", keep.len()),
                 Ok(false) => {
                     log!("purge stopped: MaxPack does not mount now (another mounter, or no kstuff); it goes on once MaxPack mounts again");
@@ -1170,6 +1194,10 @@ fn main() {
                 .filter(|g| cache::built_at(&g.title_id).is_some() && register::installed_copy(&g.title_id).is_none())
                 .map(|g| g.title_id.clone()),
         );
+        // A title whose launch goes through another tool's registration gets no overlay of ours (launch::watch), and
+        // is not MaxPack's to uninstall (web::uninstalled), however it got here: a built cache at start, or an earlier
+        // pass that played it.
+        state.titles.lock().unwrap().retain(|t| !left.foreign.contains(t));
         check_space(&state, &s);
         let (mut full, mut staged) = (true, Vec::new());
         for src in &r.games {
@@ -1202,7 +1230,7 @@ fn main() {
             install_staged(&state, &s, &mut staged, &mut registered, &mut failed);
         }
         if full_pass && full && !state.paused() && state.mounts() {
-            auto_remove(&state, &s, &r, &mut timers, t0.elapsed().as_secs());
+            auto_remove(&state, &s, &r, &left.spare, &mut timers, t0.elapsed().as_secs());
         }
         full_pass |= full;
         *state.cache_total.lock().unwrap() = cache::total_size();
