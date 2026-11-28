@@ -7,6 +7,7 @@ pub mod exclude;
 pub mod fakelib;
 pub mod fresh;
 pub mod http;
+pub mod image_mount;
 pub mod images;
 pub mod inst;
 pub mod job;
