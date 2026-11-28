@@ -13,11 +13,11 @@ use std::ffi::CString;
 use std::fs;
 use std::io::{self, Error, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use maxpack_logic::image_mount::{
-    decide, exfat_profile, parse_record, record_text, release_list, titles_on, unit_of, unit_to_detach, Live, LvdProfile,
-    MountAction, STATE_DIR,
+    backs_a_mount, decide_seen, exfat_profile, live_of, parse_record, record_text, recordable, release_list, titles_on,
+    unit_to_release, Live, LvdProfile, MountAction, MountFailures, Repeats, Statfs, STATE_DIR,
 };
 use maxpack_logic::images::{mount_of, mount_point, MOUNT_BASE};
 
@@ -63,21 +63,52 @@ struct LvdDetach {
 const _: () = assert!(std::mem::size_of::<LvdAttach>() == 0x28);
 const _: () = assert!(std::mem::size_of::<LvdDetach>() == 0x28);
 
-/// The mount points mounted or reused in this run: a reuse is logged once per mount point, and only for a mount an
-/// earlier copy of the payload left (Ruling R20, the console test of a payload restart).
-static SEEN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// The image each of our mount points held when this run mounted it or first reused it: (size, mtime). A reuse of a
+/// file that is no longer that one mounts it again (maxpack_logic::image_mount::decide_seen), and only the first
+/// reuse of a mount an earlier copy of the payload left is logged (Ruling R20, the console test of a restart).
+static STAMPS: Mutex<Vec<(PathBuf, (u64, i64))>> = Mutex::new(Vec::new());
 
-/// The last release failure logged per mount point: a busy mount is tried again every pass, and logged when its
-/// message changes.
-static RELEASE_LOGGED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// The scan's mount failures (maxpack_logic::image_mount::MountFailures): believed when the next pass fails again for
+/// the same file, then not tried again while it stays as it is.
+static FAILURES: OnceLock<Mutex<MountFailures<PathBuf>>> = OnceLock::new();
 
-fn seen(mp: &Path) -> bool {
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if seen.iter().any(|p| p == mp) {
-        return true;
+/// Lines a pass may meet again each time (maxpack_logic::image_mount::Repeats), logged when they change.
+static REPEATS: Mutex<Repeats> = Mutex::new(Repeats::new());
+
+fn stamp_of(mp: &Path) -> Option<(u64, i64)> {
+    STAMPS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(p, _)| p == mp).map(|(_, s)| *s)
+}
+
+fn remember(mp: &Path, stamp: (u64, i64)) {
+    let mut stamps = STAMPS.lock().unwrap_or_else(|e| e.into_inner());
+    stamps.retain(|(p, _)| p != mp);
+    stamps.push((mp.to_path_buf(), stamp));
+}
+
+fn forget(mp: &Path) {
+    STAMPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| p != mp);
+}
+
+fn failures() -> MutexGuard<'static, MountFailures<PathBuf>> {
+    FAILURES.get_or_init(|| Mutex::new(MountFailures::new())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Logs `line` unless it is the last one logged for `key`.
+fn log_repeat(key: &str, line: &str) {
+    if REPEATS.lock().unwrap_or_else(|e| e.into_inner()).changed(key, line) {
+        log!("{line}");
     }
-    seen.push(mp.to_path_buf());
-    false
+}
+
+/// What `key` stood for is over: its next line is logged.
+fn repeat_over(key: &str) {
+    REPEATS.lock().unwrap_or_else(|e| e.into_inner()).reset(key);
+}
+
+/// The end of a scan pass for the mount failures (MountFailures::end_pass): an image the pass did not try is tried
+/// again when it is back.
+pub fn end_mount_pass() {
+    failures().end_pass();
 }
 
 fn state_file(mp: &Path) -> PathBuf {
@@ -98,61 +129,62 @@ fn utf8(image: &Path) -> io::Result<&str> {
     image.to_str().ok_or_else(|| Error::new(ErrorKind::InvalidInput, "its path is not UTF-8"))
 }
 
-/// statfs of `mp` when it is a mount point: (fstype, from). Ok(None) when nothing is mounted there (the folder is gone,
-/// or it is on its parent's filesystem); Err for any other statfs error.
-fn mounted_at(mp: &Path) -> io::Result<Option<(String, String)>> {
-    let c = c_path(mp)?;
+/// `mp` as text when it is one of our mount points (directly under MOUNT_BASE): what `release` and `release_tree`
+/// act on, and nothing else.
+fn ours(mp: &Path) -> io::Result<String> {
+    let text = mp.to_string_lossy();
+    if mount_of(&text).as_deref() == Some(&*text) {
+        return Ok(text.into_owned());
+    }
+    Err(Error::new(ErrorKind::InvalidInput, format!("{text}: not a mount point under {MOUNT_BASE}")))
+}
+
+/// The mount table as (on, from).
+fn pairs(table: &[(String, String, u64)]) -> Vec<(String, String)> {
+    table.iter().map(|(on, from, _)| (on.clone(), from.clone())).collect()
+}
+
+/// statfs of `path` (maxpack_logic::image_mount::Statfs), with the error when it failed.
+fn statfs_at(path: &Path) -> (Statfs, Option<Error>) {
+    let c = match c_path(path) {
+        Ok(c) => c,
+        Err(e) => return (Statfs::Failed, Some(e)),
+    };
     // SAFETY: a zeroed plain-data struct, filled by statfs.
     let mut st: libc::statfs = unsafe { std::mem::zeroed() };
     // SAFETY: a NUL-terminated path and a statfs struct, both outliving the call.
     if unsafe { libc::statfs(c.as_ptr(), &mut st) } != 0 {
         let e = Error::last_os_error();
-        return if e.kind() == ErrorKind::NotFound { Ok(None) } else { Err(e) };
+        return if e.kind() == ErrorKind::NotFound { (Statfs::Missing, None) } else { (Statfs::Failed, Some(e)) };
     }
-    if crate::launch::c_field(&st.f_mntonname) != mp.to_string_lossy() {
-        return Ok(None);
-    }
-    Ok(Some((crate::launch::c_field(&st.f_fstypename), crate::launch::c_field(&st.f_mntfromname))))
+    let (on, from) = (crate::launch::c_field(&st.f_mntonname), crate::launch::c_field(&st.f_mntfromname));
+    (Statfs::Answer { on, from }, None)
 }
 
 /// What is at one of our mount points.
-enum At {
-    /// Nothing mounted there.
-    Absent,
-    /// A mount, with its source (`f_mntfromname`).
-    Mounted(String),
-    /// A mount whose statfs fails (its drive went away) while the mount table still lists it, so it was mounted this
-    /// boot: the source its row names, and the statfs error.
-    Dead(String, Error),
+struct At {
+    /// maxpack_logic::image_mount::live_of: what is reused, released and detached goes by it.
+    live: Live,
+    /// The mount table as (on, from), read only after a statfs error; empty otherwise.
+    table: Vec<(String, String)>,
+    /// The statfs error.
+    error: Option<Error>,
 }
 
-impl At {
-    /// maxpack_logic::image_mount::Live, which decides what is reused, released and detached.
-    fn live(&self) -> Live {
-        match self {
-            At::Absent => Live::Absent,
-            At::Mounted(from) => Live::Mounted(from.clone()),
-            At::Dead(..) => Live::Dead,
-        }
-    }
-}
-
-/// What is at our mount point `mp`. A statfs error is a dead mount only while the mount table lists `mp`; a missing
-/// folder, or a statfs error at a path the table does not list, is nothing mounted. So a record from before a reboot
-/// never gets its unit detached: that number may be another device's now. Err when the table cannot be read then.
+/// What is at our mount point `mp`: its statfs and, after a statfs error, the mount table (a dead mount is one the
+/// table still lists). Err when the table cannot be read then.
 fn what_is_at(mp: &Path) -> io::Result<At> {
-    let e = match mounted_at(mp) {
-        Ok(Some((_, from))) => return Ok(At::Mounted(from)),
-        Ok(None) => return Ok(At::Absent),
-        Err(e) => e,
-    };
     let on = mp.to_string_lossy();
-    let table = crate::web::mount_table()
-        .map_err(|t| Error::new(t.kind(), format!("statfs {on}: {e}; getfsstat: {t}")))?;
-    Ok(match table.into_iter().find(|(o, _, _)| *o == on) {
-        Some((_, from, _)) => At::Dead(from, e),
-        None => At::Absent,
-    })
+    let (statfs, error) = statfs_at(mp);
+    let table = if statfs == Statfs::Failed {
+        let why = error.as_ref().map_or_else(String::new, ToString::to_string);
+        let table = crate::web::mount_table()
+            .map_err(|t| Error::new(t.kind(), format!("statfs {on}: {why}; getfsstat: {t}")))?;
+        pairs(&table)
+    } else {
+        Vec::new()
+    };
+    Ok(At { live: live_of(&on, &statfs, &table), table, error })
 }
 
 /// The block size of the filesystem holding `image` (`f_bsize`, else `f_iosize`); 0 when statfs fails.
@@ -167,45 +199,82 @@ fn backing_bsize(image: &Path) -> u64 {
     if st.f_bsize != 0 { st.f_bsize } else { st.f_iosize }
 }
 
-/// The game folder of `image` (a UTF-8 path, which the scan checks) in our mount of it: `game` (the probe's game
-/// folder, "" for the image root) inside the mount point. An existing mount of this image (this run or an earlier copy
-/// of the payload) is reused; anything else at our mount point is released first, a dead mount (its drive was
-/// unplugged) with what is on top of it. `may_attach` is asked right before any attach, and before a release, and
-/// false gives Ok(None): not attached now (Ruling R13); reusing a live mount of ours needs no such check.
+/// The game folder of `image` (a UTF-8 path whose record reads back, which the scan checks) in our mount of it:
+/// `game` (the probe's game folder, "" for the image root) inside the mount point. An existing mount of this image
+/// (this run or an earlier copy of the payload) is reused while the file is the one it was mounted from; anything
+/// else at our mount point is released first, a dead mount (its drive was unplugged) or a changed image with what is
+/// on top of it. `may_attach` is asked right before any attach, and before a release, and false gives Ok(None): not
+/// attached now (Ruling R13); reusing a live mount of ours needs no such check. A failure the next pass gives again
+/// for the same file (size and mtime) is believed: not tried again until the file changes or the payload restarts.
 pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Result<Option<PathBuf>> {
+    use std::os::unix::fs::MetadataExt;
     let img = utf8(image)?;
-    let size = fs::metadata(image)?.len();
+    if !recordable(img) {
+        return Err(Error::new(ErrorKind::InvalidInput, "its path cannot be recorded (a line break in it)"));
+    }
+    let meta = fs::metadata(image)?;
+    let stamp = (meta.len(), meta.mtime());
+    let key = image.to_path_buf();
+    if let Some(why) = failures().believed(&key, stamp.0, stamp.1) {
+        return Err(Error::other(why));
+    }
+    let r = attach_or_reuse(image, img, game, stamp, may_attach);
+    match &r {
+        Ok(Some(_)) => failures().mounted(&key),
+        Ok(None) => {}
+        Err(e) => {
+            if failures().failed(key, stamp.0, stamp.1, e.to_string()) {
+                log!("{img}: its mount failed on two passes in a row: not tried again until the file changes or \
+                    MaxPack restarts");
+            }
+        }
+    }
+    r
+}
+
+/// `ensure` for an image whose failures are not believed: `stamp` is its (size, mtime) now.
+fn attach_or_reuse(image: &Path, img: &str, game: &str, stamp: (u64, i64), may_attach: &dyn Fn() -> bool)
+    -> io::Result<Option<PathBuf>> {
     let mp = PathBuf::from(mount_point(img));
     let at = what_is_at(&mp)?;
-    let action = decide(&at.live(), recorded(&mp).as_ref(), img);
+    let seen = stamp_of(&mp);
+    let action = decide_seen(&at.live, recorded(&mp).as_ref(), img, seen, stamp);
     if action != MountAction::Reuse && !may_attach() {
         return Ok(None);
     }
+    let key = format!("at {}", mp.display());
     match action {
         MountAction::Reuse => {
-            if let (false, At::Mounted(from)) = (seen(&mp), &at) {
+            if let (None, Live::Mounted(from)) = (seen, &at.live) {
                 log!("{img}: reusing {from} on {}", mp.display());
+                remember(&mp, stamp);
             }
         }
         MountAction::ReleaseOther => {
-            if let At::Mounted(from) = &at {
-                log!("{img}: {} is a mount of {from}, not ours; releasing it", mp.display());
+            if let Live::Mounted(from) = &at.live {
+                log_repeat(&key, &format!("{img}: {} is a mount of {from}, not ours; releasing it", mp.display()));
             }
             release(&mp)?;
         }
         MountAction::ReleaseDead => {
-            if let At::Dead(_, e) = &at {
-                log!("{img}: {}: {e}; releasing the dead mount", mp.display());
-            }
+            let e = at.error.as_ref().map_or_else(String::new, ToString::to_string);
+            log_repeat(&key, &format!("{img}: {}: {e}; releasing the dead mount", mp.display()));
             release_tree(&mp, &[])?;
+        }
+        MountAction::ReleaseChanged => {
+            // Rewritten at the same path (an FTP re-upload): the mount would serve the old file, or a torn one.
+            log_repeat(&key, &format!("{img}: changed since it was mounted on {}; mounting it again", mp.display()));
+            release_tree(&mp, &crate::web::mount_table()?)?;
         }
         MountAction::Mount => {}
     }
-    if action != MountAction::Reuse && !mount(image, img, size, &mp, may_attach)? {
+    if action != MountAction::Reuse && !mount(image, img, stamp, &mp, may_attach)? {
         return Ok(None);
     }
     let dir = if game.is_empty() { mp.clone() } else { mp.join(game) };
     if dir.join("eboot.bin").is_file() && dir.join("sce_sys/param.json").is_file() {
+        repeat_over(&key);
+        repeat_over(&format!("release {}", mp.display()));
         return Ok(Some(dir));
     }
     // The reader and the mounted filesystem disagree: nothing of it is kept.
@@ -264,10 +333,10 @@ fn detach(unit: i32) -> io::Result<()> {
     if rc != 0 { Err(e) } else { Ok(()) }
 }
 
-/// Attaches `image` (`img`, its path as text) and mounts it on `mp`, then records it. Ok(false): `may_attach` said
-/// not now, and nothing was attached. Every failure after the attach detaches that unit again (`fail`): it is the
-/// one this call attached.
-fn mount(image: &Path, img: &str, size: u64, mp: &Path, may_attach: &dyn Fn() -> bool) -> io::Result<bool> {
+/// Attaches `image` (`img`, its path as text; `stamp`, its size and mtime) and mounts it on `mp`, then records it.
+/// Ok(false): `may_attach` said not now, and nothing was attached. Every failure after the attach detaches that unit
+/// again (`fail`: it is the one this call attached), once nothing is mounted at `mp` any more.
+fn mount(image: &Path, img: &str, stamp: (u64, i64), mp: &Path, may_attach: &dyn Fn() -> bool) -> io::Result<bool> {
     fs::create_dir_all(mp)?;
     fs::create_dir_all(STATE_DIR)?;
     // Nothing is mounted at `mp` now: a record left there (from before a reboot) never goes with the new unit.
@@ -276,7 +345,7 @@ fn mount(image: &Path, img: &str, size: u64, mp: &Path, may_attach: &dyn Fn() ->
     if !may_attach() {
         return Ok(false);
     }
-    let unit = attach(image, size, &p)?;
+    let unit = attach(image, stamp.0, &p)?;
     let dev = format!("/dev/lvd{unit}");
     // SMP LVD_NODE_WAIT_RETRIES x LVD_NODE_WAIT_US.
     let mut node = false;
@@ -306,43 +375,41 @@ fn mount(image: &Path, img: &str, size: u64, mp: &Path, may_attach: &dyn Fn() ->
     if let Err(e) = crate::sys::nmount_opt(&opts, libc::MNT_RDONLY) {
         return Err(fail(Error::new(e.kind(), format!("nmount exfatfs {dev} -> {fspath}: {e}"))));
     }
-    match mounted_at(mp) {
-        Ok(Some((_, from))) if from == dev => {}
-        other => {
-            let _ = crate::sys::unmount(&fspath, 0);
-            return Err(fail(Error::other(format!("{fspath}: not the expected mount of {dev}: {other:?}"))));
+    // A mount that went wrong: the unit is detached only once the unmount worked or found nothing there (EINVAL);
+    // otherwise a later pass releases what is left (no record: ReleaseOther, with the live mount's own unit).
+    let undo = |e: Error| match crate::sys::unmount(&fspath, 0) {
+        Ok(()) => fail(e),
+        Err(u) if u.raw_os_error() == Some(libc::EINVAL) => fail(e),
+        Err(u) => {
+            log!("{img}: unmount {fspath}: {u}; {dev} is released on a later pass");
+            e
         }
+    };
+    match statfs_at(mp) {
+        (Statfs::Answer { on, from }, _) if on == fspath && from == dev => {}
+        other => return Err(undo(Error::other(format!("{fspath}: not the expected mount of {dev}: {other:?}")))),
     }
     // A mount of ours always has its record: without one no later pass could prove the unit is ours.
     if let Err(e) = fs::write(state_file(mp), record_text(unit, img)) {
-        let _ = crate::sys::unmount(&fspath, 0);
-        return Err(fail(Error::new(e.kind(), format!("write {}: {e}", state_file(mp).display()))));
+        return Err(undo(Error::new(e.kind(), format!("write {}: {e}", state_file(mp).display()))));
     }
-    seen(mp);
+    remember(mp, stamp);
     log!("{img}: mounted {dev} on {fspath} (exfatfs, read-only, lvd type {} sector {} unit {:#x})",
         p.image_type, p.sector, p.secondary);
     Ok(true)
 }
 
 /// Unmounts `mp`, one of our mount points (never MNT_FORCE: EBUSY = a title or a running game still uses it), detaches
-/// its LVD unit and forgets it (record and folder removed). The unit is maxpack_logic::image_mount::unit_to_detach's:
+/// its LVD unit and forgets it (record and folder removed). The unit is maxpack_logic::image_mount::unit_to_release's:
 /// the live mount's /dev/lvdN, or for a dead mount the recorded one when the mount table names it too (so attached
 /// this boot); with nothing mounted at `mp` the record may be from before a reboot, its unit now another image's or the
-/// system's: not detached. A unit another mount still uses is never detached either.
+/// system's: not detached. A unit another mount still uses (backs_a_mount) is never detached either.
 /// ponytail: a unit whose mount went without its detach (a failed detach, the payload killed in between, an unmount
 /// from elsewhere) stays attached until reboot: its number alone cannot tell.
 pub fn release(mp: &Path) -> io::Result<()> {
-    let fspath = mp.to_string_lossy();
-    if mount_of(&fspath).as_deref() != Some(&*fspath) {
-        return Err(Error::new(ErrorKind::InvalidInput, format!("{fspath}: not a mount point under {MOUNT_BASE}")));
-    }
+    let fspath = ours(mp)?;
     let at = what_is_at(mp)?;
-    let record = recorded(mp).map(|(u, _)| u);
-    let record = match &at {
-        At::Dead(from, _) => record.filter(|u| unit_of(from) == Some(*u)),
-        _ => record,
-    };
-    let unit = unit_to_detach(&at.live(), record);
+    let unit = unit_to_release(&fspath, &at.live, recorded(mp).map(|(u, _)| u), &at.table);
     match crate::sys::unmount(&fspath, 0) {
         Ok(()) => {}
         // EINVAL: nothing mounted there; ENOENT: no such dir.
@@ -352,9 +419,7 @@ pub fn release(mp: &Path) -> io::Result<()> {
     if let Some(unit) = unit {
         let dev = format!("/dev/lvd{unit}");
         match crate::web::mount_table() {
-            Ok(t) if t.iter().any(|(_, from, _)| *from == dev) => {
-                log!("{fspath}: {dev} still backs another mount; not detached");
-            }
+            Ok(t) if backs_a_mount(unit, &pairs(&t)) => log!("{fspath}: {dev} still backs another mount; not detached"),
             Ok(_) => {
                 // ENXIO/ENOENT/EINVAL: the unit is already gone.
                 if let Err(e) = detach(unit) {
@@ -368,6 +433,8 @@ pub fn release(mp: &Path) -> io::Result<()> {
     }
     let _ = fs::remove_file(state_file(mp));
     let _ = fs::remove_dir(mp);
+    forget(mp);
+    repeat_over(&format!("release {fspath}"));
     log!("{fspath}: released");
     Ok(())
 }
@@ -388,20 +455,21 @@ pub fn mounts() -> Vec<(PathBuf, PathBuf)> {
     out
 }
 
-/// Releases `mp` with everything on top of it: the titles (/system_ex/app/<TID>) mounted from it
-/// (maxpack_logic::image_mount::titles_on), then `mp` itself. `table` is the mount table (web::mount_table); an empty
-/// one unmounts no title.
+/// Releases `mp`, one of our mount points (anything else is refused before a title is touched), with everything on
+/// top of it: the titles (/system_ex/app/<TID>) mounted from it (maxpack_logic::image_mount::titles_on), then `mp`
+/// itself. `table` is the mount table (web::mount_table); an empty one unmounts no title.
 pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()> {
-    let pairs: Vec<(String, String)> = table.iter().map(|(on, from, _)| (on.clone(), from.clone())).collect();
-    for tid in titles_on(&mp.to_string_lossy(), &pairs) {
+    let on = ours(mp)?;
+    for tid in titles_on(&on, &pairs(table)) {
         crate::register::unmount_title(&tid)?;
     }
     release(mp)
 }
 
 /// After a scan: releases every mount of ours whose mount point is not in `keep` (its image is gone, moved, excluded,
-/// a duplicate or no longer a game), with the titles on it (maxpack_logic::image_mount::release_list). A mount under a
-/// `running` title is left alone. A failure (busy) is logged and tried again next pass.
+/// being written, a duplicate or no longer a game), with the titles on it (maxpack_logic::image_mount::release_list).
+/// A mount under a `running` title is left alone. A failure (busy) is tried again next pass, and logged when its
+/// message changes.
 pub fn release_unused(keep: &HashSet<String>, running: &[String]) {
     // Only mount points directly under our base (`mounts`).
     let ours: Vec<(String, String)> = mounts().into_iter()
@@ -411,24 +479,18 @@ pub fn release_unused(keep: &HashSet<String>, running: &[String]) {
         return;
     }
     let table = match crate::web::mount_table() {
-        Ok(t) => t,
+        Ok(t) => {
+            repeat_over("getfsstat");
+            t
+        }
         Err(e) => {
-            log!("images: getfsstat: {e}");
+            log_repeat("getfsstat", &format!("images: getfsstat: {e}"));
             return;
         }
     };
-    let pairs: Vec<(String, String)> = table.iter().map(|(on, from, _)| (on.clone(), from.clone())).collect();
-    let list = release_list(&ours, keep, &pairs, running);
-    let mut logged = RELEASE_LOGGED.lock().unwrap_or_else(|e| e.into_inner());
-    logged.retain(|(mp, _)| list.contains(mp));
-    for mp in list {
-        let r = release_tree(Path::new(&mp), &table).map_err(|e| e.to_string());
-        let last = logged.iter().position(|(m, _)| *m == mp).map(|i| logged.remove(i).1);
-        if let Err(e) = r {
-            if last.as_deref() != Some(e.as_str()) {
-                log!("{mp}: release: {e}");
-            }
-            logged.push((mp, e));
+    for mp in release_list(&ours, keep, &pairs(&table), running) {
+        if let Err(e) = release_tree(Path::new(&mp), &table) {
+            log_repeat(&format!("release {mp}"), &format!("{mp}: release: {e}"));
         }
     }
 }

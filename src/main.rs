@@ -1127,11 +1127,12 @@ fn main() {
         *state.unplayable.lock().unwrap() = r.unplayable.clone();
         warn_unplayable(&s, &r);
         // Our image mounts no source uses now are released (Ruling R7): kept are the mounts of the library's image
-        // games and of the .exfat files still being written; a mount a running title uses stays. Before the games
-        // are processed, so a moved image's title sees its old folder gone (Fresh::Moved).
+        // games and of the .exfat files tried again next pass as they are (r.retry_images). The mount of an .exfat
+        // still being written is released too (it would serve the file being rewritten); a mount a running title
+        // uses stays. Before the games are processed, so a moved image's title sees its old folder gone
+        // (Fresh::Moved).
         let keep: HashSet<String> = r.games.iter().filter_map(|g| g.image.as_deref())
-            .chain(r.unstable.iter().map(|(p, _)| p.as_path())
-                .filter(|p| p.file_name().is_some_and(|n| maxpack_logic::images::is_exfat_name(&n.to_string_lossy()))))
+            .chain(r.retry_images.iter().map(PathBuf::as_path))
             .filter_map(|p| p.to_str().map(maxpack_logic::images::mount_point))
             .collect();
         let running: Vec<String> = state.running.lock().unwrap().iter().cloned().collect();

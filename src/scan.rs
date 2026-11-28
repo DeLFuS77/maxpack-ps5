@@ -72,6 +72,16 @@ pub struct ScanResult {
     pub images: Vec<Image>,
     /// .p5z files the engine refuses (cut short, damaged, too many volumes): not games.
     pub unplayable: Vec<(PathBuf, Unplayable)>,
+    /// `.exfat` files tried again next pass as they are (MaxPack does not mount now, or they could not be read now):
+    /// their title is held as by a source still being copied, and their mount, if any, is kept (main.rs, Ruling R7).
+    pub retry_images: Vec<PathBuf>,
+}
+
+/// The title of an earlier cache of a game folder in `image`'s mount point (its stamp source), the smallest if
+/// several, so it is the same every pass.
+fn cached_image_title(cached: &HashMap<PathBuf, String>, image: &Path) -> Option<String> {
+    let mp = PathBuf::from(maxpack_logic::images::mount_point(image.to_str()?));
+    cached.iter().filter(|(s, _)| s.starts_with(&mp)).map(|(_, t)| t.clone()).min()
 }
 
 /// A `.ffpkg`, `.exfat`, `.ffpfs` or `.ffpfsc` file (maxpack_logic::images::smp_image_kind).
@@ -344,7 +354,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
     -> ScanResult {
     let mut result =
         ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), images: Vec::new(),
-            unplayable: Vec::new() };
+            unplayable: Vec::new(), retry_images: Vec::new() };
     // Title id -> (rank of the winner, its index in `games`; None while the winner is still being copied).
     let mut seen: HashMap<String, (u8, Option<usize>)> = HashMap::new();
     // A slot is emptied when a later source beats it.
@@ -388,13 +398,11 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
             // A half-copied image is neither read nor attached. It is listed as before it is read (its file name's
             // title id, no code), so that title stays protected from auto-remove (main.rs missing_sources) for as
             // long as the copy takes; the title it holds is that of an earlier cache of a game folder in its mount.
+            // Its mount, if any, is released meanwhile (main.rs): it would serve a file being rewritten.
             if let Some(age) = still_written(std::slice::from_ref(&path), stability_wait) {
                 let title_id = bracket();
                 result.images.push(Image { path: path.clone(), kind: "exfat", title_id, code: None, detail: None });
-                let mp = path.to_str().map(|p| PathBuf::from(maxpack_logic::images::mount_point(p)));
-                let tid = mp.and_then(|mp| {
-                    cached.iter().filter(|(s, _)| s.starts_with(&mp)).map(|(_, t)| t.clone()).min()
-                });
+                let tid = cached_image_title(&cached, &path);
                 if let Some(t) = &tid {
                     claim(&mut seen, &mut games, &mut result.duplicates, t, RANK_FOLDER, nested, None);
                 }
@@ -407,7 +415,14 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                     image_refused(&mut result, path, bracket(), code, why);
                     continue;
                 }
+                // Tried again next pass (a USB drive waking up, or a first refusal of the engine): the title of an
+                // earlier cache in its mount is held as by a copy still being written, and its mount is kept, so
+                // another copy of that title does not take it over for one pass.
                 Err(ProbeError::Io(e)) => {
+                    if let Some(t) = cached_image_title(&cached, &path) {
+                        claim(&mut seen, &mut games, &mut result.duplicates, &t, RANK_FOLDER, nested, None);
+                    }
+                    result.retry_images.push(path.clone());
                     image_refused(&mut result, path, bracket(), "unreadable", e.to_string());
                     continue;
                 }
@@ -419,9 +434,16 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                     continue;
                 }
             };
-            // Our mount points and records go by the path's text.
-            if path.to_str().is_none() {
-                image_refused(&mut result, path, Some(title_id), "mount_failed", "its path is not UTF-8".to_string());
+            // Our mount points and records go by the path's text, and the record must read back as this path.
+            let unmountable = match path.to_str() {
+                None => Some("its path is not UTF-8"),
+                Some(p) if !maxpack_logic::image_mount::recordable(p) => {
+                    Some("its path cannot be recorded (a line break in it)")
+                }
+                Some(_) => None,
+            };
+            if let Some(why) = unmountable {
+                image_refused(&mut result, path, Some(title_id), "mount_failed", why.to_string());
                 continue;
             }
             let backport = if backports { backport_for(root, roots, exclude, &title_id) } else { None };
@@ -441,8 +463,14 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                     let source = source(dir);
                     claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, Some(source));
                 }
-                // main.rs drops the pass anyway.
-                Ok(None) => scan_error(&mut result, path, "MaxPack does not mount now; tried again next pass"),
+                // Usually main.rs drops the pass anyway; if not, the title is held as by a copy still being written
+                // and the mount kept, as for a read error above.
+                Ok(None) => {
+                    claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, None);
+                    result.retry_images.push(path.clone());
+                    scan_error(&mut result, path, "MaxPack does not mount now; tried again next pass");
+                }
+                // Believed once the next pass fails again for the same file (crate::image::ensure).
                 Err(e) => image_refused(&mut result, path, Some(title_id), "mount_failed", e.to_string()),
             }
             continue;
@@ -569,8 +597,10 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
         claim(&mut seen, &mut games, &mut result.duplicates, &tid, rank, nested, Some(source));
     }
     *pending_lock() = pending;
-    // The .exfat files this pass did not probe are read again when they are back.
+    // The .exfat files this pass did not probe are read again when they are back, and those it did not try to mount
+    // are tried again.
     crate::image::end_probe_pass();
+    crate::image::end_mount_pass();
     result.games = games.into_iter().flatten().collect();
     result.games.sort_by(|a, b| a.title_name.cmp(&b.title_name));
     // A fixed error that comes back is logged again.
