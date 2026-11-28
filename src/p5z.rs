@@ -164,7 +164,7 @@ fn cpath(p: &Path) -> io::Result<CString> {
     CString::new(p.as_os_str().as_bytes()).map_err(|_| Error::new(ErrorKind::InvalidInput, "NUL in path"))
 }
 
-fn err_text(buf: &[c_char]) -> String {
+pub(crate) fn err_text(buf: &[c_char]) -> String {
     // SAFETY: c_char and u8 have the same size; the engine NUL-terminates within errlen.
     let bytes = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), buf.len()) };
     // Lossy: the engine's reasons may hold any UTF-8 (a path), and one cut at errlen inside a character keeps the

@@ -373,8 +373,11 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
         if metadata.is_file() && maxpack_logic::images::is_exfat_name(&name) {
             use crate::image::{Probe, ProbeError};
             use std::os::unix::fs::MetadataExt;
-            // A half-copied image is not read.
+            // A half-copied image is not read. It is listed as before it is read (its file name's title id, no code),
+            // so that title stays protected from auto-remove (main.rs missing_sources) for as long as the copy takes.
             if let Some(age) = still_written(std::slice::from_ref(&path), stability_wait) {
+                let title_id = maxpack_logic::images::bracket_title_id(&name).map(str::to_string);
+                result.images.push(Image { path: path.clone(), kind: "exfat", title_id, code: None, detail: None });
                 skip_unstable(&mut result, path, None, age);
                 continue;
             }
@@ -519,6 +522,8 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
         claim(&mut seen, &mut games, &mut result.duplicates, &tid, rank, nested, Some(source));
     }
     *pending_lock() = pending;
+    // The .exfat files this pass did not probe are read again when they are back.
+    crate::image::end_probe_pass();
     result.games = games.into_iter().flatten().collect();
     result.games.sort_by(|a, b| a.title_name.cmp(&b.title_name));
     // A fixed error that comes back is logged again.

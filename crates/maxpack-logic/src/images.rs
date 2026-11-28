@@ -1,3 +1,6 @@
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+
 /// Where MaxPack mounts the `.exfat` images it plays; never a scan root or a source (roots.rs).
 pub const MOUNT_BASE: &str = "/mnt/maxpack";
 /// The longest stem kept in a mount name: with the base and the hash the mount point stays under
@@ -92,6 +95,87 @@ pub fn packing_of(files: &[String], game: &str) -> &'static str {
         "lz4"
     } else {
         "plain"
+    }
+}
+
+/// The engine's reason without its leading `"<image>: "`, since the scan names the image already; `msg` itself
+/// when it does not start so, or when nothing would be left.
+pub fn without_path<'a>(msg: &'a str, image: &str) -> &'a str {
+    msg.strip_prefix(image).filter(|_| !image.is_empty()).and_then(|r| r.strip_prefix(": ")).filter(|r| !r.is_empty()).unwrap_or(msg)
+}
+
+/// What a probe of an image gave, as `ProbeMemo` takes and keeps it; `(code, why)` for a refusal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Probed<T> {
+    /// The game in the image.
+    Game(T),
+    /// Refused by a check of what was read whole (the boot sector, the engine's kind, its file list, the size of
+    /// the param.json): believed at once.
+    Refused(&'static str, String),
+    /// Refused by the engine's open or read, which a read error looks the same as (a USB drive reset or pulled
+    /// meanwhile, the engine out of memory). From `ProbeMemo::put`: not believed yet, tried again next pass.
+    Engine(&'static str, String),
+}
+
+/// The scan's probes of images, pass by pass: a result or a refusal per path, kept while its size and mtime stay.
+/// An engine refusal is believed only when the next pass gives the same one for the same size and mtime, as a
+/// .p5z's `Damaged` (p5z::refusal); an I/O error is never given to it. A path a pass did not look up is forgotten
+/// at the end of that pass, so an image whose drive was unplugged is probed again when it is back.
+pub struct ProbeMemo<P, T> {
+    kept: HashMap<P, (u64, i64, Probed<T>)>,
+    /// The engine refusals not believed yet, of this pass and of the last one: (size, mtime, code, why).
+    pending: HashMap<P, (u64, i64, &'static str, String)>,
+    last: HashMap<P, (u64, i64, &'static str, String)>,
+    /// The paths looked up this pass.
+    seen: HashSet<P>,
+}
+
+impl<P: Eq + Hash + Clone, T: Clone> ProbeMemo<P, T> {
+    pub fn new() -> Self {
+        ProbeMemo { kept: HashMap::new(), pending: HashMap::new(), last: HashMap::new(), seen: HashSet::new() }
+    }
+
+    /// The kept probe of `path` while its size and mtime stay (never `Engine`); None when it must be probed, and
+    /// `put` then takes the result. Either way the path counts as looked up this pass.
+    pub fn get(&mut self, path: &P, size: u64, mtime: i64) -> Option<Probed<T>> {
+        self.seen.insert(path.clone());
+        match self.kept.get(path) {
+            Some((s, m, p)) if *s == size && *m == mtime => Some(p.clone()),
+            Some(_) => {
+                self.kept.remove(path);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// Takes a new probe of `path` and says what the scan makes of it. `Game` and `Refused` come back as they are,
+    /// and are kept. An `Engine` refusal comes back `Refused`, and is kept, when the last pass gave the same one for
+    /// the same size and mtime; otherwise it comes back `Engine`: not believed yet, tried again next pass.
+    pub fn put(&mut self, path: P, size: u64, mtime: i64, probed: Probed<T>) -> Probed<T> {
+        self.seen.insert(path.clone());
+        let settled = match probed {
+            Probed::Engine(code, why) => {
+                let again = self.last.get(&path).is_some_and(|(s, m, c, w)| *s == size && *m == mtime && *c == code && *w == why);
+                if !again {
+                    self.kept.remove(&path);
+                    self.pending.insert(path, (size, mtime, code, why.clone()));
+                    return Probed::Engine(code, why);
+                }
+                Probed::Refused(code, why)
+            }
+            p => p,
+        };
+        self.kept.insert(path, (size, mtime, settled.clone()));
+        settled
+    }
+
+    /// Ends a scan pass: the paths it did not look up are forgotten, and so are the last pass's engine refusals; this
+    /// pass's are believed if the next pass gives them again.
+    pub fn end_pass(&mut self) {
+        let seen = std::mem::take(&mut self.seen);
+        self.kept.retain(|p, _| seen.contains(p));
+        self.last = std::mem::take(&mut self.pending);
     }
 }
 
@@ -220,6 +304,97 @@ mod tests {
         assert_eq!(game_of(&v(&["A/B/eboot.bin", "A/B/sce_sys/param.json", ".x/eboot.bin", ".x/sce_sys/param.json"])), None);
         assert_eq!(game_of(&v(&["EBOOT.BIN", "sce_sys/param.json"])), None);
         assert_eq!((param_path(""), param_path("A")), ("sce_sys/param.json".into(), "A/sce_sys/param.json".into()));
+    }
+
+    #[test]
+    fn engine_reason_without_the_image() {
+        let img = "/mnt/usb0/homebrew/Copper Vale [PPSA01234].exfat";
+        assert_eq!(without_path(&format!("{img}: invalid exFAT header (bad signature)"), img), "invalid exFAT header (bad signature)");
+        assert_eq!(without_path(&format!("{img}: truncated exFAT image (FAT)"), img), "truncated exFAT image (FAT)");
+        // Only a leading "<image>: ": other reasons, and the image named further on, stay whole.
+        for msg in [
+            "read error: Input/output error".to_string(), "out of memory".to_string(),
+            format!("cannot open {img}: Device not configured"), format!("{img}x: invalid exFAT header"),
+            format!("{img}: "), format!("{img}:x"),
+        ] {
+            assert_eq!(without_path(&msg, img), msg, "{msg}");
+        }
+        assert_eq!(without_path(": x", ""), ": x");
+    }
+
+    #[test]
+    fn probe_memo_keeps_by_size_and_mtime() {
+        let mut m: ProbeMemo<&str, u8> = ProbeMemo::new();
+        let (a, b) = ("/mnt/usb0/a.exfat", "/data/homebrew/b.exfat");
+        assert_eq!(m.get(&a, 10, 5), None);
+        assert_eq!(m.put(a, 10, 5, Probed::Game(1)), Probed::Game(1));
+        assert_eq!(m.get(&a, 10, 5), Some(Probed::Game(1)));
+        // A refusal of a check that read the file fine is believed at once.
+        assert_eq!(m.get(&b, 3, 5), None);
+        assert_eq!(m.put(b, 3, 5, Probed::Refused("not_exfat", "not an exFAT image".into())), Probed::Refused("not_exfat", "not an exFAT image".into()));
+        assert_eq!(m.get(&b, 3, 5), Some(Probed::Refused("not_exfat", "not an exFAT image".into())));
+        // Another size or mtime is probed again, and the older result is dropped.
+        assert_eq!(m.get(&a, 10, 6), None);
+        assert_eq!(m.get(&a, 10, 5), None);
+        assert_eq!(m.get(&b, 4, 5), None);
+        assert_eq!(m.get(&b, 3, 5), None);
+    }
+
+    #[test]
+    fn probe_memo_believes_an_engine_refusal_seen_twice() {
+        let a = "/mnt/usb0/a.exfat";
+        let eng = |why: &str| Probed::<u8>::Engine("unreadable", why.to_string());
+        let believed = |why: &str| Probed::<u8>::Refused("unreadable", why.to_string());
+        // The first one is tried again next pass and not kept meanwhile; the same one in the next pass is believed.
+        let mut m: ProbeMemo<&str, u8> = ProbeMemo::new();
+        assert_eq!(m.put(a, 10, 5, eng("read error: Input/output error")), eng("read error: Input/output error"));
+        assert_eq!(m.get(&a, 10, 5), None);
+        m.end_pass();
+        assert_eq!(m.get(&a, 10, 5), None);
+        assert_eq!(m.put(a, 10, 5, eng("read error: Input/output error")), believed("read error: Input/output error"));
+        m.end_pass();
+        assert_eq!(m.get(&a, 10, 5), Some(believed("read error: Input/output error")));
+        // Another reason, size or mtime in the next pass is not the same refusal.
+        for (size, mtime, why) in [(10, 5, "out of memory"), (11, 5, "crc"), (10, 6, "crc")] {
+            let mut m: ProbeMemo<&str, u8> = ProbeMemo::new();
+            m.put(a, 10, 5, eng("crc"));
+            m.end_pass();
+            assert_eq!(m.put(a, size, mtime, eng(why)), eng(why), "{size} {mtime} {why}");
+        }
+        // Only the very next pass counts.
+        let mut m: ProbeMemo<&str, u8> = ProbeMemo::new();
+        m.put(a, 10, 5, eng("crc"));
+        m.end_pass();
+        m.end_pass();
+        assert_eq!(m.put(a, 10, 5, eng("crc")), eng("crc"));
+        // A game read after a first refusal is kept as any game.
+        let mut m: ProbeMemo<&str, u8> = ProbeMemo::new();
+        m.put(a, 10, 5, eng("crc"));
+        m.end_pass();
+        assert_eq!(m.put(a, 10, 5, Probed::Game(7)), Probed::Game(7));
+        m.end_pass();
+        assert_eq!(m.get(&a, 10, 5), Some(Probed::Game(7)));
+    }
+
+    #[test]
+    fn probe_memo_forgets_paths_a_pass_did_not_look_up() {
+        let (a, b) = ("/mnt/usb0/a.exfat", "/data/homebrew/b.exfat");
+        let mut m: ProbeMemo<&str, u8> = ProbeMemo::new();
+        m.put(a, 10, 5, Probed::Refused("unreadable", "x".into()));
+        m.put(b, 20, 5, Probed::Game(2));
+        m.end_pass();
+        // The drive of `a` is unplugged for one pass; `b` is looked up (a kept result counts).
+        assert_eq!(m.get(&b, 20, 5), Some(Probed::Game(2)));
+        m.end_pass();
+        // Plugged back, `a` is probed again.
+        assert_eq!(m.get(&a, 10, 5), None);
+        assert_eq!(m.get(&b, 20, 5), Some(Probed::Game(2)));
+        // A path looked up and probed in the same pass is kept too.
+        let mut m: ProbeMemo<&str, u8> = ProbeMemo::new();
+        assert_eq!(m.get(&a, 10, 5), None);
+        m.put(a, 10, 5, Probed::Game(1));
+        m.end_pass();
+        assert_eq!(m.get(&a, 10, 5), Some(Probed::Game(1)));
     }
 
     #[test]

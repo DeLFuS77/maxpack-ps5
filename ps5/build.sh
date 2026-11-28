@@ -83,7 +83,8 @@ llvm-readelf -h -d "$out/maxpack.elf" > "$out/maxpack.elf.txt"
 {
   echo
   echo "MaxPack engine vendor/maxpack $(cat vendor/maxpack/COMMIT), symbols in maxpack.elf (lld map):"
-  for sym in mp_api_call mp_inst_install mp_play_open mp_verify_p5z mp_p5z_verify_quick mp_source_open; do
+  # maxpack_image_open is ps5/image.c's own: mp_source_open is in the map from the engine's callers as well.
+  for sym in mp_api_call mp_inst_install mp_play_open mp_verify_p5z mp_p5z_verify_quick mp_source_open maxpack_image_open; do
     line=$(grep -E "[[:space:]]$sym\$" "$out/maxpack.map" | head -n 1 || true)
     [[ -n "$line" ]] || { echo "build.sh: $sym is not in maxpack.elf ($out/maxpack.map)" >&2; exit 1; }
     echo "$line" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g'
