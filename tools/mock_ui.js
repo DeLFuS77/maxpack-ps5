@@ -1,15 +1,23 @@
 #!/usr/bin/env node
 // Development only: serves src/ui.html with fixed data in place of the payload, to look at the page
-// (Library with ShadowMountPlus images, Install, the "installer only" banner, an install in
-// progress) without a console. Nothing here goes into maxpack.elf.
+// (Library with an .exfat game and the images MaxPack does not play, Install, the "installer only" banner, an install
+// in progress) without a console. Nothing here goes into maxpack.elf.
 //
 //   node tools/mock_ui.js [--port 8095] [--waiting other|kstuff|none] [--job on|paused|off]
 //                         [--last done|failed|needs_confirm|grown|none] [--empty]
 //                         [--update v1.0.3|none] [--update-fail <code>|none]
 //                         [--tls never|passed|broken] [--tls-result passed|broken|inconclusive]
 //                         [--ampr-fail checksum|older|none] [--receive demo|failed|none] [--receive-delete-fail]
+//                         [--image ready|held|none]
 //   then open http://localhost:8095/ and the Install tab.
 //
+// --image: the Library's .exfat game, "Copper Vale" (PPSA01234, src/web.rs game_json): ready (mounted by MaxPack: kind
+// exfat, path its game folder under /mnt/maxpack, image the .exfat, so its sheet shows both), held (ShadowMount+ has
+// the image mounted: path is the image, status error with error_code image_held and held_by, so the sheet says which
+// tool has it and offers no Delete; POST /api/delete answers 409 as the payload does) or none (no image game).
+// Default: ready. The images list under the grid (state.images) has three .exfat MaxPack does not play, each with
+// its code (mount_failed and unreadable with the English detail, no_game without one), and an .ffpkg, played with
+// ShadowMountPlus for now (no code).
 // Defaults: --waiting other (ShadowMountPlus running: the banner and ShadowMountPlus connected in
 // Install), --job on (a .p5z being copied, ~2 % a second), --last none. --last grown: the last
 // install refused a .p5z that grew (the engine's grown_p5z).
@@ -30,11 +38,11 @@
 // downloaded), or, with --ampr-fail checksum, refuses the download as one that does not match the release's
 // SHA256SUMS, or with --ampr-fail older, a release older than the bundled ampr-emu-ng. Default: none.
 // The same switches at run time, without a restart (the page picks them up on its next poll):
-//   http://localhost:8095/mock?waiting=none&job=paused&last=needs_confirm&empty=0&update=v1.0.3&update_fail=checksum&tls=never&tls_result=broken&ampr_fail=checksum
+//   http://localhost:8095/mock?waiting=none&job=paused&last=needs_confirm&empty=0&update=v1.0.3&update_fail=checksum&tls=never&tls_result=broken&ampr_fail=checksum&image=held
 // The page's POSTs answer as the payload would (install queues a job, pause pauses it and it ends
 // as an unfinished install, a path with "replace" in it asks to confirm a replace, and so on).
 // Library samples: a hidden game (PPSA02345, shown with "Show hidden"), a game with a recorded crash
-// (PPSA01234, its sheet shows it and Copy report copies GET /api/report), Play (POST /api/launch:
+// ("Tin Harbor", TEST00001, its sheet shows it and Copy report copies GET /api/report), Play (POST /api/launch:
 // the game "runs" for 8 s, then exits), Hide/Show (POST /api/hidden), and Rebuild (rebuild_queued
 // for 3 s), the overlay switch (POST /api/overlay: only "Plain Racer", a plain folder game, shows it;
 // "Shell Title" has it off; "Packed Example", a .p5z, is still listed from before, so its sheet shows
@@ -89,6 +97,7 @@ const mock = {
   ampr_fail: arg('ampr-fail', 'none'),
   receive: arg('receive', 'none'),
   receive_delete_fail: args.includes('--receive-delete-fail'),
+  image: arg('image', 'ready'),
   // maxpack_logic::receive::DISCARD_QUIET_MS (60 s); /mock?receive_quiet_ms= shortens it to try the discard of a
   // receive the PC left without saying so.
   receive_quiet_ms: 60000,
@@ -264,11 +273,23 @@ function games() {
     cache_built: BUILT, error_code: null, missing_bytes: null, backport: null, playgo: false,
     hidden: hidden.has(tid), crash: null, rebuild_queued: queued.has(tid),
     registered: status === 'ready', mounted: status === 'ready', source_present: true,
-    overlay_off: kind === 'folder' && packing === 'plain' && overlayOff.has(tid), overlay_off_listed: overlayOff.has(tid),
+    // An image game's game folder is a folder inside the payload (Ruling R9): a plain one can run without the overlay.
+    overlay_off: (kind === 'folder' || kind === 'exfat') && packing === 'plain' && overlayOff.has(tid), overlay_off_listed: overlayOff.has(tid),
+    image: null, held_by: null,
   }, settingsOf(tid), extra || {})));
+  // --image: the .exfat game, mounted by MaxPack or held by ShadowMount+ (maxpack_logic::image_mount::held_line).
+  const image = '/data/homebrew/Copper Vale [PPSA01234].exfat';
+  const imageGames = {
+    ready: [g('PPSA01234', 'Copper Vale', 'exfat', 'zstd', 'ready', { path: '/mnt/maxpack/CopperValePPSA01234_7eb01562',
+      image, size: 30 * GB })],
+    held: [g('PPSA01234', 'Copper Vale', 'exfat', 'zstd', 'error', { path: image, image, held_by: 'ShadowMount+', size: 30 * GB,
+      cache_built: null, cache_size: 0, error_code: 'image_held',
+      error: `PPSA01234 (${image}): ShadowMount+ has this image mounted; MaxPack leaves another tool's mounts alone (restart the console to play it here)` })],
+  }[mock.image] || [];
   return [
-    g('PPSA01234', 'Astro Example', 'pkg', null, 'ready', { path: '/mnt/usb0/homebrew/astro.pkg', drive: '/mnt/usb0',
+    g('TEST00001', 'Tin Harbor', 'pkg', null, 'ready', { path: '/mnt/usb0/homebrew/tin-harbor.pkg', drive: '/mnt/usb0',
       crash: { at: BUILT + 600, process: 'eboot.bin', status: 'killed by signal 11' } }),
+    ...imageGames,
     g('PPSA02345', 'Folder Quest', 'folder', 'zstd', 'ready'),
     g('PPSA03456', 'Plain Racer', 'folder', 'plain', 'building', { cache_built: null, cache_size: 0 }),
     g('PPSA04567', 'Lz4 Tactics', 'folder', 'lz4', 'pending'),
@@ -305,8 +326,13 @@ function apiState(req) {
     games: games(),
     // Settings > "Add the bundled emulators" (src/web.rs api_state): the reset line names the PlayGo stub only with it on.
     add_emulators: settings.add_emulators,
+    // {path, kind, title_id?, code?, detail?} (src/web.rs api_state): an .exfat MaxPack does not play says why (code,
+    // and the English detail); the other formats carry no code.
     images: mock.empty ? [] : [
-      { path: '/data/homebrew/Sample Game [PPSA06789].exfat', kind: 'exfat', title_id: 'PPSA06789' },
+      { path: '/data/homebrew/Sample Game [PPSA06789].exfat', kind: 'exfat', title_id: 'PPSA06789', code: 'mount_failed',
+        detail: 'lvd attach: Operation not permitted' },
+      { path: '/mnt/usb0/homebrew/Broken.exfat', kind: 'exfat', code: 'unreadable', detail: 'invalid FAT chain in / (ends early)' },
+      { path: '/mnt/usb0/homebrew/Empty.exfat', kind: 'exfat', code: 'no_game' },
       { path: '/mnt/usb0/homebrew/misc/another.ffpkg', kind: 'ffpkg' },
     ],
     unplayable: mock.empty ? [] : [
@@ -337,8 +363,8 @@ const settings = {
 
 // ---- the installer (/api/inst/<x>: the engine's /api/<x>, vendor/maxpack src/web/mp_api.h) ----
 const found = [
-  { path: '/mnt/usb0/Astro Example.p5z', kind: 'p5z', packed: true, title_id: 'PPSA07890', version: '01.002.000',
-    name: 'Astro Example', p5z_size: 21 * GB, install_size: 24 * GB, original_size: 41 * GB },
+  { path: '/mnt/usb0/Tin Harbor.p5z', kind: 'p5z', packed: true, title_id: 'PPSA07890', version: '01.002.000',
+    name: 'Tin Harbor', p5z_size: 21 * GB, install_size: 24 * GB, original_size: 41 * GB },
   { path: '/mnt/usb0/homebrew/PPSA08901', kind: 'folder', packed: false, title_id: 'PPSA08901', version: '',
     name: 'Folder Quest', p5z_size: 12 * GB, install_size: 12 * GB, original_size: 12 * GB },
   { path: '/mnt/usb0/Sample Game [PPSA06789].exfat', kind: 'image', packed: false, title_id: 'PPSA06789',
@@ -372,7 +398,7 @@ function currentJob() {
   if (mock.job === 'off') return null;
   const total = 24 * GB;
   const frac = mock.job === 'paused' ? 0.37 : ((Date.now() - jobStart) / 1000 * 0.02) % 1;
-  return { kind: 'install', title_id: 'PPSA07890', name: 'Astro Example', stage: frac > 0.9 ? 'comprobando' : 'copiando',
+  return { kind: 'install', title_id: 'PPSA07890', name: 'Tin Harbor', stage: frac > 0.9 ? 'comprobando' : 'copiando',
     done: Math.floor(total * frac), total, paused: mock.job === 'paused' };
 }
 
@@ -385,7 +411,7 @@ function lastValue() {
       detail: 'this .p5z grew (DLC or an update were added to it): play it from the .p5z, or make a compact copy of it on the PC (maxpack compact) to install it' };
     case 'needs_confirm': return { kind: 'install', title_id: 'PPSA07890', code: 'needs_confirm', detail: '',
       existing: [{ path: '/data/homebrew/PPSA07890', size: 39 * GB, from_maxpack: false }],
-      source: '/mnt/usb0/Astro Example.p5z', dest: '/data' };
+      source: '/mnt/usb0/Tin Harbor.p5z', dest: '/data' };
     default: return null;
   }
 }
@@ -790,7 +816,7 @@ http.createServer((req, res) => {
     }
     if (req.method === 'GET' && p === '/app-icon.png') return send(res, 200, 'image/png', fs.readFileSync(path.join(root, 'ps5/icon0.png')));
     if (p === '/mock') {
-      for (const k of ['waiting', 'job', 'last', 'update', 'update_fail', 'tls', 'tls_result', 'ampr_fail']) if (url.searchParams.has(k)) mock[k] = url.searchParams.get(k);
+      for (const k of ['waiting', 'job', 'last', 'update', 'update_fail', 'tls', 'tls_result', 'ampr_fail', 'image']) if (url.searchParams.has(k)) mock[k] = url.searchParams.get(k);
       if (url.searchParams.has('empty')) mock.empty = url.searchParams.get('empty') === '1';
       if (url.searchParams.has('receive_delete_fail')) mock.receive_delete_fail = url.searchParams.get('receive_delete_fail') === '1';
       if (url.searchParams.has('receive_quiet_ms')) mock.receive_quiet_ms = Number(url.searchParams.get('receive_quiet_ms')) || 0;
@@ -841,8 +867,10 @@ http.createServer((req, res) => {
       const g = games().find((x) => x.title_id === p.slice('/api/report/'.length));
       if (!g) return send(res, 404, 'text/plain', 'not found');
       // The shape of maxpack_logic::report::text, with fixed values.
-      const kinds = { pkg: ['pkg', 'pkg'], p5z: ['p5z', 'p5z'], plain: ['folder', 'plain folder'], zstd: ['folder (zstd)', 'zstd folder'], lz4: ['folder (lz4)', 'LZ4 folder'] };
-      const [en, format] = kinds[g.kind === 'folder' ? g.packing : g.kind];
+      const kinds = { pkg: ['pkg', 'pkg'], p5z: ['p5z', 'p5z'], plain: ['folder', 'plain folder'], zstd: ['folder (zstd)', 'zstd folder'], lz4: ['folder (lz4)', 'LZ4 folder'],
+        // maxpack_logic::report::kind_text: an .exfat by its game folder's packing.
+        exfat_plain: ['exFAT image', '.exfat'], exfat_zstd: ['exFAT image (zstd)', '.exfat'], exfat_lz4: ['exFAT image (lz4)', '.exfat'] };
+      const [en, format] = kinds[g.kind === 'folder' ? g.packing : g.kind === 'exfat' ? 'exfat_' + g.packing : g.kind];
       // maxpack_logic::report::compat_row: no name, no title id; drive_text and the Fakelib mode in the page's words.
       const drive = { '/data': 'internal SSD', '/mnt/ext1': 'M.2 SSD (console slot)', '/mnt/ext0': 'USB SSD or HDD? (extended storage)' }[g.drive]
         || (/^\/mnt\/usb\d+$/.test(g.drive) ? 'USB SSD or HDD?' : g.drive);
@@ -852,7 +880,7 @@ http.createServer((req, res) => {
       const fromList = rec.fakelib != null ? ' (recommended)' : '';
       const playgoFromList = rec.playgo_off != null ? ' (recommended)' : '';
       const text = [`MaxPack 1.0.2: game report`, 'Firmware: 13.60', 'Mounting: MaxPack mounts the games',
-        `Game: ${g.title_name} (${g.title_id}), version ${g.version}`, `Source: ${g.path} (${en}, ${g.drive})`,
+        `Game: ${g.title_name} (${g.title_id}), version ${g.version}`, `Source: ${g.image || g.path} (${en}, ${g.drive})`,
         `Status: ${g.status}${g.error ? ` (${g.error})` : ''}`].concat(g.kind === 'p5z' ? [`Verified on the console: ${verifiedLine(g.verified)}`] : [],
         g.hidden ? ['Hidden in the library: yes'] : [],
         ['Backport: none'],
@@ -926,7 +954,7 @@ http.createServer((req, res) => {
       if (!g) return send(res, 404, 'text/plain', 'not found');
       if (chunks !== 'on' && chunks !== 'off') return send(res, 400, 'text/plain', 'expected on or off');
       // maxpack_logic::overlay::needed: only a plain folder game can run without it.
-      if (chunks === 'off' && !(g.kind === 'folder' && g.packing === 'plain'))
+      if (chunks === 'off' && !((g.kind === 'folder' || g.kind === 'exfat') && g.packing === 'plain'))
         return send(res, 409, 'text/plain', 'not a plain folder game');
       if (chunks === 'off') overlayOff.add(g.title_id); else overlayOff.delete(g.title_id);
       return send(res, 204, 'text/plain', '');
@@ -965,6 +993,16 @@ http.createServer((req, res) => {
       const no = verifyStart(p.slice('/api/verify/'.length), chunks);
       return no ? json(res, no[0], { code: no[1], detail: no[2] }) : send(res, 204, 'text/plain', '');
     }
+    // src/web.rs delete: the body must be the source the sheet showed (an image game's .exfat, not its mount folder),
+    // and an image another tool has mounted is refused (maxpack_logic::image_mount::delete_refusal).
+    if (req.method === 'POST' && p.startsWith('/api/delete/')) {
+      const g = games().find((x) => x.title_id === p.slice('/api/delete/'.length) && x.status !== 'duplicate');
+      if (!g) return send(res, 404, 'text/plain', 'not found');
+      if (chunks !== (g.image || g.path)) return send(res, 409, 'text/plain', 'the library changed; reopen the game and try again');
+      if (g.held_by) return send(res, 409, 'text/plain',
+        `${g.held_by} has this image mounted; MaxPack does not touch another tool's mounts: restart the console, then delete it`);
+      return send(res, 204, 'text/plain', '');
+    }
     if (req.method === 'POST' && p.startsWith('/api/rebuild/')) {
       const tid = p.slice('/api/rebuild/'.length);
       queued.add(tid);
@@ -1001,7 +1039,7 @@ http.createServer((req, res) => {
     return send(res, 404, 'text/plain', 'not found');
   });
 }).listen(port, () => {
-  console.log(`mock UI on http://localhost:${port}/ (waiting=${mock.waiting}, job=${mock.job}, last=${mock.last}${mock.empty ? ', empty' : ''}, update=${mock.update}, update_fail=${mock.update_fail}, tls=${mock.tls}, tls_result=${mock.tls_result}, ampr_fail=${mock.ampr_fail}, receive=${mock.receive})`);
+  console.log(`mock UI on http://localhost:${port}/ (waiting=${mock.waiting}, job=${mock.job}, last=${mock.last}${mock.empty ? ', empty' : ''}, update=${mock.update}, update_fail=${mock.update_fail}, tls=${mock.tls}, tls_result=${mock.tls_result}, ampr_fail=${mock.ampr_fail}, receive=${mock.receive}, image=${mock.image})`);
   console.log(`switch at run time: http://localhost:${port}/mock?waiting=none&job=paused&last=needs_confirm`);
   // The addresses to try the banner's URL with (see the top of the file).
   const lan = Object.values(require('os').networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal);

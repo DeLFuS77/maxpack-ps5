@@ -718,8 +718,8 @@ button.inst-item[aria-checked="true"] {
     <p data-i18n="emptyHome">Each game shows up here and on the home screen once it is registered.</p>
   </div>
   <div class="images" id="images" hidden>
-    <h3 data-i18n="imagesTitle">ShadowMountPlus images</h3>
-    <p class="hint" data-i18n="imagesHint">MaxPack does not mount these images yet.</p>
+    <h3 data-i18n="imagesTitle">Images MaxPack does not play</h3>
+    <p class="hint" data-i18n="imagesHint">MaxPack plays .exfat images. The other formats are played with ShadowMountPlus for now, and an .exfat listed here says why it is not played.</p>
     <div id="imagelist"></div>
   </div>
   <div class="images" id="unplayable" hidden>
@@ -981,7 +981,7 @@ var MSG = {
     // Game sheet
     delete: 'Delete', rebuildCache: 'Rebuild cache', close: 'Close', storage: 'Storage',
     fTitleId: 'Title ID', fVersion: 'Version', fStatus: 'Status', fType: 'Type', fDrive: 'Drive',
-    fPath: 'Path', fCachePath: 'Cache path', fCacheSize: 'Cache size', fCacheBuilt: 'Cache built',
+    fPath: 'Path', fMount: 'Mounted at', fCachePath: 'Cache path', fCacheSize: 'Cache size', fCacheBuilt: 'Cache built',
     fBackport: 'Backport', yes: 'Yes', no: 'No', notBuilt: 'not built',
     play: 'Play', launchFailed: 'Could not start the game: {error}', launchStarted: 'Starting {name} on the console...',
     hide: 'Hide from the library', unhide: 'Show in the library',
@@ -1019,6 +1019,7 @@ var MSG = {
     deletePkg: 'The .pkg file and its cache will be deleted from the drive: {path}. This cannot be undone.',
     deleteFolder: 'The game folder and its cache will be deleted from the drive: {path}. This cannot be undone.',
     deleteP5z: 'The .p5z file and its cache will be deleted from the drive: {path}. This cannot be undone.',
+    deleteImage: 'The .exfat image and its cache will be deleted from the drive: {path}. This cannot be undone.',
     stopTitle: 'Stop MaxPack?',
     stopText: 'Games stay registered. Open the MaxPack tile to start it again.',
     stopYes: 'Stop',
@@ -1081,17 +1082,23 @@ var MSG = {
     errNoSpace: 'There is not enough room on the internal SSD for the loose files of this game: {size} missing. Free up space and it is tried again.',
     // Game sheet: a .p5z that grew, with an ampr-emu-ng too old for it (error_code old_ng)
     errOldNg: 'This .p5z grew on the PC (a DLC or an update was added to it) and needs a newer ampr-emu-ng than the one in /data/maxpack/ampr/, so MaxPack does not start it. Restart MaxPack to put back the one it carries (if you placed a libSceAmpr.sprx there by hand, delete it first), or make a compact copy of the .p5z on the PC (maxpack compact).',
+    // Game sheet: an .exfat another tool has mounted (error_code image_held, held_by the tool)
+    errImageHeld: "{tool} has this image mounted, and MaxPack does not touch another tool's mounts. Restart the console to play it with MaxPack.",
     unplayTitle: '.p5z files that cannot be played', unplayHint: 'MaxPack does not list these as games.',
     unplayDamaged: 'Damaged or incomplete', unplayTooMany: 'Too many volumes',
     unplayNewer: "Made by a newer MaxPack for the PC: update MaxPack for the console to play it",
-    // Library: ShadowMountPlus images (listed, not mounted)
-    imagesTitle: 'ShadowMountPlus images', imagesHint: 'MaxPack does not mount these images yet.',
+    // Library: the images MaxPack does not play (state.images), and why an .exfat is not played (its code)
+    imagesTitle: 'Images MaxPack does not play', imagesHint: 'MaxPack plays .exfat images. The other formats are played with ShadowMountPlus for now, and an .exfat listed here says why it is not played.',
     imageWith: 'for now, with ShadowMountPlus',
+    imgNotExfat: 'Not an exFAT image', imgUnreadable: 'MaxPack cannot read it: damaged or cut short',
+    imgNoGame: 'No game inside (eboot.bin and sce_sys/param.json)', imgBadParam: 'Its sce_sys/param.json cannot be read',
+    imgMountFailed: 'It could not be mounted',
     // Install: the phase-2 installer (its error codes: INST_CODES)
     installTab: 'Install', iTitle: 'Install games',
     iSmpOn: 'ShadowMountPlus {version} connected: what you install is registered in it too',
-    iMounts: 'MaxPack mounts the game folders and .p5z you install on its next scan. A .p5z placed in a folder it scans is played as it is; installing it leaves a folder, which wins over its .p5z. Images are played with ShadowMountPlus for now.',
+    iMounts: 'MaxPack mounts the game folders, .p5z and .exfat you install on its next scan. A .p5z or an .exfat placed in a folder it scans is played as it is; installing a .p5z leaves a folder, which wins over its .p5z. The other images are played with ShadowMountPlus for now.',
     iImagePlays: 'Image: for now it is played with ShadowMountPlus, not mounted by MaxPack.',
+    iExfatPlays: '.exfat image: it is installed as it is, and MaxPack plays it.',
     iFound: 'Games to install', iRescan: 'Search again',
     iFoundEmpty: 'No .p5z, game folder or image on the drives or in /data/maxpack. Plug in a USB drive with them and press Search again.',
     iManualPh: 'Path to a .p5z, game folder or image, for example /mnt/usb0/game.p5z', iManualAria: 'Path to add',
@@ -1209,7 +1216,7 @@ var MSG = {
     showLog: 'Показать журнал', hideLog: 'Скрыть журнал',
     delete: 'Удалить', rebuildCache: 'Пересобрать кеш', close: 'Закрыть', storage: 'Хранилище',
     fTitleId: 'Title ID', fVersion: 'Версия', fStatus: 'Статус', fType: 'Тип', fDrive: 'Накопитель',
-    fPath: 'Путь', fCachePath: 'Путь кеша', fCacheSize: 'Размер кеша', fCacheBuilt: 'Кеш собран',
+    fPath: 'Путь', fMount: 'Смонтирован в', fCachePath: 'Путь кеша', fCacheSize: 'Размер кеша', fCacheBuilt: 'Кеш собран',
     fBackport: 'Бэкпорт', yes: 'Да', no: 'Нет', notBuilt: 'не собран',
     playgoStub: 'Заглушка PlayGo', playgoHint: 'Выключите, если игра остаётся на чёрном экране; включите, если она просит завершить загрузку.',
     szGame: 'Игра', szDlc: 'DLC', szSave: 'Сохранения', szCache: 'Кеш',
@@ -1340,6 +1347,7 @@ var MSG = {
     recommendedResetStubOff: 'Ставит Fakelib в режим «{mode}» и выключает заглушку PlayGo.',
     noticeLongFirstBoot: 'Запуск может занять несколько минут, с чёрным экраном. Подождите.',
     deleteP5z: "Файл .p5z и его кеш будут удалены с накопителя: {path}. Это нельзя отменить.",
+    deleteImage: "Образ .exfat и его кеш будут удалены с накопителя: {path}. Это нельзя отменить.",
     excludePaths: "Исключённые пути",
     excludePathsHint: "По одному в строке. Сканирование их не открывает: игра там не отображается и не регистрируется (уже добавленная на главный экран остаётся).",
     amprAutoUpdateHint: "По умолчанию выключено. Устанавливает только собственные выпуски ampr-emu-ng от MaxPack, проверенные по их SHA256SUMS, и только после проверки защищённых соединений.",
@@ -1354,19 +1362,26 @@ var MSG = {
     errInstalledCopy: "Эта игра установлена на консоли ({path}): MaxPack не регистрирует и не монтирует эту копию, установленная игра остаётся как есть.",
     errNoSpace: "На внутреннем SSD не хватает места для файлов этой игры: недостаёт {size}. Освободите место, и попытка повторится.",
     errOldNg: "Этот .p5z был дополнен на ПК (в него добавили DLC или обновление), и ему нужен более новый ampr-emu-ng, чем тот, что в /data/maxpack/ampr/, поэтому MaxPack его не запускает. Перезапустите MaxPack, чтобы он вернул свой (если вы положили туда libSceAmpr.sprx вручную, сначала удалите его), или сделайте на ПК компактную копию .p5z (maxpack compact).",
+    errImageHeld: "Этот образ смонтирован программой {tool}, а MaxPack не трогает монтирования других программ. Перезагрузите консоль, чтобы играть в него через MaxPack.",
     unplayTitle: "Файлы .p5z, в которые нельзя играть",
     unplayHint: "MaxPack не показывает их как игры.",
     unplayDamaged: "Повреждён или неполный",
     unplayTooMany: "Слишком много томов",
     unplayNewer: "Создан более новой версией MaxPack для ПК: обновите MaxPack на консоли, чтобы играть в него",
-    imagesTitle: "Образы ShadowMountPlus",
-    imagesHint: "MaxPack пока не монтирует эти образы.",
+    imagesTitle: "Образы, которые MaxPack не запускает",
+    imagesHint: "MaxPack запускает образы .exfat. Остальные форматы пока запускаются через ShadowMountPlus, а у .exfat из этого списка указано, почему он не запускается.",
     imageWith: "пока что через ShadowMountPlus",
+    imgNotExfat: "Не образ exFAT",
+    imgUnreadable: "MaxPack не может его прочитать: повреждён или неполный",
+    imgNoGame: "Внутри нет игры (eboot.bin и sce_sys/param.json)",
+    imgBadParam: "Не удаётся прочитать его sce_sys/param.json",
+    imgMountFailed: "Не удалось смонтировать",
     installTab: "Установка",
     iTitle: "Установка игр",
     iSmpOn: "ShadowMountPlus {version} подключён: установленное регистрируется и в нём",
-    iMounts: "MaxPack монтирует установленные папки игр и .p5z при следующем сканировании. .p5z в сканируемой папке запускается как есть; при установке остаётся папка, и она приоритетнее своего .p5z. Образы пока запускаются через ShadowMountPlus.",
+    iMounts: "MaxPack монтирует установленные папки игр, .p5z и .exfat при следующем сканировании. .p5z или .exfat в сканируемой папке запускается как есть; при установке .p5z остаётся папка, и она приоритетнее своего .p5z. Остальные образы пока запускаются через ShadowMountPlus.",
     iImagePlays: "Образ: пока запускается через ShadowMountPlus, MaxPack его не монтирует.",
+    iExfatPlays: "Образ .exfat: устанавливается как есть, и MaxPack его запускает.",
     iFound: "Игры для установки",
     iRescan: "Искать снова",
     iFoundEmpty: "На накопителях и в /data/maxpack нет .p5z, папок игр или образов. Подключите USB-накопитель с ними и нажмите «Искать снова».",
@@ -1519,7 +1534,7 @@ var MSG = {
     showLog: '显示日志', hideLog: '隐藏日志',
     delete: '删除', rebuildCache: '重建缓存', close: '关闭', storage: '存储',
     fTitleId: 'Title ID', fVersion: '版本', fStatus: '状态', fType: '类型', fDrive: '驱动器',
-    fPath: '路径', fCachePath: '缓存路径', fCacheSize: '缓存大小', fCacheBuilt: '缓存构建时间',
+    fPath: '路径', fMount: '挂载位置', fCachePath: '缓存路径', fCacheSize: '缓存大小', fCacheBuilt: '缓存构建时间',
     fBackport: '向下移植', yes: '是', no: '否', notBuilt: '未构建',
     playgoStub: 'PlayGo 存根', playgoHint: '如果游戏停留在黑屏，请关闭；如果游戏要求完成下载，请开启。',
     szGame: '游戏', szDlc: 'DLC', szSave: '存档', szCache: '缓存',
@@ -1650,6 +1665,7 @@ var MSG = {
     recommendedResetStubOff: '将 Fakelib 设为“{mode}”，并关闭 PlayGo 存根。',
     noticeLongFirstBoot: '启动可能需要几分钟，期间屏幕保持黑色。请稍候。',
     deleteP5z: "将从驱动器删除 .p5z 文件及其缓存：{path}。此操作无法撤销。",
+    deleteImage: "将从驱动器删除 .exfat 镜像及其缓存：{path}。此操作无法撤销。",
     excludePaths: "排除的路径",
     excludePathsHint: "每行一个。扫描不会打开这些路径：其中的游戏不会被列出或注册（已在主屏幕上的会保留）。",
     amprAutoUpdateHint: "默认关闭。只安装 MaxPack 自己发布的 ampr-emu-ng，并按其 SHA256SUMS 校验，且仅在通过安全连接检查之后。",
@@ -1664,19 +1680,26 @@ var MSG = {
     errInstalledCopy: "此游戏已安装在主机上（{path}）：MaxPack 不会注册或挂载这份副本，已安装的游戏保持不变。",
     errNoSpace: "内部 SSD 的空间不足以存放此游戏的散装文件：还差 {size}。腾出空间后会自动重试。",
     errOldNg: "此 .p5z 已在电脑上扩充（添加了 DLC 或更新），需要比 /data/maxpack/ampr/ 中更新的 ampr-emu-ng，因此 MaxPack 不会启动它。请重启 MaxPack 以放回它自带的版本（如果你手动在那里放了 libSceAmpr.sprx，请先删除），或在电脑上为该 .p5z 制作一份紧凑副本（maxpack compact）。",
+    errImageHeld: "{tool} 已挂载此镜像，而 MaxPack 不会改动其他工具的挂载。请重启主机，以便用 MaxPack 运行它。",
     unplayTitle: "无法运行的 .p5z 文件",
     unplayHint: "MaxPack 不会将这些列为游戏。",
     unplayDamaged: "已损坏或不完整",
     unplayTooMany: "分卷过多",
     unplayNewer: "由更新版本的电脑版 MaxPack 制作：请更新主机上的 MaxPack 后再运行",
-    imagesTitle: "ShadowMountPlus 镜像",
-    imagesHint: "MaxPack 目前还不能挂载这些镜像。",
+    imagesTitle: "MaxPack 不运行的镜像",
+    imagesHint: "MaxPack 会运行 .exfat 镜像。其他格式暂时用 ShadowMountPlus 运行；列在这里的 .exfat 会说明它为何不运行。",
     imageWith: "暂时使用 ShadowMountPlus",
+    imgNotExfat: "不是 exFAT 镜像",
+    imgUnreadable: "MaxPack 无法读取：已损坏或不完整",
+    imgNoGame: "其中没有游戏（eboot.bin 和 sce_sys/param.json）",
+    imgBadParam: "无法读取其 sce_sys/param.json",
+    imgMountFailed: "无法挂载",
     installTab: "安装",
     iTitle: "安装游戏",
     iSmpOn: "ShadowMountPlus {version} 已连接：安装的游戏也会注册到其中",
-    iMounts: "MaxPack 会在下次扫描时挂载你安装的游戏文件夹和 .p5z。放在扫描文件夹中的 .p5z 会直接运行；安装它会生成一个文件夹，且文件夹优先于其 .p5z。镜像暂时仍用 ShadowMountPlus 运行。",
+    iMounts: "MaxPack 会在下次扫描时挂载你安装的游戏文件夹、.p5z 和 .exfat。放在扫描文件夹中的 .p5z 或 .exfat 会直接运行；安装 .p5z 会生成一个文件夹，且文件夹优先于其 .p5z。其他镜像暂时仍用 ShadowMountPlus 运行。",
     iImagePlays: "镜像：暂时用 ShadowMountPlus 运行，MaxPack 不会挂载。",
+    iExfatPlays: ".exfat 镜像：按原样安装，由 MaxPack 运行。",
     iFound: "可安装的游戏",
     iRescan: "重新搜索",
     iFoundEmpty: "驱动器和 /data/maxpack 中没有 .p5z、游戏文件夹或镜像。请插入存有它们的 USB 驱动器，然后点击“重新搜索”。",
@@ -1829,7 +1852,7 @@ var MSG = {
     showLog: 'Protokoll anzeigen', hideLog: 'Protokoll ausblenden',
     delete: 'Löschen', rebuildCache: 'Cache neu erstellen', close: 'Schließen', storage: 'Speicher',
     fTitleId: 'Title ID', fVersion: 'Version', fStatus: 'Status', fType: 'Typ', fDrive: 'Laufwerk',
-    fPath: 'Pfad', fCachePath: 'Cache-Pfad', fCacheSize: 'Cache-Größe', fCacheBuilt: 'Cache erstellt',
+    fPath: 'Pfad', fMount: 'Eingebunden unter', fCachePath: 'Cache-Pfad', fCacheSize: 'Cache-Größe', fCacheBuilt: 'Cache erstellt',
     fBackport: 'Backport', yes: 'Ja', no: 'Nein', notBuilt: 'nicht erstellt',
     playgoStub: 'PlayGo-Stub', playgoHint: 'Ausschalten, wenn das Spiel auf einem schwarzen Bildschirm bleibt; einschalten, wenn es verlangt, den Download abzuschließen.',
     szGame: 'Spiel', szDlc: 'DLC', szSave: 'Spielstand', szCache: 'Cache',
@@ -1960,6 +1983,7 @@ var MSG = {
     recommendedResetStubOff: 'Stellt Fakelib auf „{mode}“, mit ausgeschaltetem PlayGo-Stub.',
     noticeLongFirstBoot: 'Der Start kann mehrere Minuten dauern, mit schwarzem Bildschirm. Bitte warten.',
     deleteP5z: "Die .p5z-Datei und ihr Cache werden vom Laufwerk gelöscht: {path}. Das lässt sich nicht rückgängig machen.",
+    deleteImage: "Das .exfat-Image und sein Cache werden vom Laufwerk gelöscht: {path}. Das lässt sich nicht rückgängig machen.",
     excludePaths: "Ausgeschlossene Pfade",
     excludePathsHint: "Einer pro Zeile. Der Scan öffnet sie nie: Ein Spiel dort wird weder aufgelistet noch registriert (eines, das schon auf dem Startbildschirm ist, bleibt).",
     amprAutoUpdateHint: "Standardmäßig aus. Es installiert nur MaxPacks eigene ampr-emu-ng-Releases, geprüft anhand ihrer SHA256SUMS, und erst nach der Prüfung sicherer Verbindungen.",
@@ -1974,19 +1998,26 @@ var MSG = {
     errInstalledCopy: "Dieser Titel ist auf der Konsole installiert ({path}): MaxPack registriert und bindet diese Kopie nicht ein, das installierte Spiel bleibt unverändert.",
     errNoSpace: "Auf der internen SSD ist nicht genug Platz für die losen Dateien dieses Spiels: {size} fehlen. Schaffe Platz, dann wird es erneut versucht.",
     errOldNg: "Diese .p5z wurde am PC erweitert (ein DLC oder ein Update kam hinzu) und braucht ein neueres ampr-emu-ng als das in /data/maxpack/ampr/, daher startet MaxPack sie nicht. Starte MaxPack neu, damit es sein eigenes zurücklegt (hast du dort von Hand eine libSceAmpr.sprx abgelegt, lösche sie vorher), oder erstelle am PC eine kompakte Kopie der .p5z (maxpack compact).",
+    errImageHeld: "{tool} hat dieses Image eingebunden, und MaxPack rührt die Einbindungen anderer Tools nicht an. Starte die Konsole neu, um es mit MaxPack zu spielen.",
     unplayTitle: ".p5z-Dateien, die nicht gespielt werden können",
     unplayHint: "MaxPack listet diese nicht als Spiele auf.",
     unplayDamaged: "Beschädigt oder unvollständig",
     unplayTooMany: "Zu viele Volumes",
     unplayNewer: "Von einem neueren MaxPack für den PC erstellt: Aktualisiere MaxPack auf der Konsole, um es zu spielen",
-    imagesTitle: "ShadowMountPlus-Images",
-    imagesHint: "MaxPack bindet diese Images noch nicht ein.",
+    imagesTitle: "Images, die MaxPack nicht spielt",
+    imagesHint: "MaxPack spielt .exfat-Images. Die anderen Formate werden vorerst mit ShadowMountPlus gespielt, und bei einem hier aufgeführten .exfat steht, warum es nicht gespielt wird.",
     imageWith: "vorerst mit ShadowMountPlus",
+    imgNotExfat: "Kein exFAT-Image",
+    imgUnreadable: "MaxPack kann es nicht lesen: beschädigt oder unvollständig",
+    imgNoGame: "Kein Spiel darin (eboot.bin und sce_sys/param.json)",
+    imgBadParam: "Seine sce_sys/param.json lässt sich nicht lesen",
+    imgMountFailed: "Es konnte nicht eingebunden werden",
     installTab: "Installieren",
     iTitle: "Spiele installieren",
     iSmpOn: "ShadowMountPlus {version} verbunden: Was du installierst, wird auch dort registriert",
-    iMounts: "MaxPack bindet die installierten Spielordner und .p5z beim nächsten Scan ein. Eine .p5z in einem gescannten Ordner wird unverändert gespielt; die Installation hinterlässt einen Ordner, der Vorrang vor seiner .p5z hat. Images werden vorerst mit ShadowMountPlus gespielt.",
+    iMounts: "MaxPack bindet die installierten Spielordner, .p5z und .exfat beim nächsten Scan ein. Eine .p5z oder ein .exfat in einem gescannten Ordner wird unverändert gespielt; die Installation einer .p5z hinterlässt einen Ordner, der Vorrang vor seiner .p5z hat. Die anderen Images werden vorerst mit ShadowMountPlus gespielt.",
     iImagePlays: "Image: wird vorerst mit ShadowMountPlus gespielt, nicht von MaxPack eingebunden.",
+    iExfatPlays: ".exfat-Image: wird unverändert installiert und von MaxPack gespielt.",
     iFound: "Spiele zum Installieren",
     iRescan: "Erneut suchen",
     iFoundEmpty: "Keine .p5z, kein Spielordner und kein Image auf den Laufwerken oder in /data/maxpack. Stecke ein USB-Laufwerk damit an und drücke „Erneut suchen“.",
@@ -2175,7 +2206,7 @@ var MSG = {
     updFail_tls_unchecked: "la comprobación de conexiones seguras no se ha superado en esta consola (Ajustes > Conexiones seguras).",
     delete: 'Eliminar', rebuildCache: 'Recrear caché', close: 'Cerrar', storage: 'Almacenamiento',
     fTitleId: 'Title ID', fVersion: 'Versión', fStatus: 'Estado', fType: 'Tipo', fDrive: 'Unidad',
-    fPath: 'Ruta', fCachePath: 'Ruta de caché', fCacheSize: 'Tamaño de caché', fCacheBuilt: 'Caché creada',
+    fPath: 'Ruta', fMount: 'Montada en', fCachePath: 'Ruta de caché', fCacheSize: 'Tamaño de caché', fCacheBuilt: 'Caché creada',
     fBackport: 'Backport', yes: 'Sí', no: 'No', notBuilt: 'sin crear',
     play: 'Jugar', launchFailed: 'No se pudo iniciar el juego: {error}', launchStarted: 'Iniciando {name} en la consola...',
     hide: 'Ocultar en la biblioteca', unhide: 'Mostrar en la biblioteca',
@@ -2212,6 +2243,7 @@ var MSG = {
     deletePkg: 'El archivo .pkg y su caché se eliminarán de la unidad: {path}. No se puede deshacer.',
     deleteFolder: 'La carpeta del juego y su caché se eliminarán de la unidad: {path}. No se puede deshacer.',
     deleteP5z: 'El archivo .p5z y su caché se eliminarán de la unidad: {path}. No se puede deshacer.',
+    deleteImage: 'La imagen .exfat y su caché se eliminarán de la unidad: {path}. No se puede deshacer.',
     stopTitle: '¿Detener MaxPack?',
     stopText: 'Los juegos siguen registrados. Abre el icono de MaxPack para iniciarlo de nuevo.',
     stopYes: 'Detener',
@@ -2269,15 +2301,20 @@ var MSG = {
     errInstalledCopy: 'Este título está instalado en la consola ({path}): MaxPack no registra ni monta esta copia, así que el juego instalado se queda como está.',
     errNoSpace: 'No hay sitio en el SSD interno para los archivos sueltos de este juego: faltan {size}. Libera espacio y se vuelve a intentar.',
     errOldNg: 'Este .p5z creció en el PC (se le añadió un DLC o una actualización) y necesita un ampr-emu-ng más nuevo que el de /data/maxpack/ampr/, así que MaxPack no lo inicia. Reinicia MaxPack para que vuelva a poner el suyo (si pusiste ahí un libSceAmpr.sprx a mano, bórralo antes), o haz en el PC una copia compacta del .p5z (maxpack compact).',
+    errImageHeld: '{tool} tiene montada esta imagen, y MaxPack no toca los montajes de otra herramienta. Reinicia la consola para jugarla con MaxPack.',
     unplayTitle: 'Archivos .p5z que no se pueden jugar', unplayHint: 'MaxPack no los muestra como juegos.',
     unplayDamaged: 'Dañado o incompleto', unplayTooMany: 'Demasiados volúmenes',
     unplayNewer: "Hecho con un MaxPack para PC más nuevo: actualiza MaxPack en la consola para jugarlo",
-    imagesTitle: 'Imágenes de ShadowMountPlus', imagesHint: 'MaxPack aún no monta estas imágenes.',
+    imagesTitle: 'Imágenes que MaxPack no juega', imagesHint: 'MaxPack juega las imágenes .exfat. Los demás formatos se juegan, por ahora, con ShadowMountPlus, y un .exfat que esté aquí dice por qué no se juega.',
     imageWith: 'por ahora, con ShadowMountPlus',
+    imgNotExfat: 'No es una imagen exFAT', imgUnreadable: 'MaxPack no puede leerla: dañada o incompleta',
+    imgNoGame: 'No lleva un juego (eboot.bin y sce_sys/param.json)', imgBadParam: 'Su sce_sys/param.json no se puede leer',
+    imgMountFailed: 'No se pudo montar',
     installTab: 'Instalar', iTitle: 'Instalar juegos',
     iSmpOn: 'ShadowMountPlus {version} conectado: lo que instales se registra también en él',
-    iMounts: 'MaxPack monta las carpetas de juego y los .p5z que instales en su siguiente pasada. Un .p5z puesto en una carpeta que MaxPack explora se juega tal cual; instalarlo deja una carpeta, que gana a su .p5z. Las imágenes, por ahora, se juegan con ShadowMountPlus.',
+    iMounts: 'MaxPack monta las carpetas de juego, los .p5z y los .exfat que instales en su siguiente pasada. Un .p5z o un .exfat puesto en una carpeta que MaxPack explora se juega tal cual; instalar un .p5z deja una carpeta, que gana a su .p5z. Las demás imágenes, por ahora, se juegan con ShadowMountPlus.',
     iImagePlays: 'Imagen: por ahora se juega con ShadowMountPlus; MaxPack no la monta.',
+    iExfatPlays: 'Imagen .exfat: se instala tal cual, y MaxPack la juega.',
     iFound: 'Juegos para instalar', iRescan: 'Buscar otra vez',
     iFoundEmpty: 'No hay ningún .p5z, carpeta de juego ni imagen en las unidades ni en /data/maxpack. Conecta un USB con ellos y pulsa Buscar otra vez.',
     iManualPh: 'Ruta de un .p5z, una carpeta de juego o una imagen, por ejemplo /mnt/usb0/juego.p5z', iManualAria: 'Ruta para añadir',
@@ -2394,7 +2431,7 @@ var MSG = {
     showLog: 'Afficher le journal', hideLog: 'Masquer le journal',
     delete: 'Supprimer', rebuildCache: 'Recréer le cache', close: 'Fermer', storage: 'Stockage',
     fTitleId: 'Title ID', fVersion: 'Version', fStatus: 'État', fType: 'Type', fDrive: 'Disque',
-    fPath: 'Chemin', fCachePath: 'Chemin du cache', fCacheSize: 'Taille du cache', fCacheBuilt: 'Cache créé',
+    fPath: 'Chemin', fMount: 'Montée sur', fCachePath: 'Chemin du cache', fCacheSize: 'Taille du cache', fCacheBuilt: 'Cache créé',
     fBackport: 'Backport', yes: 'Oui', no: 'Non', notBuilt: 'non créé',
     playgoStub: 'Stub PlayGo', playgoHint: "Désactivez-le si le jeu reste sur un écran noir ; activez-le s'il demande de terminer le téléchargement.",
     szGame: 'Jeu', szDlc: 'DLC', szSave: 'Sauvegarde', szCache: 'Cache',
@@ -2525,6 +2562,7 @@ var MSG = {
     recommendedResetStubOff: 'Règle Fakelib sur « {mode} », avec le stub PlayGo désactivé.',
     noticeLongFirstBoot: 'Le démarrage peut prendre plusieurs minutes, avec un écran noir. Patientez.',
     deleteP5z: "Le fichier .p5z et son cache seront supprimés du disque : {path}. Action irréversible.",
+    deleteImage: "L'image .exfat et son cache seront supprimés du disque : {path}. Action irréversible.",
     excludePaths: "Chemins exclus",
     excludePathsHint: "Un par ligne. L'analyse ne les ouvre jamais : un jeu qui s'y trouve n'est ni listé ni enregistré (celui déjà sur l'écran d'accueil y reste).",
     amprAutoUpdateHint: "Désactivé par défaut. Il n'installe que les versions d'ampr-emu-ng propres à MaxPack, vérifiées avec leur SHA256SUMS, et seulement après la vérification des connexions sécurisées.",
@@ -2539,19 +2577,26 @@ var MSG = {
     errInstalledCopy: "Ce titre est installé sur la console ({path}) : MaxPack n'enregistre ni ne monte cette copie, le jeu installé reste tel quel.",
     errNoSpace: "Il n'y a pas assez de place sur le SSD interne pour les fichiers de ce jeu : il manque {size}. Libérez de l'espace et une nouvelle tentative aura lieu.",
     errOldNg: "Ce .p5z a été agrandi sur le PC (un DLC ou une mise à jour y a été ajouté) et demande un ampr-emu-ng plus récent que celui de /data/maxpack/ampr/ : MaxPack ne le lance donc pas. Redémarrez MaxPack pour qu'il remette le sien (si vous y avez placé un libSceAmpr.sprx à la main, supprimez-le d'abord), ou faites sur le PC une copie compacte du .p5z (maxpack compact).",
+    errImageHeld: "{tool} a monté cette image, et MaxPack ne touche pas aux montages d'un autre outil. Redémarrez la console pour y jouer avec MaxPack.",
     unplayTitle: "Fichiers .p5z impossibles à lancer",
     unplayHint: "MaxPack ne les liste pas comme des jeux.",
     unplayDamaged: "Endommagé ou incomplet",
     unplayTooMany: "Trop de volumes",
     unplayNewer: "Créé par un MaxPack pour PC plus récent : mettez à jour MaxPack sur la console pour y jouer",
-    imagesTitle: "Images ShadowMountPlus",
-    imagesHint: "MaxPack ne monte pas encore ces images.",
+    imagesTitle: "Images que MaxPack ne lance pas",
+    imagesHint: "MaxPack lance les images .exfat. Les autres formats se lancent pour l'instant avec ShadowMountPlus, et un .exfat listé ici indique pourquoi il n'est pas lancé.",
     imageWith: "pour l'instant, avec ShadowMountPlus",
+    imgNotExfat: "Ce n'est pas une image exFAT",
+    imgUnreadable: "MaxPack ne peut pas la lire : endommagée ou incomplète",
+    imgNoGame: "Aucun jeu à l'intérieur (eboot.bin et sce_sys/param.json)",
+    imgBadParam: "Son sce_sys/param.json est illisible",
+    imgMountFailed: "Elle n'a pas pu être montée",
     installTab: "Installer",
     iTitle: "Installer des jeux",
     iSmpOn: "ShadowMountPlus {version} connecté : ce que vous installez y est aussi enregistré",
-    iMounts: "MaxPack monte les dossiers de jeux et les .p5z que vous installez à son prochain balayage. Un .p5z placé dans un dossier analysé se lance tel quel ; l'installer laisse un dossier, qui l'emporte sur son .p5z. Les images se lancent pour l'instant avec ShadowMountPlus.",
+    iMounts: "MaxPack monte les dossiers de jeux, les .p5z et les .exfat que vous installez à son prochain balayage. Un .p5z ou un .exfat placé dans un dossier analysé se lance tel quel ; installer un .p5z laisse un dossier, qui l'emporte sur son .p5z. Les autres images se lancent pour l'instant avec ShadowMountPlus.",
     iImagePlays: "Image : pour l'instant lancée avec ShadowMountPlus, pas montée par MaxPack.",
+    iExfatPlays: "Image .exfat : elle est installée telle quelle, et MaxPack la lance.",
     iFound: "Jeux à installer",
     iRescan: "Rechercher à nouveau",
     iFoundEmpty: "Aucun .p5z, dossier de jeu ni image sur les disques ou dans /data/maxpack. Branchez une clé USB qui en contient et appuyez sur « Rechercher à nouveau ».",
@@ -2704,7 +2749,7 @@ var MSG = {
     showLog: 'ログを表示', hideLog: 'ログを隠す',
     delete: '削除', rebuildCache: 'キャッシュを再作成', close: '閉じる', storage: 'ストレージ',
     fTitleId: 'Title ID', fVersion: 'バージョン', fStatus: '状態', fType: '種類', fDrive: 'ドライブ',
-    fPath: 'パス', fCachePath: 'キャッシュのパス', fCacheSize: 'キャッシュのサイズ', fCacheBuilt: 'キャッシュ作成日時',
+    fPath: 'パス', fMount: 'マウント先', fCachePath: 'キャッシュのパス', fCacheSize: 'キャッシュのサイズ', fCacheBuilt: 'キャッシュ作成日時',
     fBackport: 'バックポート', yes: 'はい', no: 'いいえ', notBuilt: '未作成',
     playgoStub: 'PlayGo スタブ', playgoHint: 'ゲームが黒い画面のままならオフに、ダウンロードの完了を求められたらオンにします。',
     szGame: 'ゲーム', szDlc: 'DLC', szSave: 'セーブ', szCache: 'キャッシュ',
@@ -2835,6 +2880,7 @@ var MSG = {
     recommendedResetStubOff: 'Fakelib を「{mode}」にし、PlayGo スタブをオフにします。',
     noticeLongFirstBoot: '起動に数分かかることがあり、その間画面は真っ暗です。お待ちください。',
     deleteP5z: ".p5z ファイルとそのキャッシュをドライブから削除します: {path}。元に戻せません。",
+    deleteImage: ".exfat イメージとそのキャッシュをドライブから削除します: {path}。元に戻せません。",
     excludePaths: "除外するパス",
     excludePathsHint: "1 行に 1 つ。スキャンはこれらを開きません。そこにあるゲームは一覧にも登録にも表示されません（すでにホーム画面にあるものは残ります）。",
     amprAutoUpdateHint: "既定ではオフです。MaxPack 独自の ampr-emu-ng リリースだけを、その SHA256SUMS で検証したうえで、安全な接続のチェックに合格した後にのみインストールします。",
@@ -2849,19 +2895,26 @@ var MSG = {
     errInstalledCopy: "このタイトルは本体にインストール済みです（{path}）。MaxPack はこのコピーを登録もマウントもしないため、インストール済みのゲームはそのままです。",
     errNoSpace: "このゲームのファイルを置くには内蔵 SSD の空きが足りません: {size} 不足しています。空きを作ると再試行されます。",
     errOldNg: "この .p5z は PC で拡張されています（DLC またはアップデートを追加）。/data/maxpack/ampr/ にあるものより新しい ampr-emu-ng が必要なため、MaxPack は起動しません。MaxPack を再起動すると同梱のものに戻ります（そこに libSceAmpr.sprx を手動で置いた場合は先に削除してください）。または PC で .p5z のコンパクトなコピーを作ってください（maxpack compact）。",
+    errImageHeld: "{tool} がこのイメージをマウントしています。MaxPack は他のツールのマウントには触れません。MaxPack でプレイするには本体を再起動してください。",
     unplayTitle: "プレイできない .p5z ファイル",
     unplayHint: "MaxPack はこれらをゲームとして一覧に表示しません。",
     unplayDamaged: "破損または不完全",
     unplayTooMany: "ボリュームが多すぎます",
     unplayNewer: "新しいバージョンの PC 版 MaxPack で作成されています：プレイするにはコンソールの MaxPack を更新してください",
-    imagesTitle: "ShadowMountPlus のイメージ",
-    imagesHint: "MaxPack はこれらのイメージをまだマウントしません。",
+    imagesTitle: "MaxPack がプレイしないイメージ",
+    imagesHint: "MaxPack は .exfat イメージをプレイします。その他の形式は当面 ShadowMountPlus でプレイし、ここに表示される .exfat にはプレイされない理由が示されます。",
     imageWith: "当面は ShadowMountPlus で",
+    imgNotExfat: "exFAT イメージではありません",
+    imgUnreadable: "MaxPack が読み取れません: 破損しているか途中で切れています",
+    imgNoGame: "ゲームが入っていません（eboot.bin と sce_sys/param.json）",
+    imgBadParam: "sce_sys/param.json を読み取れません",
+    imgMountFailed: "マウントできませんでした",
     installTab: "インストール",
     iTitle: "ゲームをインストール",
     iSmpOn: "ShadowMountPlus {version} に接続中: インストールしたものはそちらにも登録されます",
-    iMounts: "MaxPack は、インストールしたゲームフォルダーと .p5z を次回のスキャンでマウントします。スキャン対象のフォルダーに置いた .p5z はそのままプレイされ、インストールするとフォルダーが作られて、そちらが .p5z より優先されます。イメージは当面 ShadowMountPlus でプレイします。",
+    iMounts: "MaxPack は、インストールしたゲームフォルダー、.p5z、.exfat を次回のスキャンでマウントします。スキャン対象のフォルダーに置いた .p5z や .exfat はそのままプレイされます。.p5z をインストールするとフォルダーが作られて、そちらが .p5z より優先されます。その他のイメージは当面 ShadowMountPlus でプレイします。",
     iImagePlays: "イメージ: 当面は MaxPack ではなく ShadowMountPlus でプレイします。",
+    iExfatPlays: ".exfat イメージ: そのままインストールされ、MaxPack がプレイします。",
     iFound: "インストールするゲーム",
     iRescan: "もう一度検索",
     iFoundEmpty: "ドライブや /data/maxpack に .p5z、ゲームフォルダー、イメージがありません。それらを入れた USB ドライブを接続して「もう一度検索」を押してください。",
@@ -3014,7 +3067,7 @@ var MSG = {
     showLog: 'Mostrar log', hideLog: 'Ocultar log',
     delete: 'Excluir', rebuildCache: 'Recriar cache', close: 'Fechar', storage: 'Armazenamento',
     fTitleId: 'Title ID', fVersion: 'Versão', fStatus: 'Status', fType: 'Tipo', fDrive: 'Drive',
-    fPath: 'Caminho', fCachePath: 'Caminho do cache', fCacheSize: 'Tamanho do cache', fCacheBuilt: 'Cache criado',
+    fPath: 'Caminho', fMount: 'Montada em', fCachePath: 'Caminho do cache', fCacheSize: 'Tamanho do cache', fCacheBuilt: 'Cache criado',
     fBackport: 'Backport', yes: 'Sim', no: 'Não', notBuilt: 'não criado',
     playgoStub: 'Stub do PlayGo', playgoHint: 'Desligue se o jogo ficar na tela preta; ligue se ele pedir para concluir o download.',
     szGame: 'Jogo', szDlc: 'DLC', szSave: 'Salvamento', szCache: 'Cache',
@@ -3145,6 +3198,7 @@ var MSG = {
     recommendedResetStubOff: 'Coloca o Fakelib em “{mode}”, com o stub do PlayGo desligado.',
     noticeLongFirstBoot: 'Pode levar vários minutos para iniciar, com a tela preta. Aguarde.',
     deleteP5z: "O arquivo .p5z e o cache dele serão excluídos do drive: {path}. Não é possível desfazer.",
+    deleteImage: "A imagem .exfat e o cache dela serão excluídos do drive: {path}. Não é possível desfazer.",
     excludePaths: "Caminhos excluídos",
     excludePathsHint: "Um por linha. A varredura nunca os abre: um jogo ali não é listado nem registrado (um que já esteja na tela inicial continua).",
     amprAutoUpdateHint: "Desativado por padrão. Só instala as versões do ampr-emu-ng do próprio MaxPack, verificadas pelo SHA256SUMS delas, e só depois da verificação de conexões seguras.",
@@ -3159,19 +3213,26 @@ var MSG = {
     errInstalledCopy: "Este título está instalado no console ({path}): o MaxPack não registra nem monta esta cópia, e o jogo instalado fica como está.",
     errNoSpace: "Não há espaço suficiente no SSD interno para os arquivos soltos deste jogo: faltam {size}. Libere espaço e ele será tentado de novo.",
     errOldNg: "Este .p5z cresceu no PC (recebeu um DLC ou uma atualização) e precisa de um ampr-emu-ng mais novo que o de /data/maxpack/ampr/, por isso o MaxPack não o inicia. Reinicie o MaxPack para ele repor o seu (se você colocou um libSceAmpr.sprx ali à mão, apague-o antes), ou faça no PC uma cópia compacta do .p5z (maxpack compact).",
+    errImageHeld: "{tool} está com esta imagem montada, e o MaxPack não mexe nas montagens de outra ferramenta. Reinicie o console para jogá-la com o MaxPack.",
     unplayTitle: "Arquivos .p5z que não podem ser jogados",
     unplayHint: "O MaxPack não os lista como jogos.",
     unplayDamaged: "Danificado ou incompleto",
     unplayTooMany: "Volumes demais",
     unplayNewer: "Feito por um MaxPack para PC mais novo: atualize o MaxPack no console para jogá-lo",
-    imagesTitle: "Imagens do ShadowMountPlus",
-    imagesHint: "O MaxPack ainda não monta essas imagens.",
+    imagesTitle: "Imagens que o MaxPack não joga",
+    imagesHint: "O MaxPack joga imagens .exfat. Os outros formatos são jogados, por enquanto, com o ShadowMountPlus, e um .exfat listado aqui diz por que não é jogado.",
     imageWith: "por enquanto, com o ShadowMountPlus",
+    imgNotExfat: "Não é uma imagem exFAT",
+    imgUnreadable: "O MaxPack não consegue lê-la: danificada ou incompleta",
+    imgNoGame: "Não tem um jogo dentro (eboot.bin e sce_sys/param.json)",
+    imgBadParam: "O sce_sys/param.json dela não pode ser lido",
+    imgMountFailed: "Não foi possível montá-la",
     installTab: "Instalar",
     iTitle: "Instalar jogos",
     iSmpOn: "ShadowMountPlus {version} conectado: o que você instala também é registrado nele",
-    iMounts: "O MaxPack monta as pastas de jogos e os .p5z que você instala na próxima varredura. Um .p5z numa pasta varrida é jogado como está; instalá-lo deixa uma pasta, que tem prioridade sobre o .p5z. Imagens, por enquanto, são jogadas com o ShadowMountPlus.",
+    iMounts: "O MaxPack monta as pastas de jogos, os .p5z e os .exfat que você instala na próxima varredura. Um .p5z ou um .exfat numa pasta varrida é jogado como está; instalar um .p5z deixa uma pasta, que tem prioridade sobre o .p5z. As outras imagens, por enquanto, são jogadas com o ShadowMountPlus.",
     iImagePlays: "Imagem: por enquanto é jogada com o ShadowMountPlus, não montada pelo MaxPack.",
+    iExfatPlays: "Imagem .exfat: é instalada como está, e o MaxPack a joga.",
     iFound: "Jogos para instalar",
     iRescan: "Buscar de novo",
     iFoundEmpty: "Nenhum .p5z, pasta de jogo ou imagem nos drives nem em /data/maxpack. Conecte um drive USB com eles e toque em Buscar de novo.",
@@ -3324,7 +3385,7 @@ var MSG = {
     showLog: 'Mostra registro', hideLog: 'Nascondi registro',
     delete: 'Elimina', rebuildCache: 'Ricrea cache', close: 'Chiudi', storage: 'Archiviazione',
     fTitleId: 'Title ID', fVersion: 'Versione', fStatus: 'Stato', fType: 'Tipo', fDrive: 'Unità',
-    fPath: 'Percorso', fCachePath: 'Percorso cache', fCacheSize: 'Dimensione cache', fCacheBuilt: 'Cache creata',
+    fPath: 'Percorso', fMount: 'Montata in', fCachePath: 'Percorso cache', fCacheSize: 'Dimensione cache', fCacheBuilt: 'Cache creata',
     fBackport: 'Backport', yes: 'Sì', no: 'No', notBuilt: 'non creata',
     playgoStub: 'Stub PlayGo', playgoHint: 'Disattivalo se il gioco resta su schermo nero; attivalo se chiede di completare il download.',
     szGame: 'Gioco', szDlc: 'DLC', szSave: 'Salvataggi', szCache: 'Cache',
@@ -3455,6 +3516,7 @@ var MSG = {
     recommendedResetStubOff: 'Imposta Fakelib su «{mode}», con lo stub PlayGo disattivato.',
     noticeLongFirstBoot: "L'avvio può richiedere diversi minuti, con lo schermo nero. Attendi.",
     deleteP5z: "Il file .p5z e la sua cache verranno eliminati dall'unità: {path}. L'operazione non è reversibile.",
+    deleteImage: "L'immagine .exfat e la sua cache verranno eliminate dall'unità: {path}. L'operazione non è reversibile.",
     excludePaths: "Percorsi esclusi",
     excludePathsHint: "Uno per riga. La scansione non li apre mai: un gioco lì dentro non viene elencato né registrato (uno già nella schermata iniziale resta).",
     amprAutoUpdateHint: "Disattivato per impostazione predefinita. Installa solo le release di ampr-emu-ng di MaxPack, verificate con il loro SHA256SUMS, e solo dopo il controllo delle connessioni sicure.",
@@ -3469,19 +3531,26 @@ var MSG = {
     errInstalledCopy: "Questo titolo è installato sulla console ({path}): MaxPack non registra né monta questa copia, e il gioco installato resta com'è.",
     errNoSpace: "Non c'è abbastanza spazio sull'SSD interno per i file sciolti di questo gioco: mancano {size}. Libera spazio e verrà ritentato.",
     errOldNg: "Questo .p5z è stato ampliato sul PC (gli è stato aggiunto un DLC o un aggiornamento) e richiede un ampr-emu-ng più recente di quello in /data/maxpack/ampr/, quindi MaxPack non lo avvia. Riavvia MaxPack perché rimetta il suo (se ci hai messo a mano un libSceAmpr.sprx, eliminalo prima), oppure crea sul PC una copia compatta del .p5z (maxpack compact).",
+    errImageHeld: "{tool} ha montato questa immagine, e MaxPack non tocca i montaggi di un altro strumento. Riavvia la console per giocarla con MaxPack.",
     unplayTitle: "File .p5z che non si possono giocare",
     unplayHint: "MaxPack non li elenca come giochi.",
     unplayDamaged: "Danneggiato o incompleto",
     unplayTooMany: "Troppi volumi",
     unplayNewer: "Creato da un MaxPack per PC più recente: aggiorna MaxPack sulla console per giocarci",
-    imagesTitle: "Immagini ShadowMountPlus",
-    imagesHint: "MaxPack non monta ancora queste immagini.",
+    imagesTitle: "Immagini che MaxPack non gioca",
+    imagesHint: "MaxPack gioca le immagini .exfat. Gli altri formati per ora si giocano con ShadowMountPlus, e un .exfat elencato qui dice perché non si gioca.",
     imageWith: "per ora, con ShadowMountPlus",
+    imgNotExfat: "Non è un'immagine exFAT",
+    imgUnreadable: "MaxPack non riesce a leggerla: danneggiata o incompleta",
+    imgNoGame: "Non contiene un gioco (eboot.bin e sce_sys/param.json)",
+    imgBadParam: "Il suo sce_sys/param.json non si può leggere",
+    imgMountFailed: "Non è stato possibile montarla",
     installTab: "Installa",
     iTitle: "Installa giochi",
     iSmpOn: "ShadowMountPlus {version} connesso: ciò che installi viene registrato anche lì",
-    iMounts: "MaxPack monta le cartelle di gioco e i .p5z che installi alla scansione successiva. Un .p5z in una cartella scansionata si gioca così com'è; installarlo lascia una cartella, che ha la precedenza sul suo .p5z. Le immagini per ora si giocano con ShadowMountPlus.",
+    iMounts: "MaxPack monta le cartelle di gioco, i .p5z e gli .exfat che installi alla scansione successiva. Un .p5z o un .exfat in una cartella scansionata si gioca così com'è; installare un .p5z lascia una cartella, che ha la precedenza sul suo .p5z. Le altre immagini per ora si giocano con ShadowMountPlus.",
     iImagePlays: "Immagine: per ora si gioca con ShadowMountPlus, non è montata da MaxPack.",
+    iExfatPlays: "Immagine .exfat: si installa così com'è, e MaxPack la gioca.",
     iFound: "Giochi da installare",
     iRescan: "Cerca di nuovo",
     iFoundEmpty: "Nessun .p5z, cartella di gioco o immagine sulle unità o in /data/maxpack. Collega un'unità USB che ne contenga e premi Cerca di nuovo.",
@@ -3634,7 +3703,7 @@ var MSG = {
     showLog: '로그 표시', hideLog: '로그 숨기기',
     delete: '삭제', rebuildCache: '캐시 다시 생성', close: '닫기', storage: '저장소',
     fTitleId: 'Title ID', fVersion: '버전', fStatus: '상태', fType: '유형', fDrive: '드라이브',
-    fPath: '경로', fCachePath: '캐시 경로', fCacheSize: '캐시 크기', fCacheBuilt: '캐시 생성 시각',
+    fPath: '경로', fMount: '마운트 위치', fCachePath: '캐시 경로', fCacheSize: '캐시 크기', fCacheBuilt: '캐시 생성 시각',
     fBackport: '백포트', yes: '예', no: '아니요', notBuilt: '생성 안 됨',
     playgoStub: 'PlayGo 스텁', playgoHint: '게임이 검은 화면에서 멈추면 끄고, 다운로드를 완료하라고 하면 켜세요.',
     szGame: '게임', szDlc: 'DLC', szSave: '세이브', szCache: '캐시',
@@ -3765,6 +3834,7 @@ var MSG = {
     recommendedResetStubOff: 'Fakelib을 “{mode}” 모드로 설정하고 PlayGo 스텁을 끕니다.',
     noticeLongFirstBoot: '시작하는 데 몇 분이 걸릴 수 있으며 그동안 화면이 검게 보입니다. 기다려 주세요.',
     deleteP5z: ".p5z 파일과 캐시가 드라이브에서 삭제됩니다: {path}. 되돌릴 수 없습니다.",
+    deleteImage: ".exfat 이미지와 캐시가 드라이브에서 삭제됩니다: {path}. 되돌릴 수 없습니다.",
     excludePaths: "제외할 경로",
     excludePathsHint: "한 줄에 하나씩. 스캔은 이 경로를 열지 않으므로 그 안의 게임은 목록에 표시되거나 등록되지 않습니다(이미 홈 화면에 있는 게임은 유지됩니다).",
     amprAutoUpdateHint: "기본적으로 꺼져 있습니다. MaxPack 자체 ampr-emu-ng 릴리스만, 해당 SHA256SUMS로 확인한 뒤, 보안 연결 확인을 통과한 후에만 설치합니다.",
@@ -3779,19 +3849,26 @@ var MSG = {
     errInstalledCopy: "이 타이틀은 콘솔에 설치되어 있습니다({path}). MaxPack은 이 사본을 등록하거나 마운트하지 않으며, 설치된 게임은 그대로 유지됩니다.",
     errNoSpace: "이 게임의 개별 파일을 두기에는 내장 SSD 공간이 부족합니다: {size} 모자랍니다. 공간을 확보하면 다시 시도합니다.",
     errOldNg: "이 .p5z는 PC에서 확장되었습니다(DLC나 업데이트가 추가됨). /data/maxpack/ampr/에 있는 것보다 새로운 ampr-emu-ng가 필요하므로 MaxPack이 실행하지 않습니다. MaxPack을 다시 시작하면 내장된 것으로 되돌립니다(그곳에 libSceAmpr.sprx를 직접 넣었다면 먼저 삭제하세요). 또는 PC에서 .p5z의 컴팩트 사본을 만드세요(maxpack compact).",
+    errImageHeld: "{tool}이(가) 이 이미지를 마운트하고 있으며, MaxPack은 다른 도구의 마운트를 건드리지 않습니다. MaxPack으로 실행하려면 콘솔을 다시 시작하세요.",
     unplayTitle: "플레이할 수 없는 .p5z 파일",
     unplayHint: "MaxPack은 이 파일들을 게임으로 표시하지 않습니다.",
     unplayDamaged: "손상되었거나 불완전함",
     unplayTooMany: "볼륨이 너무 많음",
     unplayNewer: "더 새로운 PC용 MaxPack으로 만들어졌습니다: 플레이하려면 콘솔의 MaxPack을 업데이트하세요",
-    imagesTitle: "ShadowMountPlus 이미지",
-    imagesHint: "MaxPack은 아직 이 이미지를 마운트하지 않습니다.",
+    imagesTitle: "MaxPack이 실행하지 않는 이미지",
+    imagesHint: "MaxPack은 .exfat 이미지를 실행합니다. 다른 형식은 당분간 ShadowMountPlus로 실행하며, 여기 표시된 .exfat에는 실행되지 않는 이유가 나옵니다.",
     imageWith: "당분간 ShadowMountPlus로",
+    imgNotExfat: "exFAT 이미지가 아닙니다",
+    imgUnreadable: "MaxPack이 읽을 수 없습니다: 손상되었거나 잘렸습니다",
+    imgNoGame: "안에 게임이 없습니다(eboot.bin 및 sce_sys/param.json)",
+    imgBadParam: "sce_sys/param.json을 읽을 수 없습니다",
+    imgMountFailed: "마운트할 수 없었습니다",
     installTab: "설치",
     iTitle: "게임 설치",
     iSmpOn: "ShadowMountPlus {version} 연결됨: 설치한 항목이 그쪽에도 등록됩니다",
-    iMounts: "MaxPack은 설치한 게임 폴더와 .p5z를 다음 스캔 때 마운트합니다. 스캔하는 폴더에 둔 .p5z는 그대로 실행되며, 설치하면 폴더가 만들어져 해당 .p5z보다 우선합니다. 이미지는 당분간 ShadowMountPlus로 실행합니다.",
+    iMounts: "MaxPack은 설치한 게임 폴더, .p5z, .exfat을 다음 스캔 때 마운트합니다. 스캔하는 폴더에 둔 .p5z나 .exfat은 그대로 실행되며, .p5z를 설치하면 폴더가 만들어져 해당 .p5z보다 우선합니다. 다른 이미지는 당분간 ShadowMountPlus로 실행합니다.",
     iImagePlays: "이미지: 당분간 MaxPack이 아니라 ShadowMountPlus로 실행합니다.",
+    iExfatPlays: ".exfat 이미지: 그대로 설치되며 MaxPack이 실행합니다.",
     iFound: "설치할 게임",
     iRescan: "다시 검색",
     iFoundEmpty: "드라이브나 /data/maxpack에 .p5z, 게임 폴더, 이미지가 없습니다. 해당 파일이 있는 USB 드라이브를 연결하고 다시 검색을 누르세요.",
@@ -3944,7 +4021,7 @@ var MSG = {
     showLog: 'إظهار السجل', hideLog: 'إخفاء السجل',
     delete: 'حذف', rebuildCache: 'إعادة إنشاء الذاكرة المؤقتة', close: 'إغلاق', storage: 'التخزين',
     fTitleId: 'Title ID', fVersion: 'الإصدار', fStatus: 'الحالة', fType: 'النوع', fDrive: 'المحرك',
-    fPath: 'المسار', fCachePath: 'مسار الذاكرة المؤقتة', fCacheSize: 'حجم الذاكرة المؤقتة', fCacheBuilt: 'أُنشئت الذاكرة المؤقتة',
+    fPath: 'المسار', fMount: 'مركّبة في', fCachePath: 'مسار الذاكرة المؤقتة', fCacheSize: 'حجم الذاكرة المؤقتة', fCacheBuilt: 'أُنشئت الذاكرة المؤقتة',
     fBackport: 'الباكبورت', yes: 'نعم', no: 'لا', notBuilt: 'لم تُنشأ',
     playgoStub: 'بديل PlayGo', playgoHint: 'أوقفه إذا بقيت اللعبة على شاشة سوداء، وشغّله إذا طلبت إكمال التنزيل.',
     szGame: 'اللعبة', szDlc: 'DLC', szSave: 'الحفظ', szCache: 'الذاكرة المؤقتة',
@@ -4075,6 +4152,7 @@ var MSG = {
     recommendedResetStubOff: 'يضبط Fakelib على «{mode}» مع إيقاف بديل PlayGo.',
     noticeLongFirstBoot: 'قد يستغرق بدء التشغيل عدة دقائق مع شاشة سوداء. انتظر.',
     deleteP5z: "سيُحذف ملف .p5z وذاكرته المؤقتة من المحرك: {path}. لا يمكن التراجع عن ذلك.",
+    deleteImage: "ستُحذف صورة .exfat وذاكرتها المؤقتة من المحرك: {path}. لا يمكن التراجع عن ذلك.",
     excludePaths: "المسارات المستثناة",
     excludePathsHint: "مسار واحد في كل سطر. لا يفتحها المسح أبدًا: لا تُعرض اللعبة الموجودة فيها ولا تُسجَّل (وتبقى التي على الشاشة الرئيسية).",
     amprAutoUpdateHint: "متوقف افتراضيًا. لا يثبّت إلا إصدارات ampr-emu-ng الخاصة بـ MaxPack، بعد التحقق منها بملف SHA256SUMS، وفقط بعد اجتياز فحص الاتصالات الآمنة.",
@@ -4089,19 +4167,26 @@ var MSG = {
     errInstalledCopy: "هذه اللعبة مثبّتة على الجهاز ({path}): لا يسجّل MaxPack هذه النسخة ولا يركّبها، وتبقى اللعبة المثبّتة كما هي.",
     errNoSpace: "لا توجد مساحة كافية على SSD الداخلي لملفات هذه اللعبة المنفصلة: ينقص {size}. وفّر مساحة وستُعاد المحاولة.",
     errOldNg: "تمت زيادة ملف .p5z هذا على الكمبيوتر (أضيف إليه DLC أو تحديث) ويحتاج إلى ampr-emu-ng أحدث من الموجود في /data/maxpack/ampr/، لذا لا يشغّله MaxPack. أعد تشغيل MaxPack ليعيد النسخة المرفقة به (إن وضعت ملف libSceAmpr.sprx هناك يدويًا فاحذفه أولًا)، أو أنشئ على الكمبيوتر نسخة مدمجة من ملف .p5z (maxpack compact).",
+    errImageHeld: "يركّب {tool} هذه الصورة، ولا يمسّ MaxPack ما تركّبه أداة أخرى. أعد تشغيل الجهاز لتشغيلها عبر MaxPack.",
     unplayTitle: "ملفات .p5z التي لا يمكن تشغيلها",
     unplayHint: "لا يعرض MaxPack هذه الملفات كألعاب.",
     unplayDamaged: "تالف أو غير مكتمل",
     unplayTooMany: "عدد الأجزاء كبير جدًا",
     unplayNewer: "أُنشئ بإصدار أحدث من MaxPack للحاسوب: حدّث MaxPack على الجهاز لتشغيله",
-    imagesTitle: "صور ShadowMountPlus",
-    imagesHint: "لا يركّب MaxPack هذه الصور بعد.",
+    imagesTitle: "صور لا يشغّلها MaxPack",
+    imagesHint: "يشغّل MaxPack صور .exfat. أما الصيغ الأخرى فتُشغَّل حاليًا عبر ShadowMountPlus، وكل ملف .exfat مدرج هنا يذكر سبب عدم تشغيله.",
     imageWith: "حاليًا، عبر ShadowMountPlus",
+    imgNotExfat: "ليست صورة exFAT",
+    imgUnreadable: "لا يستطيع MaxPack قراءتها: تالفة أو مقطوعة",
+    imgNoGame: "لا تحتوي على لعبة (eboot.bin و sce_sys/param.json)",
+    imgBadParam: "تتعذّر قراءة ملف sce_sys/param.json الخاص بها",
+    imgMountFailed: "تعذّر تركيبها",
     installTab: "التثبيت",
     iTitle: "تثبيت الألعاب",
     iSmpOn: "ShadowMountPlus {version} متصل: ما تثبّته يُسجَّل فيه أيضًا",
-    iMounts: "يركّب MaxPack مجلدات الألعاب وملفات .p5z التي تثبّتها عند المسح التالي. يُشغَّل ملف .p5z الموجود في مجلد ممسوح كما هو؛ أما تثبيته فيترك مجلدًا له الأولوية على ملف .p5z. وتُشغَّل الصور حاليًا عبر ShadowMountPlus.",
+    iMounts: "يركّب MaxPack مجلدات الألعاب وملفات .p5z و .exfat التي تثبّتها عند المسح التالي. يُشغَّل ملف .p5z أو .exfat الموجود في مجلد ممسوح كما هو؛ أما تثبيت ملف .p5z فيترك مجلدًا له الأولوية على ملف .p5z. وتُشغَّل الصور الأخرى حاليًا عبر ShadowMountPlus.",
     iImagePlays: "صورة: تُشغَّل حاليًا عبر ShadowMountPlus، ولا يركّبها MaxPack.",
+    iExfatPlays: "صورة .exfat: تُثبَّت كما هي، ويشغّلها MaxPack.",
     iFound: "ألعاب للتثبيت",
     iRescan: "ابحث مجددًا",
     iFoundEmpty: "لا يوجد ملف .p5z أو مجلد لعبة أو صورة على المحركات أو في /data/maxpack. وصّل محرك USB يحتويها واضغط على ابحث مجددًا.",
@@ -4355,8 +4440,8 @@ function pageCheck() {
   try { if (window.applicationCache && applicationCache.status !== applicationCache.UNCACHED) applicationCache.update(); } catch (e) {}
 }
 var KINDS = [
-  { id: 'all', key: 'kindAll' }, { id: 'pkg', label: 'PKG' }, { id: 'p5z', label: 'P5Z' }, { id: 'folder', key: 'kindFolders' },
-  { id: 'lz4', label: 'LZ4' }, { id: 'zstd', label: 'ZSTD' }
+  { id: 'all', key: 'kindAll' }, { id: 'pkg', label: 'PKG' }, { id: 'p5z', label: 'P5Z' }, { id: 'exfat', label: 'EXFAT' },
+  { id: 'folder', key: 'kindFolders' }, { id: 'lz4', label: 'LZ4' }, { id: 'zstd', label: 'ZSTD' }
 ];
 function kindLabel(kind) { return kind.key ? t(kind.key) : kind.label; }
 var LABEL = { pending: 'stPending', checking: 'stChecking', building: 'stBuilding', ready: 'stReady', error: 'stError', duplicate: 'stDuplicate' };
@@ -4420,10 +4505,23 @@ function findGame(id) {
 function gameKind(g) {
   if (g.kind === 'pkg') return 'pkg';
   if (g.kind === 'p5z') return 'p5z';
+  // An .exfat (mounted, held or a duplicate): EXFAT, whatever its game folder's packing.
+  if (g.kind === 'exfat') return 'exfat';
   if (g.packing === 'lz4' || g.packing === 'zstd') return g.packing;
   return 'folder';
 }
-function badgeText(g) { return { pkg: 'PKG', p5z: 'P5Z', folder: t('badgeFolder'), lz4: 'LZ4', zstd: 'ZSTD' }[gameKind(g)]; }
+function badgeText(g) { return { pkg: 'PKG', p5z: 'P5Z', exfat: 'EXFAT', folder: t('badgeFolder'), lz4: 'LZ4', zstd: 'ZSTD' }[gameKind(g)]; }
+// An image game whose .exfat is being written again (listed in state.images without a code): its mount is released
+// meanwhile, so it cannot start; it shows as pending, not ready, until a pass mounts it again.
+function imageBeingWritten(g) {
+  var images = state && Array.isArray(state.images) ? state.images : [];
+  return !!g.image && images.some(function (im) { return im && im.path === g.image && !im.code; });
+}
+// The status the page shows: the server's, but pending for a ready image game whose .exfat is being written.
+function shownStatus(g) {
+  var s = LABEL[g.status] ? g.status : 'pending';
+  return s === 'ready' && imageBeingWritten(g) ? 'pending' : s;
+}
 function gameName(g) { return g.title_name || g.title_id; }
 // Lower case without accents, so "cafe" finds "Café" (old WebKit without normalize: case only).
 function fold(s) {
@@ -4586,7 +4684,7 @@ function heroText() {
   var g = focusId && findGame(focusId), first = $('grid').firstChild;
   if (!g && first) g = findGame(first.getAttribute('data-key'));
   if (!g) return null;
-  var status = statusLabel(LABEL[g.status] ? g.status : 'pending');
+  var status = statusLabel(shownStatus(g));
   if (isRunning(g)) status = t('statusRunning', { status: status });
   return [gameName(g), [g.title_id, g.version, badgeText(g), status].filter(Boolean).join(' · ')];
 }
@@ -4639,7 +4737,7 @@ function updateCover(c, g) {
 }
 
 function renderChips(games) {
-  var counts = { all: 0, pkg: 0, p5z: 0, folder: 0, lz4: 0, zstd: 0 };
+  var counts = { all: 0, pkg: 0, p5z: 0, exfat: 0, folder: 0, lz4: 0, zstd: 0 };
   games.forEach(function (g) { if (listed(g)) { counts.all++; counts[gameKind(g)]++; } });
   var box = $('chips');
   KINDS.forEach(function (kind, i) {
@@ -4788,7 +4886,7 @@ function makeCard(id) {
   return { el: button, cover: cover, name: name, sub: sub, status: status, running: running };
 }
 function updateCard(c, g) {
-  var name = gameName(g), status = LABEL[g.status] ? g.status : 'pending', label = statusLabel(status);
+  var name = gameName(g), status = shownStatus(g), label = statusLabel(status);
   setText(c.name, name);
   c.name.title = name;
   setText(c.sub, gameSub(g));
@@ -4882,18 +4980,24 @@ function renderModal() {
   }
   updateCover(picture, g);
   setText(picture.badge, badgeText(g) + (g.hidden ? ' · ' + t('hiddenTag') : ''));
-  var status = statusLabel(g.status);
+  var shown = shownStatus(g), status = statusLabel(shown);
   if (isRunning(g)) status = t('statusRunning', { status: status });
   var backport = g.backport == null || g.backport === false || g.backport === '' ? t('no') :
     g.backport === true ? t('yes') : String(g.backport);
+  // An .exfat: its packing (the game folder's) in the type; its path is the image's, and a mounted one's game folder
+  // under /mnt/maxpack follows it (a held or duplicate image has no mount of ours: path is the image then).
+  var packed = g.packing === 'zstd' || g.packing === 'lz4';
+  var type = g.kind === 'exfat' ? 'EXFAT (.exfat' + (packed ? ', ' + g.packing.toUpperCase() : '') + ')' :
+    badgeText(g) + ' (' + g.kind + ')';
   // [label, value, kind]: 'mono' for ids and paths, 'tag' for the status.
   var rows = [
     [t('fTitleId'), g.title_id, 'mono'], [t('fVersion'), g.version || '—'], [t('fStatus'), status, 'tag'],
-    [t('fType'), badgeText(g) + ' (' + g.kind + ')'], [t('fDrive'), driveLabel(g.drive)],
-    [t('fPath'), g.path || '—', 'mono'],
+    [t('fType'), type], [t('fDrive'), driveLabel(g.drive)],
+    [t('fPath'), g.image || g.path || '—', 'mono']
+  ].concat(g.image && g.path !== g.image ? [[t('fMount'), g.path, 'mono']] : [], [
     [t('fCachePath'), (state.cache && state.cache.path ? state.cache.path : '/data/maxpack/caches') + '/' + g.title_id, 'mono'],
     [t('fCacheSize'), fmtSize(g.cache_size)], [t('fCacheBuilt'), fmtTime(g.cache_built)], [t('fBackport'), backport]
-  ];
+  ]);
   // The last crash of this title (crashes.json, from the console's crash folder), after the status.
   if (g.crash) {
     var how = [g.crash.process, g.crash.status].filter(Boolean).join(', ');
@@ -4906,7 +5010,7 @@ function renderModal() {
     rows.forEach(function (row) {
       fields.appendChild(el('dt', null, row[0]));
       var dd = el('dd', row[2] === 'mono' ? 'mono' : null);
-      if (row[2] === 'tag') dd.appendChild(el('span', 'tag' + (g.status === 'ready' ? ' green' : ''), row[1]));
+      if (row[2] === 'tag') dd.appendChild(el('span', 'tag' + (shown === 'ready' ? ' green' : ''), row[1]));
       else setText(dd, row[1]);
       fields.appendChild(dd);
     });
@@ -4914,18 +5018,21 @@ function renderModal() {
   var noSpace = g.error_code === 'no_space' ? t('errNoSpace', { size: gb(Math.ceil((Number(g.missing_bytes) || 0) / 107374182.4) * 107374182.4) }) : '';
   // A .p5z that grew, with an ampr-emu-ng in /data/maxpack/ampr/ older than the one it needs (src/cache.rs OldNg).
   var oldNg = g.error_code === 'old_ng' ? t('errOldNg') : '';
-  setText($('m-err'), modalActionError || (g.installed_copy ? t('errInstalledCopy', { path: g.installed_copy }) : noSpace || oldNg || g.error) ||
+  // An .exfat another tool has mounted (error_code image_held; held_by names the tool).
+  var held = g.error_code === 'image_held' ? t('errImageHeld', { tool: g.held_by }) : '';
+  setText($('m-err'), modalActionError || (g.installed_copy ? t('errInstalledCopy', { path: g.installed_copy }) : noSpace || oldNg || held || g.error) ||
     (g.crash ? t('crashHint') : ''));
   setText($('m-note'), modalNote ? modalNote() : g.hidden ? t('hiddenNote') : g.overlay_off ? t('overlayOffNote') :
     g.overlay_off_listed && !overlayOptional(g) ? t('overlayStaleNote') : '');
   // A duplicate shares the title id of the library copy: the API calls would act on that copy.
   var dup = g.status === 'duplicate';
   $('m-rebuild').disabled = rebuildLocked(g);
-  $('m-delete').disabled = dup;
+  // The server refuses to delete an image another tool has mounted (409): not offered.
+  $('m-delete').disabled = dup || !!g.held_by;
   $('m-report').disabled = dup;
   // Play: a ready title while no game runs and MaxPack mounts; a started launch waits up to 10 s for
   // the launch watcher to see the game (state.paused).
-  $('m-play').disabled = dup || g.status !== 'ready' || !!state.paused || !!state.waiting || Date.now() < ($('m-play')._until || 0);
+  $('m-play').disabled = dup || shown !== 'ready' || !!state.paused || !!state.waiting || Date.now() < ($('m-play')._until || 0);
   var hide = $('m-hide');
   setText(hide, t(g.hidden ? 'unhide' : 'hide'));
   hide.disabled = dup || !!hide._busy;
@@ -4964,8 +5071,8 @@ function renderModal() {
   var notice = g.notice === 'long_first_boot' ? t('noticeLongFirstBoot') : '';
   setText($('m-notice'), notice);
   $('m-notice').hidden = !notice;
-  // MaxPack's overlay: only a plain folder game can run without it (a pkg, a .p5z or a packed folder
-  // is read through ampr-emu-ng, which comes in it; the payload refuses those, maxpack_logic::overlay).
+  // MaxPack's overlay: only a plain folder game (or a plain .exfat, a folder once mounted) can run without it (a pkg,
+  // a .p5z or a packed folder is read through ampr-emu-ng, which comes in it; the payload refuses those, maxpack_logic::overlay).
   // A title still listed whose copy now needs it (packed since, or a pkg or .p5z took over) shows the
   // switch off too, with a note, so the stale entry can be cleared; turned on, the row goes.
   var ov = $('m-overlay');
@@ -4974,7 +5081,7 @@ function renderModal() {
   ov.disabled = !!ov._busy || g.status === 'building';
   renderVerify(g);
 }
-function overlayOptional(g) { return g.kind === 'folder' && g.packing === 'plain'; }
+function overlayOptional(g) { return (g.kind === 'folder' || g.kind === 'exfat') && g.packing === 'plain'; }
 // "Verify quickly" and "Verify fully" on a .p5z game's sheet (POST /api/verify/<TID>, body quick or full,
 // src/verify.rs): the verify of this run (state.verify) shows on the sheet of the .p5z it reads, with its phase (a
 // full one runs the quick one first); the last result (g.verified) stays while the file is the one verified.
@@ -5347,11 +5454,14 @@ $('m-overlay').onchange = async function () {
 $('m-delete').onclick = function () {
   var g = openTid && findGame(openTid);
   if (!g) return;
-  var tid = g.title_id;
-  ask(t('deleteTitle', { name: gameName(g) }), t(g.kind === 'pkg' ? 'deletePkg' : g.kind === 'p5z' ? 'deleteP5z' : 'deleteFolder', { path: g.path }),
+  // An image game is deleted by its .exfat (the server compares the body with the source's image file), not by its
+  // mount folder.
+  var tid = g.title_id, what = g.image || g.path;
+  var text = g.kind === 'pkg' ? 'deletePkg' : g.kind === 'p5z' ? 'deleteP5z' : g.kind === 'exfat' ? 'deleteImage' : 'deleteFolder';
+  ask(t('deleteTitle', { name: gameName(g) }), t(text, { path: what }),
     t('delete'), async function () {
       try {
-        var r = await fetch('/api/delete/' + encodeURIComponent(tid), { method: 'POST', body: g.path });
+        var r = await fetch('/api/delete/' + encodeURIComponent(tid), { method: 'POST', body: what });
         if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
         closeModal();
         schedule(300);
@@ -5424,7 +5534,15 @@ function pageUrlFor(protocol, hostname, host) {
   return v4 || v6 ? protocol + '//' + host : 'http://<' + t('consoleIp') + '>:8095';
 }
 function pageUrl() { return pageUrlFor(location.protocol, location.hostname, location.host); }
-// ShadowMountPlus images (state.images): listed under the grid, never mounted by MaxPack.
+// The images MaxPack does not play (state.images), listed under the grid: an .exfat it does not play, with why (code)
+// and the English detail on a line of its own; an .exfat still being copied (no code yet), as pending; and the other
+// formats, played with ShadowMountPlus for now. An unknown code reads as unreadable.
+var IMG_CODES = { not_exfat: 'imgNotExfat', unreadable: 'imgUnreadable', no_game: 'imgNoGame', bad_param: 'imgBadParam',
+  mount_failed: 'imgMountFailed' };
+function imageWhy(im) {
+  if (im.code) return t(IMG_CODES[im.code] || 'imgUnreadable');
+  return t(im.kind === 'exfat' ? 'stPending' : 'imageWith');
+}
 function renderImages(images) {
   var list = Array.isArray(images) ? images : [], box = $('imagelist'), key = lang + JSON.stringify(list);
   $('images').hidden = !list.length;
@@ -5434,8 +5552,9 @@ function renderImages(images) {
   list.forEach(function (im) {
     var row = el('div', 'row'), text = el('span');
     text.appendChild(el('span', 'lbl', String(im.path || '').split('/').pop()));
-    text.appendChild(el('span', 'hint', [im.title_id, String(im.kind || '').toUpperCase(), t('imageWith')]
+    text.appendChild(el('span', 'hint', [im.title_id, String(im.kind || '').toUpperCase(), imageWhy(im)]
       .filter(Boolean).join(' · ')));
+    if (im.detail) text.appendChild(el('span', 'hint mono', im.detail));
     text.appendChild(el('span', 'hint mono', im.path));
     row.appendChild(text);
     box.appendChild(row);
@@ -6162,7 +6281,8 @@ function instFoundRow(item) {
   info.appendChild(el('span', null, [t('iKind_' + (item.kind || 'p5z')), item.title_id,
     item.version ? t('iVersion', { v: item.version }) : ''].filter(Boolean).join(' · ')));
   info.appendChild(el('span', 'mono', item.path));
-  if (item.kind === 'image') info.appendChild(el('span', 'note', t('iImagePlays')));
+  // An .exfat is played by MaxPack; the other images by ShadowMountPlus, for now.
+  if (item.kind === 'image') info.appendChild(el('span', 'note', t(/\.exfat$/i.test(item.path || '') ? 'iExfatPlays' : 'iImagePlays')));
   // A .p5z that grew (the payload's own reader marks it): it plays from the .p5z, it is not installed.
   if (item.grown) info.appendChild(el('span', 'note', t('iGrownP5z')));
   b.appendChild(info);
@@ -6237,11 +6357,11 @@ function instInstalledRow(g) {
   info.appendChild(el('b', null, name));
   info.appendChild(el('span', null, [g.title_id, g.version ? t('iVersion', { v: g.version }) : ''].filter(Boolean).join(' · ')));
   info.appendChild(el('span', 'mono', g.dir));
-  // MaxPack does not mount an image yet: ShadowMountPlus plays it, so its pending note always shows.
-  // A folder or .p5z install is MaxPack's to mount: its note only matters while ShadowMountPlus runs.
-  var image = g.kind === 'image';
-  if (image) info.appendChild(el('span', 'note', t('iImagePlays')));
-  if (g.smp_pending && (image || (inst.smp && inst.smp.alive)))
+  // An image other than an .exfat is played with ShadowMountPlus for now, so its pending note always shows.
+  // A folder, .p5z or .exfat install is MaxPack's to mount: its note only matters while ShadowMountPlus runs.
+  var image = g.kind === 'image', exfat = image && /\.exfat$/i.test(g.dir || '');
+  if (image) info.appendChild(el('span', 'note', t(exfat ? 'iExfatPlays' : 'iImagePlays')));
+  if (g.smp_pending && ((image && !exfat) || (inst.smp && inst.smp.alive)))
     info.appendChild(el('span', 'note', t('iSmpPending', { why: g.smp_why || '' })));
   row.appendChild(info);
   instActions(row, [
