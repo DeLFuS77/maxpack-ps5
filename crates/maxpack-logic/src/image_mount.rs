@@ -341,6 +341,30 @@ pub fn foreign_on_drive<'a>(drive: &str, images: &'a [String], table: &[(String,
     images.iter().filter(|i| under(i, drive)).find_map(|i| foreign_mount(i, table).map(|t| (i.as_str(), t)))
 }
 
+/// The tool a delete of `image` must leave alone: the one the last scan found holding it (`scanned`), else one whose
+/// mount the table shows now (made since that scan).
+pub fn holder(scanned: Option<&'static str>, image: &str, table: &[(String, String)]) -> Option<&'static str> {
+    scanned.or_else(|| foreign_mount(image, table))
+}
+
+/// The error and the log line of a game whose image `tool` has mounted.
+pub fn held_line(tid: &str, image: &str, tool: &str) -> String {
+    format!("{tid} ({image}): {tool} has this image mounted; MaxPack leaves another tool's mounts alone (restart the \
+        console to play it here)")
+}
+
+/// /api/delete's refusal (409) of an image `tool` has mounted.
+pub fn delete_refusal(tool: &str) -> String {
+    format!("{tool} has this image mounted; MaxPack does not touch another tool's mounts: restart the console, then \
+        delete it")
+}
+
+/// /api/eject's refusal (409) of a drive holding an image (`name`, its file name) that `tool` has mounted.
+pub fn eject_refusal(name: &str, tool: &str) -> String {
+    format!("{name} is mounted by {tool}; MaxPack does not release another tool's mounts: restart the console, then \
+        eject the drive")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,5 +589,25 @@ mod tests {
         assert_eq!(foreign_on_drive("/mnt/usb0", &imgs, &table), None);
         assert_eq!(foreign_on_drive("/mnt/usb1", &imgs, &table), Some((imgs[1].as_str(), "ShadowMount+")));
         assert_eq!(foreign_on_drive("/mnt/usb", &imgs, &table), None);
+    }
+    #[test] fn held_texts() {
+        assert_eq!(held_line("PPSA01234", IMG, "ShadowMount+"), format!("PPSA01234 ({IMG}): ShadowMount+ has this \
+            image mounted; MaxPack leaves another tool's mounts alone (restart the console to play it here)"));
+        assert_eq!(delete_refusal("Kraken Mount"), "Kraken Mount has this image mounted; MaxPack does not touch \
+            another tool's mounts: restart the console, then delete it");
+        assert_eq!(eject_refusal("Copper Vale [PPSA01234].exfat", "ShadowMount+"), "Copper Vale [PPSA01234].exfat \
+            is mounted by ShadowMount+; MaxPack does not release another tool's mounts: restart the console, then \
+            eject the drive");
+    }
+    #[test] fn holder_at_delete() {
+        let (ours, theirs) = (t(&[("/mnt/maxpack/CopperValePPSA01234_566e046e", "/dev/lvd4")]),
+            t(&[("/mnt/krakenmount/CopperValePPSA01234_566e046e", "/dev/lvd5")]));
+        // The last scan's holder stands, whatever the table says now.
+        assert_eq!(holder(Some("ShadowMount+"), IMG, &[]), Some("ShadowMount+"));
+        assert_eq!(holder(Some("ShadowMount+"), IMG, &theirs), Some("ShadowMount+"));
+        // A mount another tool made since the scan counts too; our own never does.
+        assert_eq!(holder(None, IMG, &theirs), Some("Kraken Mount"));
+        assert_eq!(holder(None, IMG, &ours), None);
+        assert_eq!(holder(None, "/mnt/usb0/homebrew/a.exfat", &theirs), None);
     }
 }

@@ -168,6 +168,8 @@ fn game_json(g: &Game, x: &GameExtra) -> serde_json::Value {
         "packing": packing,
         // The .exfat holding the game folder `path` (or, for a duplicate, `path` itself), else null.
         "image": g.src.image.as_ref().map(|i| i.to_string_lossy()),
+        // The tool that has that .exfat mounted (main::process: error_code "image_held"), else null.
+        "held_by": g.src.held_by,
         "drive": g.src.drive,
         "size": g.src.size,
         "status": g.status,
@@ -1405,6 +1407,25 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
         log!("{tid}: delete refused: asked for {:?}, library source is {}", String::from_utf8_lossy(body), src.origin().display());
         return reply(409, "text/plain", "the library changed; reopen the game and try again");
     }
+    // An image another tool has mounted, as the last scan found it or mounted since (Ruling R6): refused before the
+    // title, any mount or the file is touched. Without the mount table, nothing proves it is not.
+    if let Some(image) = &src.image {
+        let table = if src.held_by.is_some() {
+            Vec::new()
+        } else {
+            match mount_table() {
+                Ok(t) => t.into_iter().map(|(on, from, _)| (on, from)).collect(),
+                Err(e) => {
+                    log!("{tid}: delete refused: getfsstat: {e}");
+                    return reply(500, "text/plain", format!("cannot read the mount table: {e}"));
+                }
+            }
+        };
+        if let Some(tool) = maxpack_logic::image_mount::holder(src.held_by, &image.to_string_lossy(), &table) {
+            log!("{tid}: delete refused: {} is mounted by {tool}", image.display());
+            return reply(409, "text/plain", maxpack_logic::image_mount::delete_refusal(tool));
+        }
+    }
     if state.paused() || state.running.lock().unwrap().contains(tid) {
         return reply(409, "text/plain", "a game is running");
     }
@@ -1588,6 +1609,21 @@ fn eject(state: &State, body: &[u8]) -> Reply {
     if let Some((on, from, _)) = other {
         log!("eject {path}: another partition of the drive is mounted: {on} ({from})");
         return reply(409, "text/plain", format!("another partition of this drive is mounted: {on}"));
+    }
+    // An image of the last scan on this drive (a game's, a duplicate's or a listed one) that another tool has mounted
+    // (Ruling R6): refused before anything is unmounted. One outside the scan roots is not known here; the system's
+    // eject then fails as busy.
+    let images: Vec<String> = {
+        let games: Vec<PathBuf> = state.games.lock().unwrap().iter().filter(|g| g.src.image.is_some())
+            .map(|g| g.src.origin().to_path_buf()).collect();
+        let listed: Vec<PathBuf> = state.images.lock().unwrap().iter().map(|i| i.path.clone()).collect();
+        games.into_iter().chain(listed).filter_map(|p| p.to_str().map(str::to_string)).collect()
+    };
+    let pairs: Vec<(String, String)> = mounts.iter().map(|(on, from, _)| (on.clone(), from.clone())).collect();
+    if let Some((image, tool)) = maxpack_logic::image_mount::foreign_on_drive(&path, &images, &pairs) {
+        log!("eject {path}: refused: {image} is mounted by {tool}");
+        let name = Path::new(image).file_name().map_or_else(|| image.to_string(), |n| n.to_string_lossy().into_owned());
+        return reply(409, "text/plain", maxpack_logic::image_mount::eject_refusal(&name, tool));
     }
     let mut tids: Vec<&str> = mounts
         .iter()

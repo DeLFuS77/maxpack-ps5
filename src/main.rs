@@ -204,6 +204,25 @@ fn process(
     staged: &mut Vec<Source>,
 ) {
     let tid = &src.title_id;
+    // An image another tool has mounted (Ruling R6): never built, registered or mounted here, and that tool's mount is
+    // left alone; the entry says which tool holds it. Logged once per image per run.
+    if let Some(tool) = src.held_by {
+        static HELD_LOGGED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+        registered.remove(tid);
+        let e = maxpack_logic::image_mount::held_line(tid, &src.path.to_string_lossy(), tool);
+        {
+            let mut logged = HELD_LOGGED.lock().unwrap_or_else(|e| e.into_inner());
+            if !logged.contains(&src.path) {
+                log!("{e}");
+                logged.push(src.path.clone());
+            }
+        }
+        state.update(&src.path, |g| {
+            (g.status, g.error, g.installed_copy) = ("error", Some(e), None);
+            (g.error_code, g.missing_bytes) = (Some("image_held"), None);
+        });
+        return;
+    }
     // Never over a title id installed on the console (a retail game, or an FPKG installed through
     // the system): no register, no mount on its /system_ex/app/<TID>, no overlay at its launch.
     // Looked at every pass: the title goes on as usual once that install is gone.
@@ -1128,10 +1147,11 @@ fn main() {
         warn_unplayable(&s, &r);
         // Our image mounts no source uses now are released (Ruling R7): kept are the mounts of the library's image
         // games and of the .exfat files tried again next pass as they are (r.retry_images). The mount of an .exfat
-        // still being written is released too (it would serve the file being rewritten); a mount a running title
+        // still being written is released too (it would serve the file being rewritten), and so is ours of an image
+        // another tool has mounted (held: only that tool's mount of it stays, untouched); a mount a running title
         // uses stays. Before the games are processed, so a moved image's title sees its old folder gone
         // (Fresh::Moved).
-        let keep: HashSet<String> = r.games.iter().filter_map(|g| g.image.as_deref())
+        let keep: HashSet<String> = r.games.iter().filter(|g| g.held_by.is_none()).filter_map(|g| g.image.as_deref())
             .chain(r.retry_images.iter().map(PathBuf::as_path))
             .filter_map(|p| p.to_str().map(maxpack_logic::images::mount_point))
             .collect();
@@ -1142,9 +1162,11 @@ fn main() {
         registered.retain(|t| r.games.iter().any(|g| &g.title_id == t)
             || r.unstable.iter().any(|(_, u)| u.as_ref() == Some(t)));
         // Built caches are overlaid at launch from the start, not only once the scan reaches them
-        // (never a title id installed on the console: `process` leaves those alone).
+        // (never a title id installed on the console, nor one whose image another tool holds: `process` leaves those
+        // alone).
         state.titles.lock().unwrap().extend(
             r.games.iter()
+                .filter(|g| g.held_by.is_none())
                 .filter(|g| cache::built_at(&g.title_id).is_some() && register::installed_copy(&g.title_id).is_none())
                 .map(|g| g.title_id.clone()),
         );
