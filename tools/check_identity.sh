@@ -20,6 +20,8 @@ EXCEPTIONS=(
   '^src/ui\.html:[0-9]+: *aboutBased: "[^"]*Kraken Mount[^"]*",$'
   # The bug report form asks which other mounters were running: the original is one of the options.
   '^\.github/ISSUE_TEMPLATE/bug_report\.yml:[0-9]+: *- Kraken Mount$'
+  # The credit line of the image mounting ported from the original (GPL-3.0 §5a): exactly this module doc line.
+  '^src/image\.rs:[0-9]+: *//! Ported from Kraken Mount v0\.4\.2 src/image\.rs \(sakulsol, quer3q\), itself a port of ShadowMountPlus sm_image\.c / sm_mount_device\.c\.$'
 )
 # The console checklist tests the original mounter itself (before anything, coming from it and
 # going back to it), so there, and only there, it may name it, its data folder and its process:

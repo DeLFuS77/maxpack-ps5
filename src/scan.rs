@@ -43,11 +43,21 @@ pub struct Source {
     pub title_id: String,
     pub title_name: String,
     pub version: String,
-    /// Mount of the drive holding `path` ("/data", "/mnt/usb0").
+    /// Mount of the drive holding `path` ("/data", "/mnt/usb0"); an image game's is its image's.
     pub drive: String,
-    /// .pkg or .p5z file size; 0 for folders.
+    /// .pkg, .p5z or image file size; 0 for folders.
     pub size: u64,
     pub backport: Option<PathBuf>,
+    /// The `.exfat` that holds the game folder `path` (mounted under maxpack_logic::images::MOUNT_BASE, crate::image);
+    /// for a duplicate image, `path` is this file too (it is never mounted).
+    pub image: Option<PathBuf>,
+}
+
+impl Source {
+    /// What lies in the scan root: an image game's image file, else `path`. The loop's exclude check goes by it.
+    pub fn origin(&self) -> &Path {
+        self.image.as_deref().unwrap_or(&self.path)
+    }
 }
 
 pub struct ScanResult {
@@ -237,10 +247,9 @@ fn scan_error(result: &mut ScanResult, path: PathBuf, error: impl std::fmt::Disp
 }
 
 /// An `.exfat` MaxPack does not play: in `images` with `code` and `detail` (the page and the PC learn why there,
-/// not from `errors`), its title id from its file name, and logged once.
-fn image_refused(result: &mut ScanResult, path: PathBuf, name: &str, code: &'static str, why: String) {
+/// not from `errors`), with `title_id` (its param.json's once read, else its file name's), and logged once.
+fn image_refused(result: &mut ScanResult, path: PathBuf, title_id: Option<String>, code: &'static str, why: String) {
     log_once(&path, &format!("cannot be played ({code}): {why}"));
-    let title_id = maxpack_logic::images::bracket_title_id(name).map(str::to_string);
     result.images.push(Image { path, kind: "exfat", title_id, code: Some(code), detail: Some(why) });
 }
 
@@ -327,10 +336,12 @@ pub fn excluded(path: &Path, exclude: &[String]) -> bool {
     !exclude.is_empty() && maxpack_logic::exclude::excluded(&path.to_string_lossy(), exclude)
 }
 
-/// Finds the sources under `roots`: the .pkg and .p5z files and game folders (eboot.bin and
+/// Finds the sources under `roots`: the .pkg, .p5z and .exfat files and game folders (eboot.bin and
 /// sce_sys/param.json) directly in a root, and those one folder below it (see `candidates`).
-/// A source in `exclude` (see `excluded`) is skipped before it can claim its title id.
-pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wait: u64) -> ScanResult {
+/// A source in `exclude` (see `excluded`) is skipped before it can claim its title id. An .exfat
+/// that wins its title is mounted (crate::image::ensure) while `may_mount` says MaxPack mounts now.
+pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wait: u64, may_mount: &dyn Fn() -> bool)
+    -> ScanResult {
     let mut result =
         ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), images: Vec::new(),
             unplayable: Vec::new() };
@@ -368,35 +379,71 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
             }
         };
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        // An .exfat, before the other images: read without mounting it (crate::image::probe) and listed with the
-        // title id of its param.json, or with why MaxPack does not play it.
+        // An .exfat, before the other images: read without mounting it (crate::image::probe), then mounted and played
+        // as a folder game (crate::image::ensure), or listed with why MaxPack does not play it.
         if metadata.is_file() && maxpack_logic::images::is_exfat_name(&name) {
             use crate::image::{Probe, ProbeError};
             use std::os::unix::fs::MetadataExt;
-            // A half-copied image is not read. It is listed as before it is read (its file name's title id, no code),
-            // so that title stays protected from auto-remove (main.rs missing_sources) for as long as the copy takes.
+            let bracket = || maxpack_logic::images::bracket_title_id(&name).map(str::to_string);
+            // A half-copied image is neither read nor attached. It is listed as before it is read (its file name's
+            // title id, no code), so that title stays protected from auto-remove (main.rs missing_sources) for as
+            // long as the copy takes; the title it holds is that of an earlier cache of a game folder in its mount.
             if let Some(age) = still_written(std::slice::from_ref(&path), stability_wait) {
-                let title_id = maxpack_logic::images::bracket_title_id(&name).map(str::to_string);
+                let title_id = bracket();
                 result.images.push(Image { path: path.clone(), kind: "exfat", title_id, code: None, detail: None });
-                skip_unstable(&mut result, path, None, age);
+                let mp = path.to_str().map(|p| PathBuf::from(maxpack_logic::images::mount_point(p)));
+                let tid = mp.and_then(|mp| {
+                    cached.iter().filter(|(s, _)| s.starts_with(&mp)).map(|(_, t)| t.clone()).min()
+                });
+                if let Some(t) = &tid {
+                    claim(&mut seen, &mut games, &mut result.duplicates, t, RANK_FOLDER, nested, None);
+                }
+                skip_unstable(&mut result, path, tid, age);
                 continue;
             }
             let probe: Probe = match crate::image::probe(&path, metadata.len(), metadata.mtime()) {
                 Ok(probe) => probe,
                 Err(ProbeError::Refused { code, why }) => {
-                    image_refused(&mut result, path, &name, code, why);
+                    image_refused(&mut result, path, bracket(), code, why);
                     continue;
                 }
                 Err(ProbeError::Io(e)) => {
-                    image_refused(&mut result, path, &name, "unreadable", e.to_string());
+                    image_refused(&mut result, path, bracket(), "unreadable", e.to_string());
                     continue;
                 }
             };
-            match parse_param(&probe.param) {
-                Ok((title_id, _, _)) => {
-                    result.images.push(Image { path, kind: "exfat", title_id: Some(title_id), code: None, detail: None });
+            let (title_id, title_name, version) = match parse_param(&probe.param) {
+                Ok(param) => param,
+                Err(e) => {
+                    image_refused(&mut result, path, bracket(), "bad_param", e.to_string());
+                    continue;
                 }
-                Err(e) => image_refused(&mut result, path, &name, "bad_param", e.to_string()),
+            };
+            // Our mount points and records go by the path's text.
+            if path.to_str().is_none() {
+                image_refused(&mut result, path, Some(title_id), "mount_failed", "its path is not UTF-8".to_string());
+                continue;
+            }
+            let backport = if backports { backport_for(root, roots, exclude, &title_id) } else { None };
+            let source = |game: PathBuf| Source {
+                path: game, image: Some(path.clone()), kind: Kind::Folder(probe.packing), title_id: title_id.clone(),
+                title_name: title_name.clone(), version: version.clone(), drive: crate::storage::drive_of(&path),
+                size: metadata.len(), backport: backport.clone(),
+            };
+            // The copy that loses its title is never attached: a duplicate, by its image file.
+            if !maxpack_logic::dups::wins(&seen, &title_id, RANK_FOLDER, nested) {
+                let source = source(path.clone());
+                claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, Some(source));
+                continue;
+            }
+            match crate::image::ensure(&path, &probe.game, may_mount) {
+                Ok(Some(dir)) => {
+                    let source = source(dir);
+                    claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, Some(source));
+                }
+                // main.rs drops the pass anyway.
+                Ok(None) => scan_error(&mut result, path, "MaxPack does not mount now; tried again next pass"),
+                Err(e) => image_refused(&mut result, path, Some(title_id), "mount_failed", e.to_string()),
             }
             continue;
         }
@@ -511,7 +558,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
         let source = Source {
             drive: crate::storage::drive_of(&path),
             backport: if backports { backport_for(root, roots, exclude, &title_id) } else { None },
-            path, kind, title_id, title_name, version, size,
+            path, kind, title_id, title_name, version, size, image: None,
         };
         let rank = match source.kind {
             Kind::Folder(_) => RANK_FOLDER,

@@ -399,8 +399,9 @@ fn publish(state: &State, r: &scan::ScanResult) {
             error_code: None, missing_bytes: None,
         });
     }
+    // An image game's entry by its image file.
     for (path, _) in &r.unstable {
-        if let Some(g) = old.iter().find(|g| &g.src.path == path && g.status != "duplicate") {
+        if let Some(g) = old.iter().find(|g| g.src.origin() == path && g.status != "duplicate") {
             if !games.iter().any(|n| n.src.title_id == g.src.title_id && n.status != "duplicate") {
                 games.push(g.clone());
             }
@@ -1091,7 +1092,9 @@ fn main() {
         sys::LOG_FILE.store(s.log, Ordering::Relaxed);
         state.busy.store(true, Ordering::SeqCst);
         let roots = usable_roots(if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() });
-        let r = scan::scan(&roots, &s.exclude, s.backports, s.stability_wait_secs);
+        // An .exfat is attached only while MaxPack mounts now, asked right before each attach (another mounter may
+        // start, or a game, during the pass).
+        let r = scan::scan(&roots, &s.exclude, s.backports, s.stability_wait_secs, &|| state.mounts() && !state.paused());
         let scan_ms = pass.elapsed().as_millis();
         if state.paused() || !state.mounts() {
             continue;
@@ -1123,6 +1126,16 @@ fn main() {
         *state.images.lock().unwrap() = r.images.clone();
         *state.unplayable.lock().unwrap() = r.unplayable.clone();
         warn_unplayable(&s, &r);
+        // Our image mounts no source uses now are released (Ruling R7): kept are the mounts of the library's image
+        // games and of the .exfat files still being written; a mount a running title uses stays. Before the games
+        // are processed, so a moved image's title sees its old folder gone (Fresh::Moved).
+        let keep: HashSet<String> = r.games.iter().filter_map(|g| g.image.as_deref())
+            .chain(r.unstable.iter().map(|(p, _)| p.as_path())
+                .filter(|p| p.file_name().is_some_and(|n| maxpack_logic::images::is_exfat_name(&n.to_string_lossy()))))
+            .filter_map(|p| p.to_str().map(maxpack_logic::images::mount_point))
+            .collect();
+        let running: Vec<String> = state.running.lock().unwrap().iter().cloned().collect();
+        image::release_unused(&keep, &running);
         // A source that left the scan (USB unplugged) goes through register::mount again when back.
         // A source still being copied stays registered (skipped this pass, not gone).
         registered.retain(|t| r.games.iter().any(|g| &g.title_id == t)
@@ -1149,8 +1162,9 @@ fn main() {
                 full = false;
                 break;
             }
-            // Excluded since this pass loaded the settings (POST /api/settings): left alone now.
-            if scan::excluded(&src.path, &state.settings.lock().unwrap().exclude) {
+            // Excluded since this pass loaded the settings (POST /api/settings): left alone now. An image game goes
+            // by its image file (Ruling R11).
+            if scan::excluded(src.origin(), &state.settings.lock().unwrap().exclude) {
                 continue;
             }
             process(&state, &s, src, &mut registered, &mut failed, &mut staged);

@@ -365,8 +365,9 @@ impl Access {
 /// never follows symlinks: the cache dir (dirs 0777: /app0 is writable; files +0444); a pkg's
 /// .pkg (+0444) and its folder (+0555, the /app0/kraken nullfs; ng falls back to LZ4 mode when it
 /// cannot open the .pkg), a .p5z and its folder the same (the /app0/p5z nullfs); a folder game's
-/// tree (dirs +0555, files +0444). Never fails: one log line per title when something was fixed or
-/// failed (exFAT USB, read-only), with the first failure.
+/// tree (dirs +0555, files +0444), but not an image game's (only its cache dir). Never fails: one
+/// log line per title when something was fixed or failed (exFAT USB, read-only), with the first
+/// failure.
 /// ponytail: one lstat walk of the cache and the game folder per run (main.rs calls it once per
 /// title); a 150k-file folder costs that walk, and files added later wait for the next run.
 pub fn fix_access(src: &Source) {
@@ -383,6 +384,8 @@ pub fn fix_access(src: &Source) {
                 }
             }
         }
+        // A read-only image mount: chmod would only fail (EROFS).
+        Kind::Folder(_) if src.image.is_some() => {}
         Kind::Folder(_) => a.tree(&src.path, 0o555, 0o444),
     }
     if a.fixed + a.failed == 0 {

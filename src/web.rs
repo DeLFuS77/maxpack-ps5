@@ -163,8 +163,11 @@ fn game_json(g: &Game, x: &GameExtra) -> serde_json::Value {
         "title_name": g.src.title_name,
         "version": g.src.version,
         "path": g.src.path.to_string_lossy(),
-        "kind": kind,
+        // "exfat" for an image game here only (Ruling R9): inside the payload it stays a folder's kind.
+        "kind": if g.src.image.is_some() { "exfat" } else { kind },
         "packing": packing,
+        // The .exfat holding the game folder `path` (or, for a duplicate, `path` itself), else null.
+        "image": g.src.image.as_ref().map(|i| i.to_string_lossy()),
         "drive": g.src.drive,
         "size": g.src.size,
         "status": g.status,
@@ -1457,8 +1460,9 @@ extern "C" {
 }
 
 /// (mount point, source, fsid) of every mount. getfsstat into our own buffer: ps5/compat.c's
-/// getmntinfo shares one static buffer with the launch watcher's thread.
-fn mount_table() -> std::io::Result<Vec<(String, String, u64)>> {
+/// getmntinfo shares one static buffer with the launch watcher's thread. MNT_NOWAIT asks no filesystem, so a dead
+/// mount (its drive gone) is listed too (crate::image).
+pub(crate) fn mount_table() -> std::io::Result<Vec<(String, String, u64)>> {
     let mut extra = 8; // room for mounts added between the two calls
     for _ in 0..4 {
         let n = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
