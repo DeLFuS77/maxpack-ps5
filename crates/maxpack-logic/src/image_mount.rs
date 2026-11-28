@@ -149,8 +149,8 @@ pub fn backs_a_mount(unit: i32, table: &[(String, String)]) -> bool {
 
 /// The mount failures of the scan's passes, by image path. One is believed when the next pass fails again for the
 /// same file (size and mtime equal; the messages may differ, a unit number in them); a believed one is not tried
-/// again while the file stays as it is. A path a pass did not try is forgotten at its end, so an image whose drive
-/// was unplugged is tried again when it is back.
+/// again while the file stays as it is, or until its mount point is cleared (`forget_if`). A path a pass did not try is
+/// forgotten at its end, so an image whose drive was unplugged is tried again when it is back.
 pub struct MountFailures<P> {
     /// (size, mtime, why) of each believed failure.
     believed: HashMap<P, (u64, i64, String)>,
@@ -190,6 +190,12 @@ impl<P: Eq + Hash + Clone> MountFailures<P> {
         }
         self.pending.insert(path, (size, mtime));
         false
+    }
+
+    /// A mount point was cleared (released): the believed failures of the images `on_it` says it belongs to are tried
+    /// again, and believed again only after two more passes in a row. A failure not believed yet keeps its count.
+    pub fn forget_if(&mut self, on_it: impl Fn(&P) -> bool) {
+        self.believed.retain(|p, _| !on_it(p));
     }
 
     /// A mount that worked: the path's failures are forgotten.
@@ -514,6 +520,33 @@ mod tests {
         m.end_pass();
         assert_eq!(m.believed(&a, 10, 5), None);
         assert!(m.believed(&b, 20, 5).is_some());
+    }
+    #[test] fn mount_failures_forgotten_when_the_mount_point_is_cleared() {
+        let (a, b) = ("/mnt/usb0/a.exfat", "/mnt/usb1/b.exfat");
+        let on_a = |p: &&str| *p == a;
+        // A believed failure is tried again once its mount point is cleared, and needs two passes in a row again;
+        // another image's belief stays.
+        let mut m: MountFailures<&str> = MountFailures::new();
+        m.failed(a, 10, 5, "x".into());
+        m.failed(b, 20, 5, "y".into());
+        m.end_pass();
+        assert!(m.failed(a, 10, 5, "x".into()));
+        assert!(m.failed(b, 20, 5, "y".into()));
+        m.end_pass();
+        m.forget_if(on_a);
+        assert_eq!(m.believed(&a, 10, 5), None);
+        assert!(m.believed(&b, 20, 5).is_some());
+        assert!(!m.failed(a, 10, 5, "x".into()));
+        m.end_pass();
+        assert!(m.failed(a, 10, 5, "x".into()));
+        // A failure not believed yet keeps its count: the attach path's own release (after a disagreement) clears the
+        // mount point between the two failures it believes.
+        let mut m: MountFailures<&str> = MountFailures::new();
+        m.failed(a, 10, 5, "x".into());
+        m.forget_if(on_a);
+        m.end_pass();
+        m.forget_if(on_a);
+        assert!(m.failed(a, 10, 5, "x".into()));
     }
     #[test] fn repeated_lines() {
         let mut r = Repeats::new();

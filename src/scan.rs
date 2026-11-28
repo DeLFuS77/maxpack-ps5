@@ -64,8 +64,8 @@ pub struct ScanResult {
     pub games: Vec<Source>,
     pub duplicates: Vec<Source>,
     pub errors: Vec<(PathBuf, String)>,
-    /// Sources still being copied (stability_wait_seconds): path and title id when known.
-    /// Skipped this pass, but not gone: the caller keeps their entry, registration and cache.
+    /// Sources still being copied (stability_wait_seconds), and the `.exfat` files in `retry_images`: path and title
+    /// id when known. Skipped this pass, but not gone: the caller keeps their entry, registration and cache.
     pub unstable: Vec<(PathBuf, Option<String>)>,
     /// Disk images where a source could be: the ShadowMountPlus kinds, listed and never mounted (design stage 3),
     /// and each `.exfat`, read without mounting it, with its title id or why MaxPack does not play it.
@@ -73,7 +73,8 @@ pub struct ScanResult {
     /// .p5z files the engine refuses (cut short, damaged, too many volumes): not games.
     pub unplayable: Vec<(PathBuf, Unplayable)>,
     /// `.exfat` files tried again next pass as they are (MaxPack does not mount now, or they could not be read now):
-    /// their title is held as by a source still being copied, and their mount, if any, is kept (main.rs, Ruling R7).
+    /// in `unstable` too, so their title is held and their entry and registration kept as for a source still being
+    /// copied; unlike one being copied, their mount, if any, is kept (main.rs, Ruling R7).
     pub retry_images: Vec<PathBuf>,
 }
 
@@ -415,13 +416,15 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                     image_refused(&mut result, path, bracket(), code, why);
                     continue;
                 }
-                // Tried again next pass (a USB drive waking up, or a first refusal of the engine): the title of an
-                // earlier cache in its mount is held as by a copy still being written, and its mount is kept, so
-                // another copy of that title does not take it over for one pass.
+                // Tried again next pass (a USB drive waking up, or a first refusal of the engine): unstable for this
+                // pass, holding the title of an earlier cache in its mount, so its entry and registration stay and
+                // another copy of that title does not take it over; its mount is kept (retry_images).
                 Err(ProbeError::Io(e)) => {
-                    if let Some(t) = cached_image_title(&cached, &path) {
-                        claim(&mut seen, &mut games, &mut result.duplicates, &t, RANK_FOLDER, nested, None);
+                    let tid = cached_image_title(&cached, &path);
+                    if let Some(t) = &tid {
+                        claim(&mut seen, &mut games, &mut result.duplicates, t, RANK_FOLDER, nested, None);
                     }
+                    result.unstable.push((path.clone(), tid));
                     result.retry_images.push(path.clone());
                     image_refused(&mut result, path, bracket(), "unreadable", e.to_string());
                     continue;
@@ -463,10 +466,11 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                     let source = source(dir);
                     claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, Some(source));
                 }
-                // Usually main.rs drops the pass anyway; if not, the title is held as by a copy still being written
-                // and the mount kept, as for a read error above.
+                // Usually main.rs drops the pass anyway; if not, unstable for this pass as for a read error above:
+                // the title held, its entry and registration kept, and its mount kept.
                 Ok(None) => {
                     claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, None);
+                    result.unstable.push((path.clone(), Some(title_id)));
                     result.retry_images.push(path.clone());
                     scan_error(&mut result, path, "MaxPack does not mount now; tried again next pass");
                 }

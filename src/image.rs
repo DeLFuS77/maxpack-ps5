@@ -68,8 +68,9 @@ const _: () = assert!(std::mem::size_of::<LvdDetach>() == 0x28);
 /// reuse of a mount an earlier copy of the payload left is logged (Ruling R20, the console test of a restart).
 static STAMPS: Mutex<Vec<(PathBuf, (u64, i64))>> = Mutex::new(Vec::new());
 
-/// The scan's mount failures (maxpack_logic::image_mount::MountFailures): believed when the next pass fails again for
-/// the same file, then not tried again while it stays as it is.
+/// The scan's mount failures (maxpack_logic::image_mount::MountFailures), of the attach path only (`Failed::Attach`):
+/// believed when the next pass fails again for the same file, then not tried again while it stays as it is and its
+/// mount point is not cleared (`release`).
 static FAILURES: OnceLock<Mutex<MountFailures<PathBuf>>> = OnceLock::new();
 
 /// Lines a pass may meet again each time (maxpack_logic::image_mount::Repeats), logged when they change.
@@ -204,8 +205,9 @@ fn backing_bsize(image: &Path) -> u64 {
 /// (this run or an earlier copy of the payload) is reused while the file is the one it was mounted from; anything
 /// else at our mount point is released first, a dead mount (its drive was unplugged) or a changed image with what is
 /// on top of it. `may_attach` is asked right before any attach, and before a release, and false gives Ok(None): not
-/// attached now (Ruling R13); reusing a live mount of ours needs no such check. A failure the next pass gives again
-/// for the same file (size and mtime) is believed: not tried again until the file changes or the payload restarts.
+/// attached now (Ruling R13); reusing a live mount of ours needs no such check. A failure of the attach path the next
+/// pass gives again for the same file (size and mtime) is believed: not tried again until the file changes, its
+/// mount point is cleared, or the payload restarts.
 pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Result<Option<PathBuf>> {
     use std::os::unix::fs::MetadataExt;
     let img = utf8(image)?;
@@ -218,25 +220,40 @@ pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Re
     if let Some(why) = failures().believed(&key, stamp.0, stamp.1) {
         return Err(Error::other(why));
     }
-    let r = attach_or_reuse(image, img, game, stamp, may_attach);
-    match &r {
-        Ok(Some(_)) => failures().mounted(&key),
-        Ok(None) => {}
-        Err(e) => {
+    match attach_or_reuse(image, img, game, stamp, may_attach) {
+        Ok(dir) => {
+            if dir.is_some() {
+                failures().mounted(&key);
+            }
+            Ok(dir)
+        }
+        // A look at the mount point or a release before any attach (a busy or dead mount there): it attaches nothing,
+        // and the pass's release_unused may clear it. Tried again next pass, never believed.
+        Err(Failed::Before(e)) => Err(e),
+        Err(Failed::Attach(e)) => {
             if failures().failed(key, stamp.0, stamp.1, e.to_string()) {
                 log!("{img}: its mount failed on two passes in a row: not tried again until the file changes or \
                     MaxPack restarts");
             }
+            Err(e)
         }
     }
-    r
+}
+
+/// Why `attach_or_reuse` failed.
+enum Failed {
+    /// Before any attach: looking at the mount point, or releasing what was there.
+    Before(Error),
+    /// The attach path: `mount`, or the game folder check after it. Only these count toward a belief (MountFailures),
+    /// so a mount that keeps failing does not attach and detach a unit every pass.
+    Attach(Error),
 }
 
 /// `ensure` for an image whose failures are not believed: `stamp` is its (size, mtime) now.
 fn attach_or_reuse(image: &Path, img: &str, game: &str, stamp: (u64, i64), may_attach: &dyn Fn() -> bool)
-    -> io::Result<Option<PathBuf>> {
+    -> Result<Option<PathBuf>, Failed> {
     let mp = PathBuf::from(mount_point(img));
-    let at = what_is_at(&mp)?;
+    let at = what_is_at(&mp).map_err(Failed::Before)?;
     let seen = stamp_of(&mp);
     let action = decide_seen(&at.live, recorded(&mp).as_ref(), img, seen, stamp);
     if action != MountAction::Reuse && !may_attach() {
@@ -254,21 +271,23 @@ fn attach_or_reuse(image: &Path, img: &str, game: &str, stamp: (u64, i64), may_a
             if let Live::Mounted(from) = &at.live {
                 log_repeat(&key, &format!("{img}: {} is a mount of {from}, not ours; releasing it", mp.display()));
             }
-            release(&mp)?;
+            release(&mp).map_err(Failed::Before)?;
         }
         MountAction::ReleaseDead => {
             let e = at.error.as_ref().map_or_else(String::new, ToString::to_string);
             log_repeat(&key, &format!("{img}: {}: {e}; releasing the dead mount", mp.display()));
-            release_tree(&mp, &[])?;
+            release_tree(&mp, &[]).map_err(Failed::Before)?;
         }
         MountAction::ReleaseChanged => {
             // Rewritten at the same path (an FTP re-upload): the mount would serve the old file, or a torn one.
             log_repeat(&key, &format!("{img}: changed since it was mounted on {}; mounting it again", mp.display()));
-            release_tree(&mp, &crate::web::mount_table()?)?;
+            let table = crate::web::mount_table().map_err(Failed::Before)?;
+            release_tree(&mp, &table).map_err(Failed::Before)?;
         }
         MountAction::Mount => {}
     }
-    if action != MountAction::Reuse && !mount(image, img, stamp, &mp, may_attach)? {
+    let attached = action != MountAction::Reuse;
+    if attached && !mount(image, img, stamp, &mp, may_attach).map_err(Failed::Attach)? {
         return Ok(None);
     }
     let dir = if game.is_empty() { mp.clone() } else { mp.join(game) };
@@ -283,7 +302,8 @@ fn attach_or_reuse(image: &Path, img: &str, game: &str, stamp: (u64, i64), may_a
     if let Err(r) = release_tree(&mp, &[]) {
         log!("{img}: release: {r}");
     }
-    Err(e)
+    // Counted only after a mount this call made: a reused mount that disagrees is mounted afresh next pass.
+    Err(if attached { Failed::Attach(e) } else { Failed::Before(e) })
 }
 
 fn attach(image: &Path, size: u64, p: &LvdProfile) -> io::Result<i32> {
@@ -434,6 +454,8 @@ pub fn release(mp: &Path) -> io::Result<()> {
     let _ = fs::remove_file(state_file(mp));
     let _ = fs::remove_dir(mp);
     forget(mp);
+    // The mount point is clear now: an image on it whose mount was believed to fail is tried again.
+    failures().forget_if(|image| image.to_str().is_some_and(|i| mount_point(i) == fspath));
     repeat_over(&format!("release {fspath}"));
     log!("{fspath}: released");
     Ok(())
