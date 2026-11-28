@@ -52,6 +52,9 @@ pub fn kind_text(kind: &str, packing: Option<&str>) -> (&'static str, &'static s
     match (kind, packing) {
         ("pkg", _) => ("pkg", "pkg"),
         ("p5z", _) => ("p5z", "p5z"),
+        ("exfat", Some("zstd")) => ("exFAT image (zstd)", ".exfat"),
+        ("exfat", Some("lz4")) => ("exFAT image (lz4)", ".exfat"),
+        ("exfat", _) => ("exFAT image", ".exfat"),
         (_, Some("zstd")) => ("folder (zstd)", "zstd folder"),
         (_, Some("lz4")) => ("folder (lz4)", "LZ4 folder"),
         _ => ("folder", "plain folder"),
@@ -269,6 +272,14 @@ mod tests {
         assert_eq!(kind_text("folder", Some("zstd")), ("folder (zstd)", "zstd folder"));
         assert_eq!(kind_text("folder", Some("lz4")), ("folder (lz4)", "LZ4 folder"));
         assert_eq!(kind_text("folder", None), ("folder", "plain folder"));
+    }
+
+    #[test]
+    fn kind_text_of_an_image() {
+        assert_eq!(kind_text("exfat", Some("zstd")), ("exFAT image (zstd)", ".exfat"));
+        assert_eq!(kind_text("exfat", Some("lz4")), ("exFAT image (lz4)", ".exfat"));
+        assert_eq!(kind_text("exfat", Some("plain")), ("exFAT image", ".exfat"));
+        assert_eq!(kind_text("folder", Some("zstd")), ("folder (zstd)", "zstd folder"));
     }
 
     #[test]

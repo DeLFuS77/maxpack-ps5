@@ -709,7 +709,7 @@ fn installer(state: &State, head: &str, method: &str, target: &str, body: &[u8],
         None
     };
     // The library's copy of that title now: the one MaxPack mounts, if any.
-    let source = uninstall.as_deref().and_then(|t| state.source(t)).map(|s| s.path);
+    let source = uninstall.as_deref().and_then(|t| state.source(t)).map(|s| s.origin().to_path_buf());
     let (host, ctype) = (header(head, "host").unwrap_or(""), header(head, "content-type").unwrap_or(""));
     let mut a = crate::installer::call(method, &path, host, ctype, body, loopback);
     if let (Some(tid), true) = (uninstall, a.status == 200 && answer_ok(&a.body)) {
@@ -787,7 +787,7 @@ pub fn uninstalled(state: &State, tid: &str, source: Option<&Path>, deadline: st
         Err(e) => log!("{tid}: uninstall {}: {e}", src.display()),
     }
     state.titles.lock().unwrap().remove(tid);
-    state.games.lock().unwrap().retain(|g| g.src.path != src);
+    state.games.lock().unwrap().retain(|g| g.src.origin() != src);
     let cache_dir = cache::dir(tid);
     if cache_dir.exists() {
         if let Err(e) = fs::remove_dir_all(&cache_dir) {
@@ -1282,7 +1282,8 @@ fn report(state: &State, tid: &str) -> Reply {
     let log = log_tail();
     let log = String::from_utf8_lossy(&log);
     let (kind, packing) = kind_names(g.src.kind);
-    let (path, backport) = (g.src.path.to_string_lossy(), g.src.backport.as_ref().map(|b| b.to_string_lossy()));
+    let kind = if g.src.image.is_some() { "exfat" } else { kind };
+    let (path, backport) = (g.src.origin().to_string_lossy(), g.src.backport.as_ref().map(|b| b.to_string_lossy()));
     // A .p5z's last verify on the console, in words that name no file of the game.
     let verified = (g.src.kind == Kind::P5z).then(|| maxpack_logic::verify::report_line(crate::verify::last(&g.src.path).as_ref()));
     let text = maxpack_logic::report::text(&maxpack_logic::report::Report {
@@ -1303,6 +1304,10 @@ fn sizes(state: &State, tid: &str) -> Reply {
     let game = match src.kind {
         Kind::Pkg | Kind::P5z => fs::metadata(&src.path).map(|m| m.len()).unwrap_or_else(|e| {
             log!("{tid}: stat {}: {e}", src.path.display());
+            src.size
+        }),
+        Kind::Folder(_) if src.image.is_some() => fs::metadata(src.origin()).map(|m| m.len()).unwrap_or_else(|e| {
+            log!("{tid}: stat {}: {e}", src.origin().display());
             src.size
         }),
         Kind::Folder(_) => cache::du(&src.path),
@@ -1345,7 +1350,7 @@ fn sizes(state: &State, tid: &str) -> Reply {
 }
 
 fn safe_delete_source(src: &Source, roots: &[String]) -> Result<(), &'static str> {
-    let path = &src.path;
+    let path = src.origin();
     if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
         return Err("source path is not a safe absolute path");
     }
@@ -1372,6 +1377,10 @@ fn safe_delete_source(src: &Source, roots: &[String]) -> Result<(), &'static str
         return Err("source path goes through a symlink");
     }
     let meta = fs::symlink_metadata(path).map_err(|_| "source path is missing or inaccessible")?;
+    if src.image.is_some() {
+        let named = path.file_name().and_then(|n| n.to_str()).is_some_and(maxpack_logic::images::is_exfat_name);
+        return if meta.is_file() && named { Ok(()) } else { Err("source is not an .exfat file") };
+    }
     match src.kind {
         Kind::Pkg if meta.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pkg")) => Ok(()),
         Kind::P5z if meta.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("p5z")) => Ok(()),
@@ -1392,8 +1401,8 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
     };
     let Some(src) = state.source(tid) else { return not_found() };
     // The UI sends the path it showed in the confirmation; a scan may have picked another copy since.
-    if body != src.path.as_os_str().as_encoded_bytes() {
-        log!("{tid}: delete refused: asked for {:?}, library source is {}", String::from_utf8_lossy(body), src.path.display());
+    if body != src.origin().as_os_str().as_encoded_bytes() {
+        log!("{tid}: delete refused: asked for {:?}, library source is {}", String::from_utf8_lossy(body), src.origin().display());
         return reply(409, "text/plain", "the library changed; reopen the game and try again");
     }
     if state.paused() || state.running.lock().unwrap().contains(tid) {
@@ -1406,7 +1415,7 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
     if state.games.lock().unwrap().iter().any(|g| g.src.title_id == tid && matches!(g.status, "building" | "checking")) {
         return reply(409, "text/plain", "the game is being built");
     }
-    if crate::verify::uses(&src.path) {
+    if crate::verify::uses(src.origin()) {
         return reply(409, "text/plain", "the game is being verified");
     }
     let roots = {
@@ -1414,20 +1423,32 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
         if settings.scan_paths.is_empty() { storage::default_scan_roots() } else { settings.scan_paths.clone() }
     };
     if let Err(reason) = safe_delete_source(&src, &roots) {
-        log!("{tid}: delete rejected {}: {reason}", src.path.display());
+        log!("{tid}: delete rejected {}: {reason}", src.origin().display());
         return reply(409, "text/plain", reason);
     }
     if let Err(e) = register::unmount_title(tid) {
-        log!("{tid}: unmount {}: {e}", src.path.display());
+        log!("{tid}: unmount {}: {e}", src.origin().display());
         return reply(409, "text/plain", e.to_string());
     }
+    // An image game: its mount goes first (never forced; a busy one keeps the file and the tile).
+    if let Some(image) = &src.image {
+        let released = image.to_str().ok_or_else(|| std::io::Error::other("the image path is not UTF-8")).and_then(|i| {
+            mount_table().and_then(|table| crate::image::release_tree(Path::new(&maxpack_logic::images::mount_point(i)), &table))
+        });
+        if let Err(e) = released {
+            log!("{tid}: release {}: {e}", image.display());
+            state.wake();
+            return reply(409, "text/plain", e.to_string());
+        }
+    }
     // Source first: if it cannot be removed, the cache (game-written files) and the tile stay.
-    let result = match src.kind {
-        Kind::Pkg | Kind::P5z => fs::remove_file(&src.path),
-        Kind::Folder(_) => fs::remove_dir_all(&src.path),
+    let result = match (&src.image, src.kind) {
+        (Some(image), _) => fs::remove_file(image),
+        (None, Kind::Pkg | Kind::P5z) => fs::remove_file(&src.path),
+        (None, Kind::Folder(_)) => fs::remove_dir_all(&src.path),
     };
     if let Err(e) = result {
-        log!("{tid}: delete source {}: {e}", src.path.display());
+        log!("{tid}: delete source {}: {e}", src.origin().display());
         // Unmounted above: the next pass remounts it (process: register::mount on a registered title).
         // ponytail: a folder remove_dir_all that failed midway leaves a partial source; not restored.
         state.wake();
@@ -1435,10 +1456,10 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
     }
     if let Err(e) = register::uninstall(tid) {
         // ponytail: the tile may stay; the next scan does not re-register a deleted source.
-        log!("{tid}: uninstall {}: {e}", src.path.display());
+        log!("{tid}: uninstall {}: {e}", src.origin().display());
     }
     state.titles.lock().unwrap().remove(tid);
-    state.games.lock().unwrap().retain(|g| g.src.path != src.path);
+    state.games.lock().unwrap().retain(|g| g.src.origin() != src.origin());
     state.wake();
     let cache_dir = cache::dir(tid);
     if cache_dir.exists() {
@@ -1447,7 +1468,7 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
             return reply(500, "text/plain", format!("source deleted; cache not: {e}"));
         }
     }
-    log!("{tid}: deleted {}", src.path.display());
+    log!("{tid}: deleted {}", src.origin().display());
     if state.settings.lock().unwrap().notify {
         sys::notify(&crate::i18n::deleted(crate::i18n::lang(), &src.title_name));
     }
@@ -1584,6 +1605,20 @@ fn eject(state: &State, body: &[u8]) -> Reply {
             drop(work);
             state.wake();
             return reply(409, "text/plain", e.to_string());
+        }
+    }
+    // Our image mounts on the drive go before the system's eject (never forced: a busy one refuses it).
+    let prefix = format!("{path}/");
+    for (mp, image) in crate::image::mounts() {
+        if !image.to_string_lossy().starts_with(&prefix) {
+            continue;
+        }
+        if let Err(e) = crate::image::release_tree(&mp, &mounts) {
+            log!("eject {path}: image {}: {e}", image.display());
+            drop(work);
+            state.wake();
+            let name = image.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            return reply(409, "text/plain", format!("{name}: {e}"));
         }
     }
     // The launch watcher does not take `work`: a game may have started since the check above (SMP
