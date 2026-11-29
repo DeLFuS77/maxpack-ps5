@@ -35,8 +35,9 @@ done
 # is src/main.rs BUNDLED_AMPR, the same vendor/ampr-emu-ng/libSceAmpr.sprx, embedded once. Nor its
 # page library (maxpack_page, web/index.html embedded): only the phase-2 ELF's main hands that page
 # to the API, the payload serves src/ui.html, and the engine dropped both in its commit f8e931a.
+# mp_lz4: lz4's lib/lz4.c, the engine's decoder of LZ4 packs
 eng="$out/engine"
-engine_libs=(maxpack_web maxpack_install maxpack_net maxpack_pack maxpack_analyze maxpack_core mp_zstd mp_zlib)
+engine_libs=(maxpack_web maxpack_install maxpack_net maxpack_pack maxpack_analyze maxpack_core mp_zstd mp_zlib mp_lz4)
 "$PS5_PAYLOAD_SDK/bin/prospero-cmake" -S vendor/maxpack -B "$eng" -DMAXPACK_PS5=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build "$eng" -j "$(nproc)" --target "${engine_libs[@]}"
 for lib in "${engine_libs[@]}"; do
@@ -98,6 +99,13 @@ llvm-readelf -h -d "$out/maxpack.elf" > "$out/maxpack.elf.txt"
       || { echo "build.sh: divsufsort (MIT) is linked: add its notice to THIRD_PARTY_NOTICES" >&2; exit 1; }
   else
     echo "zstd dictBuilder divsufsort: not linked"
+  fi
+  # The engine decodes LZ4 packs with lz4's lib/lz4.c (BSD-2-Clause): its notice must be there when it is linked.
+  if grep -qE '[[:space:]]LZ4_decompress_safe$|lz4\.c\.o' "$out/maxpack.map"; then
+    echo "lz4: linked"
+    grep -q 'LZ4 1\.' THIRD_PARTY_NOTICES || { echo "build.sh: lz4 (BSD-2-Clause) is linked: add its notice to THIRD_PARTY_NOTICES" >&2; exit 1; }
+  else
+    echo "lz4: not linked"
   fi
 } >> "$out/maxpack.elf.txt"
 ls -l "$out/maxpack.elf"

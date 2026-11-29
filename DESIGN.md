@@ -1088,10 +1088,10 @@ stage 1. The pushed stage 2 saves stage 1 to `/data/maxpack/maxpack.elf` at star
 ## Installer (`src/installer.rs`, `ps5/installer.c`, `vendor/maxpack`)
 The phase-2 installer is the MaxPack engine in C: `vendor/maxpack` is a copy of its sources at one commit
 (`vendor/maxpack/COMMIT`, written by `tools/sync_maxpack.sh <maxpack checkout> <commit>`, and the tag that keeps it
-there in `vendor/maxpack/COMMIT.tag`; now a896b41, the engine with the quick verify (`mp_p5z_verify_quick`), not tagged yet,
-so `COMMIT.tag` is missing until a `motor-consola-5` tag names it and the sync runs again; before it `motor-consola-4`,
-5463d75, the engine of MaxPack 1.0.7 for the PC, and `motor-consola-3`, e8de15a), with the zstd and
-zlib its submodules pin. Since then the engine reads a `.p5z` that grew (Supported sources), and its installer refuses
+there in `vendor/maxpack/COMMIT.tag`; now 8357af6 (`motor-consola-6`), the engine of MaxPack 1.3.0 for the PC with its
+`.exfat` images; before it `motor-consola-5`, a896b41, the engine with the quick verify (`mp_p5z_verify_quick`),
+`motor-consola-4`, 5463d75, the engine of MaxPack 1.0.7 for the PC, and `motor-consola-3`, e8de15a), with the zstd,
+zlib and lz4 its submodules pin. Since then the engine reads a `.p5z` that grew (Supported sources), and its installer refuses
 one (`grown_p5z`: its packs are laid out as only ampr-emu-ng's p5z mode reads them; play it from the `.p5z`, or make a
 compact copy on the PC with `maxpack compact`, which is index version 1 again). Verify compares an installed `.p5z`'s
 loose files only with the `.p5z` it was installed from (still there, the same `archive_id`, index version 1): once
@@ -1392,7 +1392,7 @@ an extra one, changes a `{placeholder}` or keeps the English text.
 | `src/i18n.rs` | toast texts in the console language (the UI's 11 languages) |
 | `crates/maxpack-logic` | pure logic tested on the host (`images`, `image_mount`: the `.exfat` rules) (`cargo test -p maxpack-logic`) |
 | `crates/kraken-mount-pkg` | FPKG reader and its Kraken decoder (`decoder` module) |
-| `vendor/maxpack` | copy of the MaxPack engine sources (with zstd and zlib) the payload links |
+| `vendor/maxpack` | copy of the MaxPack engine sources (with zstd, zlib and lz4) the payload links |
 | `vendor/ampr-emu-ng`, `vendor/dlc_emu`, `vendor/pgo_stub` | the bundled sprx files, each with `VERSION` and `SHA256SUMS` |
 | `ps5/` | Docker build, linker, C shims (`compat.c` holds PS5 libc adapters, `appdb.c` writes app.db through the SQLite amalgamation the Dockerfile fetches), `make-payloads-json.sh` (the release's catalog for ps5-payload-manager) |
 | `tools/` | `check_identity.sh` (CI), `sync_maxpack.sh`, `mock_ui.js` (the page without a console), `recommended_key.js` (a title id's key in `data/recommended.json`) |
