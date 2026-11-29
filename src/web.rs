@@ -201,9 +201,13 @@ fn game_json(g: &Game, x: &GameExtra) -> serde_json::Value {
         "recommended": recommended,
         // The list's notice for the game ("long_first_boot"), or null.
         "notice": eff.notice.map(|n| n.name()),
-        // A .p5z's last verify on the console while the file is the one verified (src/verify.rs), else null.
-        // ponytail: one stat per .p5z game on every state poll.
-        "verified": if g.src.kind == Kind::P5z { crate::verify::last(&g.src.path).map(|r| crate::verify::record_json(&r)) } else { None },
+        // A .p5z's or an image game's last verify on the console (by its .exfat), while the file is the one verified
+        // (src/verify.rs), else null. ponytail: one stat per .p5z or image game on every state poll.
+        "verified": if g.src.kind == Kind::P5z || g.src.image.is_some() {
+            crate::verify::last(g.src.origin()).map(|r| crate::verify::record_json(&r))
+        } else {
+            None
+        },
     })
 }
 
@@ -1287,8 +1291,9 @@ fn report(state: &State, tid: &str) -> Reply {
     let (kind, packing) = kind_names(g.src.kind);
     let kind = if g.src.image.is_some() { "exfat" } else { kind };
     let (path, backport) = (g.src.origin().to_string_lossy(), g.src.backport.as_ref().map(|b| b.to_string_lossy()));
-    // A .p5z's last verify on the console, in words that name no file of the game.
-    let verified = (g.src.kind == Kind::P5z).then(|| maxpack_logic::verify::report_line(crate::verify::last(&g.src.path).as_ref()));
+    // A .p5z's or an image game's last verify on the console, in words that name no file of the game.
+    let verified = (g.src.kind == Kind::P5z || g.src.image.is_some())
+        .then(|| maxpack_logic::verify::report_line(crate::verify::last(g.src.origin()).as_ref()));
     let text = maxpack_logic::report::text(&maxpack_logic::report::Report {
         version: env!("CARGO_PKG_VERSION"), firmware: firmware.as_deref(), waiting: waiting.as_deref(),
         title_id: tid, title_name: &g.src.title_name, game_version: &g.src.version, path: &path, kind, packing,

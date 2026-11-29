@@ -11,7 +11,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use maxpack_logic::images::{boot_check, game_of, packing_of, param_path, without_path, ProbeMemo, Probed, MAX_PARAM_BYTES};
+use maxpack_logic::images::{
+    boot_check, game_of, has_sums, packing_of, param_path, without_path, ProbeMemo, Probed, MAX_PARAM_BYTES,
+};
 use maxpack_logic::receive::NoGame;
 
 use crate::p5z::err_text;
@@ -59,6 +61,9 @@ pub struct Probe {
     pub param: Vec<u8>,
     /// How the game folder's files are packed (maxpack_logic::images::packing_of).
     pub packing: Packing,
+    /// The image root has maxpack.sums (maxpack_logic::images::has_sums): MaxPack made it, and the engine's quick and
+    /// full verify can check it (src/verify.rs).
+    pub sums: bool,
 }
 
 pub enum ProbeError {
@@ -184,5 +189,5 @@ fn read(image: &Path) -> Result<Probed<Probe>, Error> {
         "lz4" => Packing::Lz4,
         _ => Packing::Plain,
     };
-    Ok(Probed::Game(Probe { game, param, packing }))
+    Ok(Probed::Game(Probe { game, param, packing, sums: has_sums(&files) }))
 }

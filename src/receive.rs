@@ -725,6 +725,11 @@ fn verify_received(id: &str) {
         return;
     }
     let outcome = crate::verify::engine_quick(&partial, on_verify, verify_stopped, std::ptr::null_mut());
+    // Only the quick verify of an .exfat says "no maxpack.sums"; were the .p5z one to, it is an error, never a stop.
+    let outcome = outcome.and_then(|o| match o {
+        QuickOutcome::NotMaxpack => Err("not a .p5z".to_string()),
+        o => Ok(o),
+    });
     let mut g = recv();
     let Some(r) = g.as_mut().filter(|r| r.id == id) else { return };
     let now = crate::sys::uptime_ms();

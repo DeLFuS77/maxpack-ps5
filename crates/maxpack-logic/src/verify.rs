@@ -1,14 +1,16 @@
-//! A library `.p5z` verified on the console from its game sheet (`POST /api/verify/<TID>`, src/verify.rs): the
-//! request's checks, what a verify found (kept in `/data/maxpack/verified.json` by path, shown while the file is
-//! the one verified) and the line of it in the game's report, which names no file of the game.
+//! A library `.p5z` or `.exfat` verified on the console from its game sheet (`POST /api/verify/<TID>`, src/verify.rs):
+//! the request's checks and which check runs (`gate`), what a verify found (kept in `/data/maxpack/verified.json` by
+//! path, shown while the file is the one verified) and the line of it in the game's report, which names no file of
+//! the game.
 use crate::job::Busy;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// How a `.p5z` is verified. `quick` is the engine's quick verify (`maxpack verify --quick`): each volume's and
-/// stored file's SHA-256 and each volume's header, read at the speed of the disk without decompressing the packs.
-/// `full` is the engine's own verify (`maxpack verify`), which unpacks every packed file and checks each one's
-/// SHA-256; on the console it runs the quick one first (src/verify.rs).
+/// What the sheet asks for ("Verify quickly" or "Verify fully"); `gate` says which check that is for the file. For a
+/// `.p5z`, `quick` is the engine's quick verify (`maxpack verify --quick`): each volume's and stored file's SHA-256
+/// and each volume's header, read at the speed of the disk without decompressing the packs. `full` is the engine's
+/// own verify (`maxpack verify`), which unpacks every packed file and checks each one's SHA-256; on the console it
+/// runs the quick one first (src/verify.rs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Quick,
@@ -41,6 +43,9 @@ pub enum QuickOutcome {
     /// It could not check: not a .p5z, its header, footer or index damaged, cut short, an I/O error.
     Error(String),
     Cancelled,
+    /// An `.exfat` without maxpack.sums (the quick verify of an `.exfat` only): another tool made it, and there is
+    /// nothing to check it against.
+    NotMaxpack,
 }
 
 /// The quick verify's report (the engine's mp_qv_report).
@@ -115,7 +120,8 @@ fn sha_hex(s: &str) -> Option<String> {
 }
 
 /// ps5/verify.c's JSON of a quick verify: `{"result":0, ok, bytes, total, nbad, nlisted, version, volumes, files,
-/// bad:[{kind, volume, path_hex, expected, found, why}]}`, `{"result":-1,"error_hex":...}` or `{"result":-2}`.
+/// bad:[{kind, volume, path_hex, expected, found, why}]}`, `{"result":-1,"error_hex":...}`, `{"result":-2}` or (an
+/// `.exfat` without maxpack.sums) `{"result":-3}`.
 /// Paths and the engine's message come hex-encoded, so any bytes survive. Err for anything else.
 pub fn parse_quick(json: &str) -> Result<QuickOutcome, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("quick verify: bad report: {e}"))?;
@@ -128,6 +134,7 @@ pub fn parse_quick(json: &str) -> Result<QuickOutcome, String> {
             return Ok(QuickOutcome::Error(if msg.is_empty() { "no reason given".into() } else { msg }));
         }
         Some(-2) => return Ok(QuickOutcome::Cancelled),
+        Some(-3) => return Ok(QuickOutcome::NotMaxpack),
         r => return Err(format!("quick verify: bad report: result {r:?}")),
     }
     let raw: QuickRaw = serde_json::from_value(v).map_err(|e| format!("quick verify: bad report: {e}"))?;
@@ -168,12 +175,46 @@ pub fn quick_record(q: &Quick, size: u64, mtime: i64, at: u64) -> Record {
     }
 }
 
+/// The check a verify runs (Ruling R13). `Sha256` reads the whole `.exfat` and compares its SHA-256 with the one the
+/// PC sent it with. `Quick` is the engine's quick verify: of a `.p5z` (above), or of an `.exfat`, each file stored in
+/// it against its maxpack.sums, read without mounting it. `Full` runs the quick one first, then the engine's own
+/// verify: of a `.p5z`, or of an `.exfat`, which also decodes each packed original of the dump from its packs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Check {
+    Sha256,
+    Quick,
+    Full,
+}
+
+impl Check {
+    /// `/api/state` `verify.phase` while it runs.
+    pub fn name(self) -> &'static str {
+        match self {
+            Check::Sha256 => "sha256",
+            Check::Quick => "quick",
+            Check::Full => "full",
+        }
+    }
+}
+
+/// The title's copy in the library, as the request's checks take it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum What {
+    /// The title is not in the library (or only as a duplicate).
+    NotFound,
+    /// A `.pkg` or a folder: not verified on the console.
+    Other,
+    P5z,
+    /// A game in an `.exfat`: whether the PC sent a SHA-256 of the whole file (while it is the file it was sent with,
+    /// `sent_sha`), and whether its root has maxpack.sums (`images::has_sums`; an image the probe cannot read counts
+    /// as having it, and the engine says otherwise when it runs).
+    Exfat { sent_sha: bool, sums: bool },
+}
+
 /// What the request's checks look at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Facts {
-    /// The title is in the library (not a duplicate) and its copy there is a `.p5z`: None when it is not in
-    /// the library at all.
-    pub p5z: Option<bool>,
+    pub what: What,
     /// Another job of the engine (job::busy).
     pub busy: Option<Busy>,
     /// A game runs, whoever started it (MaxPack's launches and the process list; a walk that failed counts).
@@ -186,6 +227,8 @@ pub enum Refusal {
     BadRequest,
     NotFound,
     NotP5z,
+    /// An `.exfat` with neither a SHA-256 sent from the PC nor maxpack.sums: there is nothing to check it against.
+    NotVerifiable,
     Busy(Busy),
     GameRunning,
 }
@@ -195,7 +238,7 @@ impl Refusal {
         match self {
             Refusal::BadRequest => 400,
             Refusal::NotFound => 404,
-            Refusal::NotP5z | Refusal::Busy(_) | Refusal::GameRunning => 409,
+            Refusal::NotP5z | Refusal::NotVerifiable | Refusal::Busy(_) | Refusal::GameRunning => 409,
         }
     }
 
@@ -204,6 +247,7 @@ impl Refusal {
             Refusal::BadRequest => "bad_request",
             Refusal::NotFound => "not_found",
             Refusal::NotP5z => "not_p5z",
+            Refusal::NotVerifiable => "not_verifiable",
             Refusal::Busy(b) => b.code(),
             Refusal::GameRunning => "game_running",
         }
@@ -213,22 +257,39 @@ impl Refusal {
         match self {
             Refusal::BadRequest => "expected the body quick or full",
             Refusal::NotFound => "not a game of the library",
-            Refusal::NotP5z => "only a .p5z is verified on the console",
+            Refusal::NotP5z => "only a .p5z or an .exfat is verified on the console",
+            Refusal::NotVerifiable => {
+                "this .exfat cannot be verified: MaxPack did not make it (it has no maxpack.sums) and it was not sent from the PC"
+            }
             Refusal::Busy(b) => b.detail(),
             Refusal::GameRunning => "a game is running: close it first",
         }
     }
 }
 
-/// The checks, in this order: in the library, a `.p5z`, no other job of the engine, no game running.
-pub fn gate(f: &Facts) -> Result<(), Refusal> {
-    match f.p5z {
-        None => Err(Refusal::NotFound),
-        Some(false) => Err(Refusal::NotP5z),
-        Some(true) if f.busy.is_some() => Err(Refusal::Busy(f.busy.unwrap_or(Busy::Install))),
-        Some(true) if f.game_running => Err(Refusal::GameRunning),
-        Some(true) => Ok(()),
+/// The checks, in this order: in the library, a `.p5z` or an `.exfat` there is something to check against, no other
+/// job of the engine, no game running; then the check `kind` runs (Ruling R13). A `.p5z` runs the one asked for. An
+/// `.exfat`, quickly: its whole file against the SHA-256 it was sent with, else each stored file against maxpack.sums.
+/// Fully: the engine's full verify when it has maxpack.sums, else the whole file, which is all there is to check then.
+pub fn gate(f: &Facts, kind: Kind) -> Result<Check, Refusal> {
+    let check = match (f.what, kind) {
+        (What::NotFound, _) => return Err(Refusal::NotFound),
+        (What::Other, _) => return Err(Refusal::NotP5z),
+        (What::P5z, Kind::Quick) => Check::Quick,
+        (What::P5z, Kind::Full) => Check::Full,
+        (What::Exfat { sent_sha: false, sums: false }, _) => return Err(Refusal::NotVerifiable),
+        (What::Exfat { sent_sha: true, .. }, Kind::Quick) => Check::Sha256,
+        (What::Exfat { sent_sha: false, sums: true }, Kind::Quick) => Check::Quick,
+        (What::Exfat { sums: true, .. }, Kind::Full) => Check::Full,
+        (What::Exfat { sent_sha: true, sums: false }, Kind::Full) => Check::Sha256,
+    };
+    if let Some(b) = f.busy {
+        return Err(Refusal::Busy(b));
     }
+    if f.game_running {
+        return Err(Refusal::GameRunning);
+    }
+    Ok(check)
 }
 
 /// Something a verify found damaged.
@@ -240,7 +301,7 @@ pub struct Bad {
     pub name: String,
 }
 
-/// What a verify of a `.p5z` found.
+/// What a verify of a `.p5z` or an `.exfat` found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
     /// The size and mtime (seconds) of the file verified: the record is shown only while both still match.
@@ -261,7 +322,7 @@ pub struct Record {
     pub sha256: Option<String>,
 }
 
-/// The records kept, by the `.p5z`'s path.
+/// The records kept, by the path of the file verified.
 pub type Store = BTreeMap<String, Record>;
 
 /// At most this many records are kept: the oldest go first.
@@ -447,12 +508,39 @@ mod tests {
 
     #[test]
     fn gate_order() {
-        let ok = Facts { p5z: Some(true), busy: None, game_running: false };
-        assert_eq!(gate(&ok), Ok(()));
-        assert_eq!(gate(&Facts { p5z: None, busy: Some(Busy::Install), game_running: true }), Err(Refusal::NotFound));
-        assert_eq!(gate(&Facts { p5z: Some(false), busy: Some(Busy::Install), game_running: true }), Err(Refusal::NotP5z));
-        assert_eq!(gate(&Facts { busy: Some(Busy::Receive), game_running: true, ..ok }), Err(Refusal::Busy(Busy::Receive)));
-        assert_eq!(gate(&Facts { game_running: true, ..ok }), Err(Refusal::GameRunning));
+        let ok = Facts { what: What::P5z, busy: None, game_running: false };
+        assert_eq!(gate(&ok, Kind::Full), Ok(Check::Full));
+        assert_eq!(gate(&Facts { what: What::NotFound, busy: Some(Busy::Install), game_running: true }, Kind::Full), Err(Refusal::NotFound));
+        assert_eq!(gate(&Facts { what: What::Other, busy: Some(Busy::Install), game_running: true }, Kind::Full), Err(Refusal::NotP5z));
+        assert_eq!(gate(&Facts { busy: Some(Busy::Receive), game_running: true, ..ok }, Kind::Full), Err(Refusal::Busy(Busy::Receive)));
+        assert_eq!(gate(&Facts { game_running: true, ..ok }, Kind::Full), Err(Refusal::GameRunning));
+    }
+
+    #[test]
+    fn exfat_verify_choice() {
+        let f = |what| Facts { what, busy: None, game_running: false };
+        let ex = |sent_sha, sums| What::Exfat { sent_sha, sums };
+        assert_eq!([Kind::Quick, Kind::Full].map(|k| gate(&f(What::P5z), k)), [Ok(Check::Quick), Ok(Check::Full)]);
+        assert_eq!([ex(true, true), ex(true, false), ex(false, true)].map(|w| gate(&f(w), Kind::Quick)),
+            [Ok(Check::Sha256), Ok(Check::Sha256), Ok(Check::Quick)]);
+        assert_eq!([ex(true, true), ex(false, true), ex(true, false)].map(|w| gate(&f(w), Kind::Full)),
+            [Ok(Check::Full), Ok(Check::Full), Ok(Check::Sha256)]);
+        for k in [Kind::Quick, Kind::Full] { assert_eq!(gate(&f(ex(false, false)), k), Err(Refusal::NotVerifiable)); }
+        // Not found, then the kind of file, then another job, then a game.
+        assert_eq!(gate(&Facts { what: What::NotFound, busy: Some(Busy::Install), game_running: true }, Kind::Quick), Err(Refusal::NotFound));
+        assert_eq!(gate(&Facts { what: What::Other, busy: Some(Busy::Install), game_running: true }, Kind::Quick), Err(Refusal::NotP5z));
+        assert_eq!(gate(&Facts { what: ex(false, false), busy: Some(Busy::Install), game_running: true }, Kind::Quick), Err(Refusal::NotVerifiable));
+        assert_eq!(gate(&Facts { what: ex(false, true), busy: Some(Busy::Receive), game_running: true }, Kind::Quick), Err(Refusal::Busy(Busy::Receive)));
+        assert_eq!(gate(&Facts { what: ex(true, false), busy: None, game_running: true }, Kind::Full), Err(Refusal::GameRunning));
+        assert_eq!([Check::Sha256, Check::Quick, Check::Full].map(|c| c.name()), ["sha256", "quick", "full"]);
+        let r = Refusal::NotVerifiable;
+        assert_eq!((r.status(), r.code()), (409, "not_verifiable"));
+        assert!(r.detail().contains("maxpack.sums") && Refusal::NotP5z.detail().contains(".exfat"));
+    }
+
+    #[test]
+    fn an_image_without_sums_reads() {
+        assert_eq!(parse_quick(r#"{"result":-3}"#), Ok(QuickOutcome::NotMaxpack));
     }
 
     #[test]

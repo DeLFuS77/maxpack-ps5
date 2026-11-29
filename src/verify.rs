@@ -1,16 +1,20 @@
-//! "Verify quickly" and "Verify fully" on the game sheet of a library `.p5z` (`POST /api/verify/<TID>`; DESIGN.md
-//! "Verify on the console"), on a thread of their own, their progress, speed and cancel in `/api/state` `verify`.
-//! Quick is the MaxPack engine's quick verify (ps5/verify.c: mp_p5z_verify_quick, `maxpack verify --quick`): each
-//! volume's and stored file's SHA-256 and each volume's header, at the speed of the disk. Full runs the quick one
-//! first, which names what a damaged copy has wrong and stops there; if it passes, the engine's own full verify
-//! (mp_verify_p5z, what `maxpack verify` runs on the PC) with THREADS threads. One console job at a time
-//! (src/jobs.rs), never started while any game runs. What it found goes to `/data/maxpack/verified.json`
-//! (maxpack_logic::verify::Store, by path): the sheet and the report show it while the file is the one verified.
+//! "Verify quickly" and "Verify fully" on the game sheet of a library `.p5z` or `.exfat` (`POST /api/verify/<TID>`;
+//! DESIGN.md "Verify on the console"), on a thread of their own, their progress, speed and cancel in `/api/state`
+//! `verify`. Which check runs is maxpack_logic::verify::gate's (Ruling R13). Quick is the MaxPack engine's quick verify
+//! (ps5/verify.c: mp_p5z_verify_quick, `maxpack verify --quick`): each volume's and stored file's SHA-256 and each
+//! volume's header, at the speed of the disk; of an `.exfat`, mp_exfat_verify_quick checks each file stored in it
+//! against its maxpack.sums the same way, without mounting it. Full runs the quick one first, which names what a
+//! damaged copy has wrong and stops there; if it passes, the engine's own full verify (mp_verify_p5z, what `maxpack
+//! verify` runs on the PC; mp_verify_exfat, which also decodes the dump's packed originals from the image's packs)
+//! with THREADS threads. An `.exfat` sent from the PC is checked quickly by the SHA-256 of the whole file against the
+//! one it was sent with (and fully too when it has no maxpack.sums). One console job at a time (src/jobs.rs), never
+//! started while any game runs. What it found goes to `/data/maxpack/verified.json` (maxpack_logic::verify::Store, by
+//! the path of the `.p5z` or the image file): the sheet and the report show it while the file is the one verified.
 //! The receive from the PC (src/receive.rs) runs the same quick verify of a `.p5z` through `engine_quick`, and hashes a
 //! whole `.exfat` through `engine_sha256`.
 use crate::web::State;
 use maxpack_logic::job::Rate;
-use maxpack_logic::verify::{self as logic, Facts, Kind, QuickOutcome, Record, Refusal, Store};
+use maxpack_logic::verify::{self as logic, Check, Facts, Kind, QuickOutcome, Record, Refusal, Store, What};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
@@ -25,6 +29,8 @@ struct Counts {
     files_ok: u64,
     files_bad: u64,
     bytes_checked: u64,
+    /// An `.exfat`'s replaced originals, which only a `.p5z` keeps: not checked (0 for a `.p5z`).
+    files_skipped: u64,
 }
 
 type HookFn = extern "C" fn(*mut c_void, *const c_char, u64, u64);
@@ -36,10 +42,16 @@ extern "C" {
     // ps5/verify.c: 0 (counts filled), or -1 with the reason in err ("cancelled" after maxpack_verify_cancel).
     fn maxpack_verify_full(p5z: *const c_char, threads: c_uint, progress: Option<HookFn>, ctx: *mut c_void,
         counts: *mut Counts, err: *mut c_char, errlen: usize) -> c_int;
+    // ps5/verify.c: the same, of an .exfat (mp_verify_exfat); one without maxpack.sums is -1 with the engine's reason.
+    fn maxpack_verify_full_exfat(path: *const c_char, threads: c_uint, progress: Option<HookFn>, ctx: *mut c_void,
+        counts: *mut Counts, err: *mut c_char, errlen: usize) -> c_int;
     fn maxpack_verify_cancel();
     fn maxpack_verify_cancel_reset();
     // ps5/verify.c: malloc'd JSON of the quick verify (maxpack_verify_free), NULL when out of memory.
     fn maxpack_verify_quick(p5z: *const c_char, progress: Option<QuickProgressFn>, cancel: Option<QuickCancelFn>,
+        ctx: *mut c_void) -> *mut c_char;
+    // ps5/verify.c: the same, of an .exfat (mp_exfat_verify_quick), and {"result":-3} for one without maxpack.sums.
+    fn maxpack_verify_quick_exfat(path: *const c_char, progress: Option<QuickProgressFn>, cancel: Option<QuickCancelFn>,
         ctx: *mut c_void) -> *mut c_char;
     fn maxpack_verify_free(p: *mut c_char);
     // ps5/verify.c: the engine's SHA-256 of the whole file (exactly size bytes): 0 with 64 lowercase hex digits and a
@@ -79,10 +91,18 @@ impl Stage {
 /// The verify of this run (the last one stays for the page until another starts).
 struct Job {
     tid: String,
+    /// The file verified: the `.p5z`, or an image game's `.exfat` (Source::origin).
     path: PathBuf,
+    /// What the sheet asked for, and the check that runs for it (maxpack_logic::verify::gate).
     kind: Kind,
-    /// What runs: the quick verify (also the first part of a full one), or the engine's full verify.
-    phase: Kind,
+    check: Check,
+    /// The file is an image game's `.exfat`: the engine's `.exfat` verify runs, never the `.p5z` one.
+    exfat: bool,
+    /// The SHA-256 the PC sent with the `.exfat` (Check::Sha256 compares the whole file with it).
+    sent: Option<String>,
+    /// What runs (Check::name): the whole file's SHA-256, the quick verify (also the first part of a full one), or
+    /// the engine's full verify.
+    phase: &'static str,
     stage: Stage,
     cancel: bool,
     /// The engine's full verify runs: a cancel sets the engine's flag only then.
@@ -109,7 +129,7 @@ pub fn running() -> bool {
     job().as_ref().is_some_and(|j| j.stage == Stage::Running)
 }
 
-/// A running verify reads at or under `path` (the `.p5z`, or a drive's mount): delete and eject wait.
+/// A running verify reads at or under `path` (the `.p5z` or the `.exfat`, or a drive's mount): delete and eject wait.
 pub fn uses(path: &Path) -> bool {
     job().as_ref().is_some_and(|j| j.stage == Stage::Running && j.path.starts_with(path))
 }
@@ -132,10 +152,17 @@ fn identity(path: &Path) -> Option<(u64, i64)> {
     std::fs::metadata(path).ok().map(|m| (m.len(), m.mtime()))
 }
 
-/// The last verify of the `.p5z` at `path` while it is the file verified (maxpack_logic::verify::current).
+/// The last verify of the `.p5z` or `.exfat` at `path` while it is the file verified (maxpack_logic::verify::current).
 pub fn last(path: &Path) -> Option<Record> {
     let (size, mtime) = identity(path)?;
     store(|s| logic::current(s, &path.to_string_lossy(), size, mtime).cloned())
+}
+
+/// The SHA-256 the PC sent with the `.exfat` at `path`, while it is the file it was sent with
+/// (maxpack_logic::verify::sent_sha).
+pub fn sent_sha(path: &Path) -> Option<String> {
+    let (size, mtime) = identity(path)?;
+    store(|s| logic::sent_sha(s, &path.to_string_lossy(), size, mtime).map(str::to_owned))
 }
 
 /// Records what a verify found, and writes verified.json (temp + rename); a failed write is logged, the record
@@ -151,32 +178,57 @@ pub fn remember(path: &Path, rec: Record) {
     }
 }
 
-/// POST /api/verify/<TID>, body `quick` or `full`: checks the request (maxpack_logic::verify::gate) and starts the
-/// verify on its own thread. Err with why it does not start.
+/// POST /api/verify/<TID>, body `quick` or `full`: checks the request and picks the check (maxpack_logic::verify::gate)
+/// and starts the verify on its own thread. Err with why it does not start.
 pub fn start(state: &State, tid: &str, body: &[u8]) -> Result<(), Refusal> {
     let kind = logic::kind(body).ok_or(Refusal::BadRequest)?;
     let src = crate::scan::valid_tid(tid).then(|| state.source(tid)).flatten();
+    // An image game's `.exfat`: the SHA-256 the PC sent with it, and whether it has maxpack.sums, from the probe (its
+    // memo, else a read of the image: before GATE). One the probe cannot answer for counts as having it, and the
+    // engine says otherwise when it runs (Ruling R14).
+    let sent = src.as_ref().filter(|s| s.image.is_some()).and_then(|s| sent_sha(s.origin()));
+    let what = match &src {
+        None => What::NotFound,
+        Some(s) if s.kind == crate::scan::Kind::P5z => What::P5z,
+        Some(s) if s.image.is_some() => {
+            let origin = s.origin();
+            What::Exfat {
+                sent_sha: sent.is_some(),
+                sums: identity(origin).map_or(true, |(z, m)| crate::image::probe(origin, z, m).map_or(true, |p| p.sums)),
+            }
+        }
+        Some(_) => What::Other,
+    };
     let _gate = crate::jobs::gate();
     // Any game, whoever started it (`paused` only knows MaxPack's); a walk that failed refuses too.
     let game = crate::jobs::game_running(state);
-    let facts = Facts {
-        p5z: src.as_ref().map(|s| s.kind == crate::scan::Kind::P5z), busy: crate::jobs::busy(), game_running: game.is_some(),
+    let facts = Facts { what, busy: crate::jobs::busy(), game_running: game.is_some() };
+    let check = match logic::gate(&facts, kind) {
+        Ok(c) => c,
+        Err(r) => {
+            let why = match (r, &game) {
+                (Refusal::GameRunning, Some(g)) => format!(" ({g})"),
+                _ => String::new(),
+            };
+            log!("{tid}: verify refused: {}{why}", r.detail());
+            return Err(r);
+        }
     };
-    if let Err(r) = logic::gate(&facts) {
-        let why = match (r, &game) {
-            (Refusal::GameRunning, Some(g)) => format!(" ({g})"),
-            _ => String::new(),
-        };
-        log!("{tid}: verify refused: {}{why}", r.detail());
-        return Err(r);
-    }
     let Some(src) = src else { return Err(Refusal::NotFound) };
+    let (path, exfat) = (src.origin().to_path_buf(), src.image.is_some());
+    // The whole file's SHA-256 runs alone; the engine's checks start with the quick verify.
+    let phase = if check == Check::Sha256 { Check::Sha256.name() } else { Check::Quick.name() };
     let now = crate::sys::uptime_ms();
     *job() = Some(Job {
-        tid: tid.to_string(), path: src.path.clone(), kind, phase: Kind::Quick, stage: Stage::Running, cancel: false,
+        tid: tid.to_string(), path: path.clone(), kind, check, exfat, sent, phase, stage: Stage::Running, cancel: false,
         engine: false, started_ms: now, ended_ms: None, done: 0, total: 0, rate: Rate::default(), error: None,
     });
-    log!("{tid}: verify ({}) of {}", kind.name(), src.path.display());
+    let by = match (exfat, check) {
+        (false, _) => "",
+        (true, Check::Sha256) => ", by the whole file's SHA-256",
+        (true, _) => ", by its maxpack.sums",
+    };
+    log!("{tid}: verify ({}{by}) of {}", kind.name(), path.display());
     // A thread the system refuses ends the job as failed, never leaves it running.
     if let Err(e) = std::thread::Builder::new().name("verify".into()).spawn(run) {
         log!("{tid}: verify: could not start its thread: {e}");
@@ -224,7 +276,7 @@ pub fn json() -> serde_json::Value {
         "title_id": j.tid,
         "path": j.path.to_string_lossy(),
         "kind": j.kind.name(),
-        "phase": j.phase.name(),
+        "phase": j.phase,
         "done": j.done,
         "total": j.total,
         "mbps": j.rate.mbps(10_000),
@@ -293,13 +345,26 @@ pub fn now_secs() -> u64 {
     u64::try_from(t).unwrap_or(0)
 }
 
-/// The engine's quick verify of `path` (ps5/verify.c): Err only when its report could not be had (out of
+/// A quick verify of ps5/verify.c, of a `.p5z` or of an `.exfat`: each kind has its own.
+type QuickShim = unsafe extern "C" fn(*const c_char, Option<QuickProgressFn>, Option<QuickCancelFn>, *mut c_void) -> *mut c_char;
+
+/// The engine's quick verify of the `.p5z` at `path` (ps5/verify.c): Err only when its report could not be had (out of
 /// memory, a NUL in the path, a report that does not read). `progress` gets the bytes read, `cancel` is asked
 /// before each piece; both get `ctx`. It touches no global of the engine, so it needs no reset.
 pub fn engine_quick(path: &Path, progress: QuickProgressFn, cancel: QuickCancelFn, ctx: *mut c_void) -> Result<QuickOutcome, String> {
+    quick_by(maxpack_verify_quick, path, progress, cancel, ctx)
+}
+
+/// The engine's quick verify of the `.exfat` at `path`, as `engine_quick`: each file stored in it against its
+/// maxpack.sums, read without mounting it; QuickOutcome::NotMaxpack for an image without maxpack.sums.
+fn engine_quick_exfat(path: &Path, progress: QuickProgressFn, cancel: QuickCancelFn, ctx: *mut c_void) -> Result<QuickOutcome, String> {
+    quick_by(maxpack_verify_quick_exfat, path, progress, cancel, ctx)
+}
+
+fn quick_by(shim: QuickShim, path: &Path, progress: QuickProgressFn, cancel: QuickCancelFn, ctx: *mut c_void) -> Result<QuickOutcome, String> {
     let c = CString::new(path.as_os_str().as_bytes()).map_err(|_| "NUL in the path".to_string())?;
     // SAFETY: a NUL-terminated path that outlives the call; the callbacks are thread-safe and only called during it.
-    let json = unsafe { maxpack_verify_quick(c.as_ptr(), Some(progress), Some(cancel), ctx) };
+    let json = unsafe { shim(c.as_ptr(), Some(progress), Some(cancel), ctx) };
     if json.is_null() {
         return Err("the quick verify ran out of memory".into());
     }
@@ -351,18 +416,30 @@ pub fn sha_how() -> &'static str {
     if unsafe { maxpack_sha256_accel() } != 0 { "on the CPU's SHA instructions" } else { "with the portable SHA-256 code" }
 }
 
-/// The engine's full verify of `path` (ps5/verify.c). Ok(counts) when it could check, Err(reason) when not
-/// ("cancelled" after a cancel). The caller clears the engine's cancel flag after it (under JOB), so a cancel
+/// A full verify of ps5/verify.c, of a `.p5z` or of an `.exfat`: each kind has its own.
+type FullShim = unsafe extern "C" fn(*const c_char, c_uint, Option<HookFn>, *mut c_void, *mut Counts, *mut c_char, usize) -> c_int;
+
+/// The engine's full verify of the `.p5z` at `path` (ps5/verify.c). Ok(counts) when it could check, Err(reason) when
+/// not ("cancelled" after a cancel). The caller clears the engine's cancel flag after it (under JOB), so a cancel
 /// that comes after the call is not left set for the installer.
 fn engine_full(path: &Path) -> Result<Counts, String> {
+    full_by(maxpack_verify_full, path)
+}
+
+/// The engine's full verify of the `.exfat` at `path`, as `engine_full`: each stored file against maxpack.sums, then
+/// each packed original of the dump decoded from the image's packs; the replaced originals, which only a `.p5z`
+/// keeps, are counted in `files_skipped`. An image without maxpack.sums is an Err with the engine's reason.
+fn engine_full_exfat(path: &Path) -> Result<Counts, String> {
+    full_by(maxpack_verify_full_exfat, path)
+}
+
+fn full_by(shim: FullShim, path: &Path) -> Result<Counts, String> {
     let c = CString::new(path.as_os_str().as_bytes()).map_err(|_| "NUL in the path".to_string())?;
     let mut counts = Counts::default();
     let mut err = [0 as c_char; ERR_LEN];
     // SAFETY: a NUL-terminated path, our counts and err buffer, all outliving the call; the hook is thread-safe
     // and the engine drops it before it returns.
-    let rc = unsafe {
-        maxpack_verify_full(c.as_ptr(), THREADS, Some(on_hook), std::ptr::null_mut(), &mut counts, err.as_mut_ptr(), err.len())
-    };
+    let rc = unsafe { shim(c.as_ptr(), THREADS, Some(on_hook), std::ptr::null_mut(), &mut counts, err.as_mut_ptr(), err.len()) };
     if rc != 0 {
         return Err(err_text(&err));
     }
@@ -383,18 +460,39 @@ fn keep(tid: &str, path: &Path, before: Option<(u64, i64)>, rec: impl FnOnce(u64
     }
 }
 
-/// The job's thread: the quick verify, then (full, when it passed) the engine's full verify, then the record.
+/// The job's thread: the whole file's SHA-256 (Check::Sha256), or the quick verify, then (Check::Full, when it passed)
+/// the engine's full verify; then the record. An `.exfat` is checked by the engine's `.exfat` verify, a `.p5z` by its
+/// `.p5z` one: the job says which (Ruling R15).
 fn run() {
     let _unfinished = Unfinished;
-    let Some((tid, path, kind, t0)) = job().as_ref().map(|j| (j.tid.clone(), j.path.clone(), j.kind, j.started_ms)) else { return };
+    let Some((tid, path, check, exfat, sent, t0)) =
+        job().as_ref().map(|j| (j.tid.clone(), j.path.clone(), j.check, j.exfat, j.sent.clone(), j.started_ms))
+    else {
+        return;
+    };
     let before = identity(&path);
     let secs = || (crate::sys::uptime_ms() - t0) / 1000;
-    let quick = engine_quick(&path, on_quick, quick_cancelled, std::ptr::null_mut());
+    if check == Check::Sha256 {
+        whole_file(&tid, &path, sent.as_deref(), before, secs);
+        return;
+    }
+    let quick = if exfat {
+        engine_quick_exfat(&path, on_quick, quick_cancelled, std::ptr::null_mut())
+    } else {
+        engine_quick(&path, on_quick, quick_cancelled, std::ptr::null_mut())
+    };
     let q = match quick {
         Ok(QuickOutcome::Checked(q)) => q,
         Ok(QuickOutcome::Cancelled) => {
             log!("{tid}: verify cancelled after {} s", secs());
             end(Stage::Cancelled, None);
+            return;
+        }
+        // An image the probe could not answer for, which has no maxpack.sums after all (Ruling R14).
+        Ok(QuickOutcome::NotMaxpack) => {
+            let why = Refusal::NotVerifiable.detail();
+            log!("{tid}: verify failed after {} s: {why}", secs());
+            end(Stage::Failed, Some(why.into()));
             return;
         }
         Ok(QuickOutcome::Error(why)) | Err(why) => {
@@ -408,7 +506,7 @@ fn run() {
         if q.ok { "OK" } else { "damaged" }, secs(), q.volumes, q.files, q.nbad, if what.is_empty() { "" } else { ": " },
         what.join(", "), q.bytes / 1_000_000);
     // A quick verify, or a damaged copy that a full one need not read on: recorded as the quick one.
-    if kind == Kind::Quick || !q.ok {
+    if check == Check::Quick || !q.ok {
         keep(&tid, &path, before, |size, mtime| logic::quick_record(&q, size, mtime, now_secs()));
         end(Stage::Done, None);
         return;
@@ -424,9 +522,9 @@ fn run() {
             return;
         }
         reset_cancel();
-        (j.engine, j.phase, j.done, j.total, j.rate) = (true, Kind::Full, 0, 0, Rate::default());
+        (j.engine, j.phase, j.done, j.total, j.rate) = (true, Check::Full.name(), 0, 0, Rate::default());
     }
-    let r = engine_full(&path);
+    let r = if exfat { engine_full_exfat(&path) } else { engine_full(&path) };
     let cancelled = {
         // Under JOB: a cancel asked after this finds the engine done, so the flag is never left set.
         let mut g = job();
@@ -446,11 +544,49 @@ fn run() {
         }
     };
     let ok = counts.files_bad == 0;
-    log!("{tid}: full verify of {}: {} in {} s: {} files OK, {} failed ({} MB checked)", path.display(),
+    // An .exfat keeps no replaced original of the dump (only a .p5z does): those are counted, not checked (Ruling R16).
+    let skipped = if exfat {
+        format!(", {} skipped (not in the .exfat: only a .p5z keeps them)", counts.files_skipped)
+    } else {
+        String::new()
+    };
+    log!("{tid}: full verify of {}: {} in {} s: {} files OK, {} failed{skipped} ({} MB checked)", path.display(),
         if ok { "OK" } else { "damaged" }, secs(), counts.files_ok, counts.files_bad, counts.bytes_checked / 1_000_000);
     keep(&tid, &path, before, |size, mtime| Record {
         size, mtime, kind: Kind::Full.name().into(), at: now_secs(), ok, files_ok: counts.files_ok, files_bad: counts.files_bad,
         bad: Vec::new(), sha256: None,
     });
+    end(Stage::Done, None);
+}
+
+/// Check::Sha256 of the `.exfat` at `path`: the SHA-256 of the whole file, read with the engine's SHA, against the one
+/// the PC sent it with (`sent`). Recorded as maxpack_logic::verify::sha_record, which keeps the SHA-256 sent whatever
+/// it found, so a damaged copy is still told by it.
+fn whole_file(tid: &str, path: &Path, sent: Option<&str>, before: Option<(u64, i64)>, secs: impl Fn() -> u64) {
+    // gate gives Check::Sha256 only with a SHA-256 sent, and the file was there a moment ago: guards.
+    let (Some(sent), Some((size, _))) = (sent, before) else {
+        let why = if sent.is_none() { "the PC sent no SHA-256 of the whole file" } else { "the file cannot be read now" };
+        log!("{tid}: verify failed after {} s: {why}", secs());
+        end(Stage::Failed, Some(why.into()));
+        return;
+    };
+    let found = match engine_sha256(path, size, on_quick, quick_cancelled, std::ptr::null_mut()) {
+        Ok(Hashed::Sha256(found)) => found,
+        Ok(Hashed::Cancelled) => {
+            log!("{tid}: verify cancelled after {} s", secs());
+            end(Stage::Cancelled, None);
+            return;
+        }
+        Err(why) => {
+            log!("{tid}: verify failed after {} s: {why}", secs());
+            end(Stage::Failed, Some(why));
+            return;
+        }
+    };
+    let ok = found == sent;
+    log!("{tid}: SHA-256 of {}: {} in {} s ({} MB, {})", path.display(), if ok { "OK" } else { "damaged" }, secs(),
+        size / 1_000_000, sha_how());
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    keep(tid, path, before, |size, mtime| logic::sha_record(sent, ok, &name, size, mtime, now_secs()));
     end(Stage::Done, None);
 }

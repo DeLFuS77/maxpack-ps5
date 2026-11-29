@@ -73,6 +73,16 @@ pub fn game_of(files: &[String]) -> Option<String> {
     dirs.into_iter().find(|d| has(d)).map(str::to_string)
 }
 
+/// The file at the root of an `.exfat` MaxPack made that lists the SHA-256 of each file stored in it and of each
+/// original of the dump (the engine's MP_EXFAT_SUMS). Another tool's image has none.
+pub const SUMS_FILE: &str = "maxpack.sums";
+
+/// The image root holds exactly SUMS_FILE (from its file list, as `game_of` takes it): the engine's quick and full
+/// verify can check it then (Ruling R14).
+pub fn has_sums(files: &[String]) -> bool {
+    files.iter().any(|f| f == SUMS_FILE)
+}
+
 /// The path of a game's `param.json` inside the image.
 pub fn param_path(game: &str) -> String {
     if game.is_empty() {
@@ -289,6 +299,12 @@ mod tests {
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn sums_at_the_root() {
+        assert!(has_sums(&v(&["eboot.bin", "maxpack.sums", "sce_sys/param.json"])));
+        for files in [v(&["A/maxpack.sums", "A/eboot.bin"]), v(&["MAXPACK.SUMS"]), v(&["maxpack.sums.bak"]), v(&[])] { assert!(!has_sums(&files), "{files:?}"); }
     }
 
     #[test]

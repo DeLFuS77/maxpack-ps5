@@ -49,7 +49,7 @@ impl Busy {
     pub fn detail(self) -> &'static str {
         match self {
             Busy::Install => "the installer is running a job; try again when it ends",
-            Busy::Verify => "a .p5z is being verified on the console; try again when it ends",
+            Busy::Verify => "a .p5z or an .exfat is being verified on the console; try again when it ends",
             Busy::Receive => "a receive from the PC is under way; try again when it ends",
         }
     }
@@ -143,6 +143,7 @@ mod tests {
         assert_eq!(Busy::Verify.code(), "verify_running");
         assert_eq!(Busy::Receive.code(), "receive_running");
         assert!(Busy::Receive.detail().contains("receive"));
+        assert_eq!(Busy::Verify.detail(), "a .p5z or an .exfat is being verified on the console; try again when it ends");
     }
 
     #[test]
