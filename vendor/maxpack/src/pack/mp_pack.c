@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Packing core: decides what goes loose and what into packs, validates everything before writing and
 // sends the files to the output in this order: loose files, packs, ampr_emu.index, runtime,
-// replaced originals and, last, ampr_zstd.index (without it the runtime mounts nothing). With
+// replaced originals and, last, ampr_zstd.index (without it the runtime mounts nothing). An output that
+// plans (an .exfat image) is told first what it will get, each file at its largest (mp_pack_plan). With
 // leave_out_leftovers, what dump tools leave behind that the game's own list proves is not the
-// game's goes nowhere: not loose, not packed, not in either index nor in the manifest.
+// game's goes nowhere: not loose, not packed, not in either index nor in the manifest. A game packed
+// already is read as the files it was made of (mp_import.h); with keep_packs its packs' chunks are
+// written as they are.
 #include "mp_pack.h"
 #include "mp_param.h"
 
@@ -14,6 +17,7 @@
 #include "mp_dlc.h"
 #include "mp_hash.h"
 #include "mp_idx3.h"
+#include "mp_import.h"
 #include "mp_platform.h"
 #include "mp_rules.h"
 
@@ -111,7 +115,7 @@ static int read_whole(mp_source *src, size_t i, size_t max, uint8_t **out, size_
     return 0;
 }
 
-static int read_runtime(const char *path, uint8_t **out, size_t *len, int64_t *mtime, mp_err *e) {
+int mp_pack_read_runtime(const char *path, uint8_t **out, size_t *len, int64_t *mtime, mp_err *e) {
     uint64_t size = 0;
     *out = NULL;
     if (mp_stat(path, &size, mtime) != 0 || mp_path_kind(path) != 1) {
@@ -142,6 +146,47 @@ static int read_runtime(const char *path, uint8_t **out, size_t *len, int64_t *m
     return 0;
 }
 
+// Tells the output what it will get (mp_pack_out.plan): the loose files, ampr_emu.index (of idx3_size bytes), the
+// runtime and, with packs, ampr_zstd.index and the volumes at their largest (mp_zpk_bound_of, with zo); the
+// manifest's records, and the date of the generated files.
+static int plan_output(mp_pack_out *out, mp_source *src, const int *role, const mp_pack_manifest *man, size_t n,
+                       uint64_t idx3_size, const uint8_t *rt, size_t rt_len, const uint32_t *packable, size_t npack,
+                       const mp_zpk_opts *zo, int64_t gen_mtime, mp_err *e) {
+    mp_plan_file *f = malloc((n + 3) * sizeof *f);
+    if (!f) {
+        mp_err_set(e, "out of memory");
+        return -1;
+    }
+    mp_pack_plan p;
+    memset(&p, 0, sizeof p);
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (!man->v[i].path) continue;   // left out
+        p.noriginals++;
+        p.original_path_bytes += strlen(man->v[i].path);
+        if (role[i] == MP_ROLE_LOOSE)
+            f[k++] = (mp_plan_file){man->v[i].path, MP_ROLE_LOOSE, mp_source_entry(src, i)->size};
+    }
+    f[k++] = (mp_plan_file){"ampr_emu.index", MP_ROLE_IDX3, idx3_size};
+    if (rt) f[k++] = (mp_plan_file){RUNTIME_PATH, MP_ROLE_RUNTIME, rt_len};
+    if (npack) {
+        mp_zpk_bound b;
+        if (mp_zpk_bound_of(src, packable, npack, zo, &b, e) != 0) {
+            free(f);
+            return -1;
+        }
+        f[k++] = (mp_plan_file){"ampr_zstd.index", MP_ROLE_ZPK_INDEX, b.index_max};
+        p.volumes_max = b.volumes_max;
+        p.volume_bytes_max = b.volume_bytes_max;
+    }
+    p.files = f;
+    p.nfiles = k;
+    p.gen_mtime = gen_mtime;
+    int rc = out->plan(out->ctx, &p, e);
+    free(f);
+    return rc;
+}
+
 int mp_pack_run(const char *src_path, mp_pack_out *out, const mp_pack_opts *o, mp_pack_result *r, mp_err *e) {
     memset(r, 0, sizeof *r);
     mp_source *src = NULL;
@@ -156,9 +201,22 @@ int mp_pack_run(const char *src_path, mp_pack_out *out, const mp_pack_opts *o, m
     size_t idx3_len = 0, zidx_len = 0, rt_len = 0;
     mp_pack_manifest man;
     memset(&man, 0, sizeof man);
+    long *keep = NULL;
     int rc = -1;
 
-    if (mp_source_open(src_path, &src, e) != 0) return -1;
+    // a game packed already: the files it was made of, read from its packs
+    mp_import_info imp;
+    if (mp_import_open(src_path, MP_OPEN_GAME, &src, &imp, e) != 0) {
+        r->code = imp.code;
+        return -1;
+    }
+    mp_source *game = src;   // the game, before its DLC: the packs are its own
+    mp_zpk *kz = o->keep_packs ? mp_import_zpk(game) : NULL;
+    int level = kz ? mp_zpk_level(kz) : o->level;   // kept chunks keep their level, and the output says it
+    r->from_packed = imp.packed;
+    r->packed_level = imp.level;
+    r->packs = imp.packs;
+    r->kept_packs = kz != NULL;
     size_t n = 0;
     // the DLC go in as files of the game: addcont0/... and the dlc_emu.ini MaxPack writes
     if (o->ndlc) {
@@ -202,8 +260,9 @@ int mp_pack_run(const char *src_path, mp_pack_out *out, const mp_pack_opts *o, m
     for (size_t i = 0; i < n; i++) {
         const char *p = mp_source_entry(src, i)->path;
         if (mp_pack_already_packed(p)) {
-            // A loose volume without its index too: it would clash with the new volumes.
-            mp_err_set(e, "%s is already packed (it has %s); repacking will come later", src_path, p);
+            // Never from mp_import_open, which leaves them out of a packed game and refuses a loose volume
+            // without its index: one would clash with the new volumes.
+            mp_err_set(e, "%s is already packed (it has %s)", src_path, p);
             goto done;
         }
         if (ieq(p, "ampr_emu.index")) orig_idx3 = i;
@@ -211,7 +270,7 @@ int mp_pack_run(const char *src_path, mp_pack_out *out, const mp_pack_opts *o, m
         if (ieq(p, "sce_sys/param.json")) param = i;
     }
     int64_t rt_mtime = 0;
-    if (o->runtime && read_runtime(o->runtime, &rt, &rt_len, &rt_mtime, e) != 0) goto done;
+    if (o->runtime && mp_pack_read_runtime(o->runtime, &rt, &rt_len, &rt_mtime, e) != 0) goto done;
 
     // 2. Role of each file and rows of ampr_emu.index (what will be left in the folder).
     size_t nrows = 0, npack = 0;
@@ -249,6 +308,20 @@ int mp_pack_run(const char *src_path, mp_pack_out *out, const mp_pack_opts *o, m
         rows[nrows].mtime = rt_mtime;
         nrows++;
     }
+    int64_t gen_mtime = 0;   // date of the generated files: the game's most recent
+    for (size_t i = 0; i < n; i++)
+        if (!LEFT_OUT(i) && mp_source_entry(src, i)->mtime > gen_mtime) gen_mtime = mp_source_entry(src, i)->mtime;
+    // --keep-packs: of each file to pack, its file in the game's packs (its chunks go as they are), or -1
+    if (kz && npack && !(keep = malloc(npack * sizeof *keep))) goto oom;
+    for (size_t k = 0; kz && k < npack; k++) keep[k] = mp_zpk_find(kz, mp_source_entry(src, packable[k])->path);
+    // What the output will get, before ampr_emu.index is built: an image lays itself out from it, and refuses
+    // every name it cannot hold at once.
+    if (out->plan) {
+        mp_zpk_opts bo = {level, o->threads, o->volume_limit, NULL, 0, kz, keep, NULL, NULL};
+        if (plan_output(out, src, role, &man, n, mp_idx3_size(rows, nrows), rt, rt_len, packable, npack, &bo, gen_mtime,
+                        e) != 0)
+            goto done;
+    }
     // Validates paths and case for the whole game before writing anything.
     if (mp_idx3_build(rows, nrows, &idx3, &idx3_len, e) != 0) goto done;
 
@@ -274,9 +347,6 @@ int mp_pack_run(const char *src_path, mp_pack_out *out, const mp_pack_opts *o, m
         memcpy(r->title_id, man.title_id, sizeof r->title_id);
         if (e) e->msg[0] = 0;   // an unreadable param.json does not prevent packing
     }
-    int64_t gen_mtime = 0;   // date of the generated files: the game's most recent
-    for (size_t i = 0; i < n; i++)
-        if (!LEFT_OUT(i) && mp_source_entry(src, i)->mtime > gen_mtime) gen_mtime = mp_source_entry(src, i)->mtime;
 
     // 4. Loose files.
     mp_progress prog;
@@ -305,11 +375,15 @@ int mp_pack_run(const char *src_path, mp_pack_out *out, const mp_pack_opts *o, m
         uint64_t ptotal = 0;
         for (size_t k = 0; k < npack; k++) ptotal += mp_source_entry(src, packable[k])->size;
         char phase[64];
-        snprintf(phase, sizeof phase, "Packing (zstd level %d)", o->level);
+        snprintf(phase, sizeof phase, kz ? "Packing (keeping the packs, zstd level %d)" : "Packing (zstd level %d)", level);
+        // the files the packs have keep their chunks (keep); the ones the other tool left loose are compressed
         mp_progress_init(&prog, phase, ptotal, o->progress);
-        mp_zpk_opts zo = {o->level, o->threads, o->volume_limit, &prog};
+        // a kept chunk: the stored bytes the read of its file decoded, read once
+        mp_zpk_opts zo = {level, o->threads, o->volume_limit, &prog, 0, kz, keep, kz ? mp_import_take : NULL, game};
         psha = malloc(npack * sizeof *psha);
+        if (kz) mp_import_keep(game, 1);
         int zr = psha ? mp_zpk_write(src, packable, npack, &zo, &out->zpk, &zidx, &zidx_len, psha, &st, e) : -1;
+        if (kz) mp_import_keep(game, 0);
         if (prog.print) fprintf(stderr, "\r%s: 100.0 %%\n", phase);
         mp_progress_free(&prog);
         if (zr != 0) {
@@ -343,7 +417,7 @@ int mp_pack_run(const char *src_path, mp_pack_out *out, const mp_pack_opts *o, m
     fin.n = 0;
     for (size_t i = 0; i < n; i++)
         if (man.v[i].path) fin.v[fin.n++] = man.v[i];
-    fin.level = o->level;
+    fin.level = level;
     if (mp_cancel_check(e) != 0 || out->finish(out->ctx, &fin, e) != 0) goto done;
     rc = 0;
     goto done;
@@ -351,6 +425,16 @@ oom:
     mp_err_set(e, "out of memory");
 done:
 #undef LEFT_OUT
+    // what stopped it was the packs of the game: a block or a volume that is damaged, or a loose copy of a
+    // packed file that is not the same
+    if (rc != 0 && src && mp_import_failed(game) && !mp_cancelled()) {
+        char why[sizeof e->msg];
+        snprintf(why, sizeof why, "%s", e ? e->msg : "");
+        int twice = mp_import_differs(game);
+        mp_err_set(e, twice ? "%s: %s" : "%s: its packs are damaged: %s", src_path, why);
+        r->code = twice ? MP_IMPORT_TWICE : MP_IMPORT_DAMAGED;
+    }
+    free(keep);
     free(fin.v);   // its entries are man's
     free(cls);
     man.n = n;

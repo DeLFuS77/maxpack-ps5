@@ -17,6 +17,8 @@ typedef struct {
 
 // Validates the paths and that no two are equal apart from case, and builds the file (malloc).
 int mp_idx3_build(const mp_idx3_row *rows, size_t n, uint8_t **out, size_t *out_len, mp_err *e);
+// The length mp_idx3_build gives for those rows, known before it is built (it depends on their paths only).
+uint64_t mp_idx3_size(const mp_idx3_row *rows, size_t n);
 
 typedef struct {
     char *app0_path;   // "/app0/..."

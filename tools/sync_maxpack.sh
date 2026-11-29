@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Copies into vendor/maxpack what the payload builds from the MaxPack engine (the phase-2
-# installer): the sources of one commit of the MaxPack repository, with the zstd and zlib sources
-# its submodules pin at that commit and their licences. The commit goes into vendor/maxpack/COMMIT,
-# and the tag that keeps it into vendor/maxpack/COMMIT.tag.
+# installer): the sources of one commit of the MaxPack repository, with the zstd, zlib and lz4
+# sources its submodules pin at that commit and their licences (of lz4, only lib/lz4.c and its
+# header: the engine builds nothing else of it). The commit goes into vendor/maxpack/COMMIT, and the
+# tag that keeps it into vendor/maxpack/COMMIT.tag.
 # A copy, not a submodule: the payload builds from this repository alone.
 #
 #   tools/sync_maxpack.sh <path-to-the-maxpack-repo> <commit>
@@ -47,6 +48,7 @@ sub third_party/zstd LICENSE COPYING lib/zstd.h lib/zstd_errors.h lib/zdict.h \
 sub third_party/zlib LICENSE README zlib.h zconf.h adler32.c compress.c crc32.c crc32.h deflate.c \
   deflate.h gzguts.h inffast.c inffast.h inffixed.h inflate.c inflate.h inftrees.c inftrees.h trees.c \
   trees.h uncompr.c zutil.c zutil.h
+sub third_party/lz4 LICENSE lib/LICENSE lib/lz4.h lib/lz4.c
 
 echo "$commit" > "$dest/COMMIT"
 # The tag that keeps that commit in the MaxPack repository, so a rebase there cannot orphan it.

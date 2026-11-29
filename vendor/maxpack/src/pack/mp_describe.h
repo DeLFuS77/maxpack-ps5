@@ -35,6 +35,18 @@ typedef struct {
     // (mp_p5z_unused)
     uint32_t grown;
     uint64_t unused_bytes;
+    // a folder or image packed already, not a .p5z: "zstd" (ampr_zstd.index) or "lz4" (ampr_assets.index), which
+    // pack packs from the files it was made of (mp_import.h), "" for none; the zstd level its index says (0 for
+    // LZ4), and what its files take unpacked (the packs, the AMPR files and the other tool's runtime aside)
+    char packs[8];
+    int packed_level;
+    uint64_t unpacked_size;
+    // an .exfat MaxPack made, whose maxpack.sums reads (one whose maxpack.sums is damaged is described as any
+    // image, and verify says so): title_id, version, name, original_size, files and packed_files are those of
+    // the dump that maxpack.sums lists, and packed_level its level; not_stored, the files of the dump it does not
+    // keep (replaced by MaxPack's own: only a .p5z keeps them)
+    int maxpack_image;
+    uint64_t not_stored;
 } mp_describe;
 
 // 0 if it could describe it; -1 with the reason in e.

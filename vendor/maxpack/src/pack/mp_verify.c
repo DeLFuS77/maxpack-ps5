@@ -170,8 +170,13 @@ static int run_checks(vctx *v, size_t n, unsigned threads, int progress, uint64_
     mp_progress prog;
     mp_progress_init(&prog, "Verifying", total, progress);
     v->prog = &prog;
-    mp_parallel_run(threads ? threads : 1, n, check_work, v, NULL);
+    int pr = mp_parallel_run(threads ? threads : 1, n, check_work, v, NULL);
     if (mp_cancel_check(e) != 0) {
+        mp_progress_free(&prog);
+        return -1;
+    }
+    if (pr != 0) {   // it ran nothing (check_work never fails): no thread lock could be made
+        mp_err_set(e, "out of memory: the files could not be checked");
         mp_progress_free(&prog);
         return -1;
     }

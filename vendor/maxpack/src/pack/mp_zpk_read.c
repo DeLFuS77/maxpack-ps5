@@ -355,6 +355,26 @@ done:
     return rc;
 }
 
+void mp_zpk_relayout_bound(const mp_zpk *z, uint64_t volume_limit, mp_zpk_bound *b) {
+    uint64_t bytes = 0, largest = 0, strings = 0;
+    for (uint64_t k = 0; k < z->nchunks; k++) {
+        uint64_t stored = C_STORED(z->chunks[k]);
+        bytes += stored;
+        if (stored > largest) largest = stored;
+    }
+    for (size_t i = 0; i < z->n; i++) strings += strlen(z->f[i].path);
+    // a volume ends only when the next chunk does not fit: each one but the last holds more than room
+    uint64_t v = z->nchunks;
+    if (volume_limit > MP_ZPK_VOL_HEADER + largest) {
+        uint64_t room = volume_limit - MP_ZPK_VOL_HEADER - largest;
+        if (bytes / room + 1 < v) v = bytes / room + 1;
+    }
+    if (v > MP_ZPK_MAX_VOLUMES) v = MP_ZPK_MAX_VOLUMES;
+    b->volumes_max = (uint32_t)v;
+    b->volume_bytes_max = bytes + MP_ZPK_VOL_HEADER * v;
+    b->index_max = MP_ZPK_HEADER + 32ull * z->n + 8 * z->nchunks + 8 * v + strings;
+}
+
 long mp_zpk_find(const mp_zpk *z, const char *path) {
     uint64_t h = mp_zpk_path_hash(path);
     size_t lo = 0, hi = z->n;
@@ -382,7 +402,25 @@ int mp_zpk_chunk(const mp_zpk *z, size_t i, uint32_t k, uint32_t *vol, uint64_t 
     return 0;
 }
 
+int mp_zpk_read_stored(mp_zpk *z, uint64_t c, void *buf, size_t cap, uint32_t *stored, mp_err *e) {
+    uint32_t n = C_STORED(c);
+    if (n > cap || C_VOL(c) >= z->nvol) {
+        mp_err_set(e, "invalid ampr_zstd.index: a block record that is not one");
+        return -1;
+    }
+    if (z->vs.read(z->vs.ctx, C_VOL(c), C_OFF(c), buf, n, e) != 0) return -1;
+    *stored = n;
+    return 0;
+}
+
 int mp_zpk_read_file(mp_zpk *z, size_t i, uint64_t off, void *buf, size_t n, mp_err *e) {
+    return mp_zpk_read_file_ex(z, i, off, buf, n, NULL, NULL, NULL, e);
+}
+
+int mp_zpk_read_file_ex(mp_zpk *z, size_t i, uint64_t off, void *buf, size_t n,
+                        void (*seen)(void *ctx, uint64_t chunk, const uint8_t *stored, uint32_t len), void *ctx, int *bad,
+                        mp_err *e) {
+    if (bad) *bad = 0;
     if (i >= z->n || off > z->f[i].size || n > z->f[i].size - off) {
         mp_err_set(e, "read outside the packed file");
         return -1;
@@ -409,10 +447,12 @@ int mp_zpk_read_file(mp_zpk *z, size_t i, uint64_t off, void *buf, size_t n, mp_
         if (C_CODEC(c) == 1) {
             ZSTD_frameHeader fh;
             size_t r = ZSTD_getFrameHeader(&fh, src, stored);
+            // one frame and nothing after it (zstd would take a skippable frame or more frames too)
             if (r != 0 || fh.frameContentSize != want || !fh.checksumFlag || fh.windowSize > MP_BLOCK_V1 ||
-                fh.dictID != 0) {
+                fh.dictID != 0 || ZSTD_findFrameCompressedSize(src, stored) != stored) {
                 mp_err_set(e, "%s: block %llu with a zstd frame that is not valid for the runtime", f->path,
                            (unsigned long long)k);
+                if (bad) *bad = 1;
                 rc = -1;
                 break;
             }
@@ -420,11 +460,13 @@ int mp_zpk_read_file(mp_zpk *z, size_t i, uint64_t off, void *buf, size_t n, mp_
             if (ZSTD_isError(r) || r != want) {
                 mp_err_set(e, "%s: block %llu damaged (%s)", f->path, (unsigned long long)k,
                            ZSTD_isError(r) ? ZSTD_getErrorName(r) : "different size");
+                if (bad) *bad = 1;
                 rc = -1;
                 break;
             }
             plain = dec;
         }
+        if (seen) seen(ctx, c, src, stored);
         size_t from = (size_t)(off > base ? off - base : 0), take = want - from < n ? want - from : n;
         memcpy(o, plain + from, take);
         o += take;
@@ -495,9 +537,61 @@ int mp_zpk_volsrc_dir(const char *dir, mp_zpk_volsrc *out, mp_err *e) {
     return 0;
 }
 
+// ---- Volumes of a source's files (an image's) -----------------------------------------------------
+
+typedef struct {
+    mp_source *s;
+    long entry[MP_ZPK_MAX_VOLUMES];   // the entry ampr_zstd-NNN.pak of each volume, or -1
+} srcsrc;
+
+static int ssrc_read(void *ctx, uint32_t vol, uint64_t off, void *buf, size_t n, mp_err *e) {
+    srcsrc *d = ctx;
+    long i = vol < MP_ZPK_MAX_VOLUMES ? d->entry[vol] : -1;
+    if (i < 0) {
+        mp_err_set(e, "volume ampr_zstd-%03u.pak is missing", vol);
+        return -1;
+    }
+    uint64_t size = mp_source_entry(d->s, (size_t)i)->size;
+    if (off > size || n > size - off) {
+        mp_err_set(e, "truncated volume ampr_zstd-%03u.pak", vol);
+        return -1;
+    }
+    return mp_source_read(d->s, (size_t)i, off, buf, n, e);
+}
+
+static uint64_t ssrc_size(void *ctx, uint32_t vol) {
+    srcsrc *d = ctx;
+    long i = vol < MP_ZPK_MAX_VOLUMES ? d->entry[vol] : -1;
+    return i < 0 ? 0 : mp_source_entry(d->s, (size_t)i)->size;
+}
+
+int mp_zpk_volsrc_source(mp_source *s, mp_zpk_volsrc *out, mp_err *e) {
+    memset(out, 0, sizeof *out);
+    srcsrc *d = malloc(sizeof *d);
+    if (!d) {
+        mp_err_set(e, "out of memory");
+        return -1;
+    }
+    d->s = s;
+    for (uint32_t v = 0; v < MP_ZPK_MAX_VOLUMES; v++) {
+        char name[32];
+        snprintf(name, sizeof name, "ampr_zstd-%03u.pak", v);
+        d->entry[v] = mp_source_find(s, name);
+    }
+    out->read = ssrc_read;
+    out->size = ssrc_size;
+    out->ctx = d;
+    return 0;
+}
+
 void mp_zpk_volsrc_free(mp_zpk_volsrc *vs) {
-    dirsrc *d = vs ? vs->ctx : NULL;
-    if (!d) return;
+    if (!vs || !vs->ctx) return;
+    if (vs->read == ssrc_read) {
+        free(vs->ctx);
+        vs->ctx = NULL;
+        return;
+    }
+    dirsrc *d = vs->ctx;
     for (uint32_t v = 0; v < MP_ZPK_MAX_VOLUMES; v++) mp_file_close(d->f[v]);
     mp_mutex_free(d->mu);
     free(d->dir);

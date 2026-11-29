@@ -24,6 +24,10 @@ typedef struct {
     // --dlc: the game's DLC (packages, folders or images) to pack with it, in this order (mp_dlc.h)
     const char *const *dlc;
     size_t ndlc;
+    // --keep-packs: of a game packed already (mp_import.h), the chunks of its packs go into the output as they
+    // are, decompressed only to hash them, and the output keeps their level (level is not used); else, and
+    // for any other game, its files are compressed at level
+    int keep_packs;
 } mp_pack_opts;
 
 void mp_pack_opts_default(mp_pack_opts *o);
@@ -58,9 +62,28 @@ typedef struct mp_pack_manifest {
 
 void mp_pack_manifest_free(mp_pack_manifest *m);
 
+// What an output will get, told before the first file (an .exfat image lays itself out from it).
+typedef struct {
+    const char *path;
+    int role;
+    uint64_t size_max;   // its size; for MP_ROLE_ZPK_INDEX, an upper bound
+} mp_plan_file;
+
+typedef struct {
+    const mp_plan_file *files;    // every file file_begin will get but the originals
+    size_t nfiles;
+    uint32_t volumes_max;         // ampr_zstd-NNN.pak for NNN < volumes_max at most
+    uint64_t volume_bytes_max;    // what the volumes take in all at most, their headers included
+    size_t noriginals;            // the manifest finish will get: its records
+    uint64_t original_path_bytes; // and the bytes of their paths
+    int64_t gen_mtime;            // the date of the generated files: the game's newest
+} mp_pack_plan;
+
 // Packing output. Files arrive as a stream: begin, write..., end.
 typedef struct mp_pack_out {
     mp_zpk_sink zpk;
+    // Optional (NULL = nothing to do): called once before the first file, with what will come.
+    int (*plan)(void *ctx, const mp_pack_plan *p, mp_err *e);
     int (*file_begin)(void *ctx, const char *rel, int role, uint64_t size, int64_t mtime, mp_err *e);
     int (*file_write)(void *ctx, const void *p, size_t n, mp_err *e);
     int (*file_end)(void *ctx, const uint8_t sha[32], mp_err *e);
@@ -83,6 +106,12 @@ typedef struct {
     unsigned dlc_data, dlc_license;
     uint64_t dlc_bytes;
     const char *dlc_error;
+    // made from a game packed already (mp_import.h): its packs ("zstd" or "lz4", static; NULL for a dump), their
+    // zstd level (0 for LZ4), and whether their chunks were kept (only zstd chunks can be)
+    int from_packed, packed_level, kept_packs;
+    const char *packs;
+    // why it stopped, as a code for a front end, when it says one (a packed game refused: mp_import.h), else NULL
+    const char *code;
 } mp_pack_result;
 
 int mp_pack_run(const char *src_path, mp_pack_out *out, const mp_pack_opts *o, mp_pack_result *r,
@@ -102,6 +131,9 @@ int mp_pack_copy_file(mp_source *src, size_t i, const char *rel, int role, mp_pa
 // Writes the n bytes of p to out as rel.
 int mp_pack_put_buffer(mp_pack_out *out, const char *rel, int role, const uint8_t *p, size_t n, int64_t mtime,
                        mp_err *e);
+// The runtime given with --runtime (a file of 1 byte to 64 MiB): its bytes in *out (malloc'd), *len of them, and
+// its date. 0, or -1 with e set and *out NULL.
+int mp_pack_read_runtime(const char *path, uint8_t **out, size_t *len, int64_t *mtime, mp_err *e);
 
 // Folder ready for the console. The folder must not exist or must be empty.
 int mp_pack_out_dir(const char *out_dir, mp_pack_out *out, mp_err *e);
@@ -110,6 +142,7 @@ int mp_pack_out_dir(const char *out_dir, mp_pack_out *out, mp_err *e);
 
 typedef struct {
     uint64_t files_ok, files_bad, bytes_checked;
+    uint64_t files_skipped;   // an .exfat: the originals it does not keep (mp_verify_exfat); else 0
 } mp_verify_result;
 
 // Checks the whole .p5z: each stored file and each packed file against the SHA-256 in the

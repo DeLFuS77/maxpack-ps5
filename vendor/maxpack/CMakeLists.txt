@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
-project(maxpack VERSION 1.0.7 LANGUAGES C)
+project(maxpack VERSION 1.2.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -43,7 +43,7 @@ mp_warnings(maxpack_analyze)
 file(GLOB MP_PACK_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/pack/*.c)
 add_library(maxpack_pack STATIC ${MP_PACK_SRC})
 target_include_directories(maxpack_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/pack)
-target_link_libraries(maxpack_pack PUBLIC maxpack_analyze)
+target_link_libraries(maxpack_pack PUBLIC maxpack_analyze mp_lz4)
 mp_warnings(maxpack_pack)
 
 # Minimal networking (phase 2): HTTP server and client.
@@ -133,7 +133,7 @@ endif()
 
 if(NOT MAXPACK_PS5)
   add_executable(maxpack src/cli/main.c)
-  target_link_libraries(maxpack PRIVATE maxpack_pack)
+  target_link_libraries(maxpack PRIVATE maxpack_pack maxpack_net)
   mp_warnings(maxpack)
 endif()
 
@@ -192,6 +192,21 @@ if(MAXPACK_BUILD_TESTS)
   mp_add_test(test_extent)
   mp_add_test(test_source_exfat FIXTURES)
   set_tests_properties(test_source_exfat PROPERTIES TIMEOUT 10)
+  mp_add_test(test_exfat_fmt)
+  mp_add_test(test_sums FIXTURES)
+  # the images it writes stay in tmp/exfat_write for the fsck test
+  mp_add_test(test_exfat_write)
+  set_tests_properties(test_exfat_write PROPERTIES FIXTURES_SETUP exfat_write)
+  mp_add_test(test_exfat_verify FIXTURES)
+  # pack into an .exfat image, from a dump, with its DLC and from an image (the DLC fixtures are packages)
+  mp_add_test(test_exfat_pack FPKG)
+  set_tests_properties(test_exfat_pack PROPERTIES TIMEOUT 600)
+  # a .p5z converted into an .exfat image, its packs copied as they are (the DLC fixtures are packages)
+  mp_add_test(test_exfat_convert FPKG)
+  set_tests_properties(test_exfat_convert PROPERTIES TIMEOUT 600)
+  # verify, unpack --original and info of an .exfat image, through its maxpack.sums
+  mp_add_test(test_exfat_read FIXTURES)
+  set_tests_properties(test_exfat_read PROPERTIES TIMEOUT 600)
   mp_add_test(test_source_images IMAGES)
   set_tests_properties(test_source_images PROPERTIES TIMEOUT 300)
   mp_add_test(test_source_fpkg FPKG)
@@ -222,6 +237,7 @@ if(MAXPACK_BUILD_TESTS)
   mp_add_test(test_inst_manage FIXTURES)
   mp_add_test(test_inst_copy FIXTURES)
   mp_add_test(test_http)
+  mp_add_test(test_send_stall)
   mp_add_test(test_smp)
   mp_add_test(test_api FIXTURES)
   mp_add_test(test_api_call FIXTURES)
@@ -267,6 +283,13 @@ if(MAXPACK_BUILD_TESTS)
   set_tests_properties(test_image_pack PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED "exfat;images;fpkg")
   mp_add_test(test_identity FIXTURES)
   set_tests_properties(test_identity PROPERTIES TIMEOUT 600)
+  mp_add_test(test_import FIXTURES)
+  set_tests_properties(test_import PROPERTIES TIMEOUT 600)
+  # pack of a game packed already, from the command line: a folder and an exFAT image of it (tests/tools/test_import.py)
+  add_test(NAME test_import_cli COMMAND ${Python3_EXECUTABLE} -I
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_import.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
+    ${MP_TEST_TMP}/import_cli $<TARGET_FILE:mp_fpkgtool> $<TARGET_FILE:mp_lz4pack>)
+  set_tests_properties(test_import_cli PROPERTIES FIXTURES_REQUIRED "exfat;fpkg;playgo" TIMEOUT 300)
   mp_add_test(test_cancel FIXTURES)
   mp_add_test(test_verify FIXTURES)
   mp_add_test(test_verify_quick FPKG)
@@ -277,6 +300,22 @@ if(MAXPACK_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_cli.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
     ${MP_TEST_TMP}/cli)
   set_tests_properties(test_cli PROPERTIES FIXTURES_REQUIRED "exfat;images;fpkg;playgo" TIMEOUT 300)
+  # pack --exfat from the command line (tests/tools/test_exfat_cli.py)
+  add_test(NAME test_exfat_cli COMMAND ${Python3_EXECUTABLE} -I
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_exfat_cli.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
+    ${MP_TEST_TMP}/exfat_cli)
+  set_tests_properties(test_exfat_cli PROPERTIES FIXTURES_REQUIRED exfat TIMEOUT 300)
+  # the exFAT images through fsck.exfat -n (Linux) or fsck_exfat -n (macOS), and with MP_MOUNT_EXFAT=1
+  # a read-only kernel mount; skipped without the tool unless MP_REQUIRE_FSCK=1 (tests/tools/test_exfat_fsck.py)
+  add_test(NAME test_exfat_fsck COMMAND ${Python3_EXECUTABLE} -I
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_exfat_fsck.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
+    ${MP_TEST_TMP})
+  set_tests_properties(test_exfat_fsck PROPERTIES FIXTURES_REQUIRED "exfat;exfat_write" TIMEOUT 600)
+  # maxpack send against a fake MaxPack for the console (tests/tools/test_send.py)
+  add_test(NAME test_send COMMAND ${Python3_EXECUTABLE} -I
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_send.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
+    ${MP_TEST_TMP}/send)
+  set_tests_properties(test_send PROPERTIES FIXTURES_REQUIRED exfat TIMEOUT 300)
 
   # A package's version comes from the tag (v1.2.3 -> 1.2.3); needs bash.
   find_program(MP_BASH bash)
@@ -290,6 +329,12 @@ if(MAXPACK_BUILD_TESTS)
   add_executable(mp_cat tests/tools/mp_cat.c)
   target_link_libraries(mp_cat PRIVATE maxpack_core)
   mp_warnings(mp_cat)
+
+  # Test tool for test_import.py: a game's files made into LZ4 packs (tests/mp_lz4pack.h).
+  add_executable(mp_lz4pack tests/tools/mp_lz4pack.c)
+  target_link_libraries(mp_lz4pack PRIVATE maxpack_pack)
+  target_include_directories(mp_lz4pack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  mp_warnings(mp_lz4pack)
 
   # Test tool for make_fpkg.py: encrypts the packages it writes with the engine's AES.
   add_executable(mp_fpkgtool tests/tools/mp_fpkgtool.c)

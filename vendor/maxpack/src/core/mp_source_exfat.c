@@ -256,6 +256,7 @@ static int parse_dir(exfat *x, const uint8_t *d, uint64_t len, const char *prefi
             return -1;
         }
         uint16_t units[255];
+        int bad_unit = 0;   // a NUL (it would cut the name short) or a backslash (Windows reads it as a separator)
         for (unsigned k = 0; k < nlen; k++) {
             const uint8_t *ne = d + i + 64 + 32ull * (k / 15);
             if (ne[0] != 0xC1) {
@@ -263,10 +264,15 @@ static int parse_dir(exfat *x, const uint8_t *d, uint64_t len, const char *prefi
                 return -1;
             }
             units[k] = rd16(ne + 2 + 2 * (k % 15));
+            bad_unit |= units[k] == 0 || units[k] == '\\';
+        }
+        if (bad_unit) {   // exFAT names cannot hold either; the message shows a NUL as '?'
+            for (unsigned k = 0; k < nlen; k++)
+                if (units[k] == 0) units[k] = '?';
         }
         char *name = utf16_to_utf8(units, nlen);
         char *path = name ? join(prefix, name) : NULL;
-        int bad_name = name && (strchr(name, '/') || !strcmp(name, ".") || !strcmp(name, ".."));
+        int bad_name = name && (bad_unit || strchr(name, '/') || !strcmp(name, ".") || !strcmp(name, ".."));
         free(name);
         if (!path) {
             mp_err_set(e, "out of memory");

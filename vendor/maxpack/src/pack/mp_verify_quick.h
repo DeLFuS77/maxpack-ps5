@@ -35,7 +35,10 @@ typedef struct {
 
 // What did not match. why says how: "sha256" (its bytes are not those the index records: found is their
 // SHA-256), "header" (a volume's header is damaged or not of this .p5z: its SHA-256 matched), "data" (a
-// compressed file whose frames do not decompress) or "read" (its bytes could not be read).
+// compressed file whose frames do not decompress) or "read" (its bytes could not be read). For an .exfat
+// (mp_exfat_verify_quick) the same "sha256", "header" and "read", and three more: "missing" (listed in
+// maxpack.sums, not in the image), "size" (in the image with another size) and "extra" (in the image, not
+// listed: expected is zeros and has_found 0).
 typedef struct {
     int kind;               // MP_QV_VOLUME or MP_QV_FILE
     uint32_t volume;        // MP_QV_VOLUME: the NNN of ampr_zstd-NNN.pak
@@ -55,7 +58,7 @@ typedef struct {
     size_t nbad;         // how many records did not match
     size_t nlisted;      // how many of them are in bad (the first MP_QV_MAX_LISTED, in the order read)
     mp_qv_bad *bad;      // malloc'd; mp_qv_report_free frees it
-    uint32_t version;    // the index version: 1 as packed, 2 grown
+    uint32_t version;    // the index version: 1 as packed, 2 grown (an .exfat: its maxpack.sums version, 1)
     uint32_t volumes, files;   // the records checked: volumes, and files stored in the .p5z
 } mp_qv_report;
 
@@ -63,6 +66,8 @@ typedef struct {
 #define MP_QV_ERROR (-1)    // it could not check: not a .p5z, its header, footer or index damaged, the
                             // file cut short, an I/O error or out of memory (e says which)
 #define MP_QV_CANCELLED (-2)
+#define MP_QV_NOT_MAXPACK (-3)  // an exFAT image without maxpack.sums: made by another tool, nothing to check
+                                // it against (mp_exfat_verify_quick only)
 
 // progress and cancel may be NULL; report is filled in every case (zeroed first) and must be freed with
 // mp_qv_report_free. e may be NULL.

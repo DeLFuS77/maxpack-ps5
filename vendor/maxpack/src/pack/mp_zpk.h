@@ -31,6 +31,16 @@ typedef struct {
     uint64_t volume_limit;  // MP_ZPK_VOLUME_LIMIT (smaller in tests)
     mp_progress *prog;
     uint32_t first_volume;  // the id of the first volume written (0; more when a .p5z grows)
+    // Chunks taken as they are (--keep-packs): files[k] with keep[k] >= 0 is file keep[k] of keep_from, of the
+    // same size, whose chunks are written as they are stored there instead of being compressed (the file is
+    // still read, so its SHA-256 is that of its contents). keep NULL: every file is compressed.
+    struct mp_zpk *keep_from;
+    const long *keep;
+    // Where a kept chunk's stored bytes come from: take(keep_ctx, chunk, buf, cap, &len) gives (1) the ones
+    // the read of its file just decoded, so they are read once and are the bytes hashed; else (0, or take
+    // NULL) they are read from keep_from again, and must decode to what was hashed.
+    int (*keep_take)(void *ctx, uint64_t chunk, void *buf, size_t cap, uint32_t *len);
+    void *keep_ctx;
 } mp_zpk_opts;
 
 typedef struct {
@@ -43,6 +53,18 @@ typedef struct {
 int mp_zpk_write(mp_source *src, const uint32_t *files, size_t n, const mp_zpk_opts *o,
                  const mp_zpk_sink *sink, uint8_t **index, size_t *index_len, uint8_t (*sha)[32],
                  mp_zpk_stats *st, mp_err *e);
+
+// The most the packs of files[0..n) take as mp_zpk_write writes them with o, known before anything is read:
+// at most volumes_max volumes, volume_bytes_max bytes in them with their headers, and an ampr_zstd.index of
+// index_max bytes. Each chunk counts at its raw length (one is never stored larger), or at its stored length
+// when it is kept (o->keep); a volume ends only when the next chunk does not fit in o->volume_limit, so every
+// one but the last holds more than room = volume_limit - 64 - the largest chunk:
+// volumes_max = min(4096, chunks, room > 0 ? chunk bytes / room + 1 : chunks).
+typedef struct {
+    uint32_t volumes_max;
+    uint64_t volume_bytes_max, index_max;
+} mp_zpk_bound;
+int mp_zpk_bound_of(mp_source *src, const uint32_t *files, size_t n, const mp_zpk_opts *o, mp_zpk_bound *b, mp_err *e);
 
 // The chunks of files[0..n) only, as mp_zpk_write writes them, into volumes numbered from
 // o->first_volume: no volume headers and no index (mp_zpk_build_index and mp_zpk_volume_header make
@@ -107,6 +129,9 @@ uint64_t mp_zpk_stored_bytes(const mp_zpk *z);   // what every chunk takes in th
 // fresh pack) and writes the volume headers.
 int mp_zpk_relayout(mp_zpk *z, uint64_t volume_limit, const mp_zpk_sink *sink, mp_progress *prog, uint8_t **index,
                     size_t *len, uint8_t aid[16], mp_err *e);
+// The most mp_zpk_relayout writes of z at volume_limit, known before anything is read: mp_zpk_bound_of's
+// formulas over z's files and chunks, each chunk at the length it is stored with.
+void mp_zpk_relayout_bound(const mp_zpk *z, uint64_t volume_limit, mp_zpk_bound *b);
 size_t mp_zpk_count(const mp_zpk *z);
 const char *mp_zpk_path(const mp_zpk *z, size_t i);
 uint64_t mp_zpk_size(const mp_zpk *z, size_t i);
@@ -116,11 +141,26 @@ long mp_zpk_find(const mp_zpk *z, const char *path);
 // Data of block k of file i (any pointer may be NULL). 0 if it exists.
 int mp_zpk_chunk(const mp_zpk *z, size_t i, uint32_t k, uint32_t *vol, uint64_t *off, uint32_t *stored,
                  int *codec);
-// Reads [off, off+n) of file i decoding its blocks; checks sizes and checksums.
+// Reads [off, off+n) of file i decoding its blocks; checks sizes and checksums, and that each compressed block
+// is one zstd frame as the runtime takes it.
 int mp_zpk_read_file(mp_zpk *z, size_t i, uint64_t off, void *buf, size_t n, mp_err *e);
+// The same; *bad (when not NULL) is 1 when it failed because of what the packs hold (a block that is not a
+// valid frame, does not decode or is of another size), 0 for anything else (a read that failed, memory).
+// seen (when not NULL) is given each block decoded whole, after it was checked: its chunk record and its
+// stored bytes, valid during the call.
+int mp_zpk_read_file_ex(mp_zpk *z, size_t i, uint64_t off, void *buf, size_t n,
+                        void (*seen)(void *ctx, uint64_t chunk, const uint8_t *stored, uint32_t len), void *ctx, int *bad,
+                        mp_err *e);
+// The bytes chunk record c (one of mp_zpk_file_chunks') takes in its volume, as they are stored: *stored of
+// them, at most cap, into buf. 0, or -1 with e set.
+int mp_zpk_read_stored(mp_zpk *z, uint64_t c, void *buf, size_t cap, uint32_t *stored, mp_err *e);
 void mp_zpk_close(mp_zpk *z);
 
 int mp_zpk_volsrc_dir(const char *dir, mp_zpk_volsrc *out, mp_err *e);   // opens on demand
+// The volumes of a source's files (an image's): volume k is its entry ampr_zstd-%03u.pak, read through s, which
+// must stay open while out is used. Safe across threads, as mp_source_read.
+int mp_zpk_volsrc_source(mp_source *s, mp_zpk_volsrc *out, mp_err *e);
+// Frees what mp_zpk_volsrc_dir or mp_zpk_volsrc_source made (vs->ctx is NULL after).
 void mp_zpk_volsrc_free(mp_zpk_volsrc *vs);
 
 #endif
