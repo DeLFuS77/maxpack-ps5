@@ -98,13 +98,14 @@ pub fn end_probe_pass() {
 /// The title id of the game in the `.exfat` at `image`, read now and never from the memo (the receive's check of what
 /// arrived, Ruling R10): its boot sector, the engine's reader, the game folder by the rule the scan plays it by
 /// (`game_of`, one folder down too) and a param.json with a valid title id. Err says what does not match (the
-/// probe's refusal, or the param.json's), or that it could not be read now: Rust's I/O error, or the engine's
-/// refusal, which the scan does not believe at once either (a read error looks the same).
+/// probe's refusal, or the param.json's), gives the engine's refusal, which the scan does not believe at once either
+/// (a read error inside the engine looks the same: maxpack_logic::receive::believed), or says it could not be read
+/// now (Rust's I/O error).
 pub fn read_game(image: &Path) -> Result<String, NoGame> {
     match read(image) {
         Ok(Probed::Game(p)) => crate::scan::parse_param(&p.param).map(|(tid, _, _)| tid).map_err(|e| NoGame::NotAGame(e.to_string())),
         Ok(Probed::Refused(_, why)) => Err(NoGame::NotAGame(why)),
-        Ok(Probed::Engine(_, why)) => Err(NoGame::Unreadable(why)),
+        Ok(Probed::Engine(_, why)) => Err(NoGame::Engine(why)),
         Err(e) => Err(NoGame::Unreadable(e.to_string())),
     }
 }

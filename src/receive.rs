@@ -15,8 +15,8 @@ use crate::web::State;
 use maxpack_logic::inst::header;
 use maxpack_logic::job::Rate;
 use maxpack_logic::receive::{
-    self as logic, Active, Arrival, DriveFacts, ExfatFound, NoGame, PauseReason, RecvKind, Refusal, Start, StartFacts, State as Stage,
-    VerifyProgress,
+    self as logic, Active, Arrival, DriveFacts, ExfatFound, NoGame, PauseReason, Readback, RecvKind, Refusal, Start, StartFacts,
+    State as Stage, VerifyProgress,
 };
 use maxpack_logic::verify::QuickOutcome;
 use serde_json::{json, Value};
@@ -757,38 +757,45 @@ fn stopped(r: &mut Recv, partial: &Path) {
 }
 
 /// The check of an `.exfat` that arrived (Rulings R10 and R11; its outcomes are maxpack_logic::receive::exfat_arrival's),
-/// once it is on the disk: the SHA-256 of the whole file, read back with the engine's SHA (it must be exactly the
-/// receive's size), against the one the PC sent with the finish; then the game in it, read now with the engine's exFAT
-/// reader (src/image.rs `read_game`: the rule the scan plays it by). Each read that fails now is tried once more
-/// (EXFAT_READS). What does not match fails the receive and says which check (`failed_check`): the file stays as
-/// `<name>.maxpack-recv`, and the next start of it begins from 0 (FAILED). One that still could not be read is not put
-/// aside: a send of it again goes on from what arrived, and the console only hashes it again.
+/// once it is on the disk: its length, then the SHA-256 of the whole file, read back with the engine's SHA (it must be
+/// exactly the receive's size), against the one the PC sent with the finish; then the game in it, read now with the
+/// engine's exFAT reader (src/image.rs `read_game`: the rule the scan plays it by). An OS read error is tried once more
+/// (EXFAT_READS), and so is the engine's refusal, which is believed when it comes back the same. What does not match
+/// fails the receive and says what (`failed_check` for the page): the file stays as `<name>.maxpack-recv`, and the next
+/// start of it begins from 0 (FAILED). One that still could not be read is not put aside: a send of it again goes on
+/// from what arrived, and the console only hashes it again.
 fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, before: Option<fs::Metadata>) {
     let Some((size, sent)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.size, r.sha256.clone())) else { return };
     let stop = || verify_stopped(std::ptr::null_mut()) != 0;
+    let len_now = || fs::metadata(partial).ok().map(|m| m.len());
     let mut found = ExfatFound { sent, ..ExfatFound::default() };
-    // Both reads without RECV held. A file of another length than the receive's is not hashed whole again.
+    // Both reads without RECV held. A file of another length than the receive's is a fault of the transfer: not hashed.
     if found.sent.is_some() {
-        let hashed = logic::read_tries(|prev: Option<&Result<Hashed, String>>| {
-            if let Some(Err(why)) = prev {
-                log!("receive: {name}: could not read it back ({why}): reading it again");
+        found.hash = match logic::wrong_length(before.as_ref().map(|m| m.len()), size) {
+            Some(n) => Some(Readback::Length(n)),
+            None => {
+                let hashed = logic::read_tries(|prev: Option<&Result<Hashed, String>>| {
+                    if let Some(Err(why)) = prev {
+                        log!("receive: {name}: could not read it back ({why}): reading it again");
+                    }
+                    crate::verify::engine_sha256(partial, size, on_verify, verify_stopped, std::ptr::null_mut())
+                }, |h| h.is_err() && logic::wrong_length(len_now(), size).is_none(), stop);
+                match hashed {
+                    Ok(Hashed::Sha256(s)) => Some(Readback::Sha256(s)),
+                    Ok(Hashed::Cancelled) => None,
+                    Err(why) => Some(logic::readback(Err(why), len_now(), size)),
+                }
             }
-            crate::verify::engine_sha256(partial, size, on_verify, verify_stopped, std::ptr::null_mut())
-        }, |h| h.is_err() && logic::hash_again(fs::metadata(partial).ok().map(|m| m.len()), size), stop);
-        found.hash = match hashed {
-            Ok(Hashed::Sha256(s)) => Some(Ok(s)),
-            Ok(Hashed::Cancelled) => None,
-            Err(why) => Some(Err(why)),
         };
     }
     found.stop = stop();
     if logic::exfat_arrival(name, size, &found) == Arrival::ReadGame {
         found.game = Some(logic::read_tries(|prev: Option<&Result<String, NoGame>>| {
-            if let Some(Err(NoGame::Unreadable(why))) = prev {
+            if let Some(Err(NoGame::Engine(why) | NoGame::Unreadable(why))) = prev {
                 log!("receive: {name}: could not read the game in it ({why}): reading it again");
             }
-            crate::image::read_game(partial)
-        }, |g| matches!(g, Err(NoGame::Unreadable(_))), stop));
+            logic::believed(prev, crate::image::read_game(partial))
+        }, |g| matches!(g, Err(NoGame::Engine(_) | NoGame::Unreadable(_))), stop));
     }
     let mut g = recv();
     let Some(r) = g.as_mut().filter(|r| r.id == id) else { return };
