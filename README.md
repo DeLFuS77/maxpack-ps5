@@ -284,7 +284,11 @@ The whole flow, from packing on the PC:
 - **Search** by any part of the name or the `TITLE_ID` (case and accents ignored).
 - **Hide** games you do not want to see: they stay mounted and on the home screen; **Show hidden**
   brings them back, dimmed.
-- ShadowMountPlus images (`.exfat`, `.ffpkg`...) are listed apart, so you know they are there.
+- **`.exfat` images are played as they are**: MaxPack's own (`maxpack pack --exfat`) and those of Dump Forge,
+  ps5upload, Alembic and ShadowMountPlus users. MaxPack reads each one without mounting it first, mounts it
+  read-only and plays it like a folder. An `.exfat` it cannot play is listed with the reason.
+- The other ShadowMountPlus images (`.ffpkg`, `.ffpfs`, `.ffpfsc`) are listed apart, so you know they are
+  there; ShadowMountPlus plays them.
 
 ### A sheet for every game
 
@@ -577,8 +581,9 @@ other websites. Press **Stop MaxPack** when you are not using it. See [SECURITY.
 <summary><b>What does it mount, exactly?</b></summary>
 
 Debug FPKGs (`.pkg`), game folders (unpacked, or packed with zstd or LZ4) and MaxPack `.p5z` files.
-ShadowMountPlus images (`.exfat`, `.ffpkg`, `.ffpfs`, `.ffpfsc`) are listed and can be installed,
-but MaxPack does not mount them: ShadowMountPlus plays them.
+`.exfat` images, read-only, as a folder. ShadowMountPlus images of the other kinds (`.ffpkg`, `.ffpfs`,
+`.ffpfsc`) are listed and can be installed, but MaxPack does not mount them: only those are left to
+ShadowMountPlus.
 </details>
 
 ## Status
@@ -590,6 +595,7 @@ is where it stands:
 |---|---|
 | Mounting a MaxPack-packed folder on a real PS5 | **Tested** on firmware 13.60: the first build of MaxPack for the console mounted, launched and cleaned up a packed game 3 times, and going back to ShadowMountPlus worked. The same game boots, saves and loads with MaxPack's ampr-emu-ng. |
 | Playing a `.p5z` in place | **Tested on a real PS5**: firmware 13.60, three games with 1, 9 and 19 volumes, from the internal SSD and an external M.2 SSD over USB-C ([results](#tested-on-a-real-ps5)). Still to do: a side-by-side timing against a packed folder, and more games, firmwares and drives. |
+| Playing `.exfat` images | Done; to be tested on a PS5 (13.60) with the console checklist, section 14. |
 | Fakelib per game | Done and tested on the PC. Game C reached its menu with the same `fakelib/` that **Off** makes, set up by hand during the tests. |
 | Recommended settings | Done and tested on the PC (the list's checks and the precedence in `cargo test`, the page in the mock); its pass through the console checklist (section 10) is still to do. |
 | Receiving a `.p5z` from the PC | **Tested on a real PS5** (firmware 13.60): two `.p5z` of 7.5 GB and 35.5 GB arrived over the console's Wi-Fi at about 24 MB/s, checked out in 42 s and 3 min 36 s and showed up in the library; the one whose game runs on that firmware started from it. A send by cable is still to measure. |
@@ -687,13 +693,16 @@ MaxPack for the console is free software under the **GPL-3.0-or-later** licence 
 with no warranty. The third-party notices, with the Corresponding Source of every bundled component,
 are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 
+- **sakulsol** and **quer3q**: the image mounting of
+  [Kraken Mount](https://github.com/quer3q/kraken-mount) 0.4.2, which `src/image.rs` is ported from.
 - **quer3q**: [Kraken Mount](https://github.com/quer3q/kraken-mount), the base of this project;
   [ampr-emu-ng](https://github.com/quer3q/ampr-emu-ng), which MaxPack bundles as its own build,
   [DeLFuS77/ampr-emu-ng](https://github.com/DeLFuS77/ampr-emu-ng); and
   [PS5 Dump Forge](https://github.com/quer3q/ps5-dump-forge), from which the Kraken decoder of
   `crates/kraken-mount-pkg` is ported.
 - **drakmor**: [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus), whose ideas and code
-  behind the home-screen registration, the `fakelib` overlay and the backports are ported here;
+  behind the home-screen registration, the `fakelib` overlay and the backports are ported here, and
+  where the code of the image mounting comes from;
   [dlc_emu](https://github.com/drakmor/dlc_emu), the bundled DLC emulator; and
   [pgo_stub](https://github.com/drakmor/pgo_stub), the bundled PlayGo stub.
 - **pearlxcore**: [ProsperoPkgTool](https://github.com/pearlxcore/ProsperoPkgTool) (MIT), from which the

@@ -7,6 +7,12 @@ below, whose terms require these notices to accompany binary distributions.
   parts of v0.3.2 are ported by hand, as DESIGN.md says): GPL-3.0-or-later (text in LICENSE).
   Corresponding Source: https://github.com/quer3q/kraken-mount/tree/v0.3.1 and, for the parts
   ported from v0.3.2, https://github.com/quer3q/kraken-mount/tree/v0.3.2
+  Also from v0.4.2: src/image.rs is ported by hand from v0.4.2's src/image.rs (sakulsol's PR #129, merged as
+  d8bc52ba, and quer3q's 7effbfd6). Corresponding Source: https://github.com/quer3q/kraken-mount/tree/v0.4.2
+- ShadowMountPlus by drakmor: the image mounting of src/image.rs comes from its src/sm_image.c and
+  src/sm_mount_device.c through Kraken Mount v0.4.2, and MaxPack recognises its image mounts by its
+  mount-point names: GPL-3.0 (MaxPack's licence; text in LICENSE).
+  Source: https://github.com/drakmor/ShadowMountPlus
 - ps5-dump-forge by quer3q: crates/kraken-mount-pkg/src/decoder is a port of the Kraken decoder it
   vendors (kraken.rs, kraken/huff.rs, kraken_image.rs), and the self copy, tile and toasts follow
   it: GPL-3.0-or-later (text in LICENSE).
