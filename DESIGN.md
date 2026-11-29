@@ -401,7 +401,7 @@ image file.
   counts. A believed failure is listed as `mount_failed` with its reason.
 
 **Other tools' mounts** (`image_mount::foreign_mount`, `hold`). A live mount counts as another tool's when it comes from
-`/dev/lvd*` or `/dev/md*`, sits directly in `/mnt/shadowmnt/`, `/mnt/shadowmnt/pfsc/` or `/mnt/krakenmount/`, and its
+`/dev/lvd*` or `/dev/md*`, sits directly in one of those tools' mount folders (ShadowMountPlus's, with its `pfsc` subfolder, and Kraken Mount's; `maxpack_logic::image_mount::foreign_bases`), and its
 name ends in `_<fnv1a32(image path):08x>`. That image is *held* (`Source.held_by` = `ShadowMount+` or `Kraken Mount`):
 it stays a game entry with `status "error"` and `error_code "image_held"`, and it is never attached, built, registered or
 released. Its title is dropped from the overlay set (`state.titles`), so the launch watcher puts no fakelib of ours on a

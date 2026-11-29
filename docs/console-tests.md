@@ -1079,13 +1079,14 @@ sector S unit 0x10000)`, `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>` and
   - Copy it to `homebrew/` of that drive. Expected: the same as 14.1, with `lvd type 0` in the log (type 5 is for
     `/data` and `/user` only), and it plays.
 - [ ] **14.3. An image another tool has mounted.**
-  - Stop MaxPack. Start ShadowMountPlus, and let it play that image. Then Stop it and start MaxPack again, without a
-    reboot.
+  - Use the copy of the image on the USB or M.2 drive from 14.2, not the one in `/data/homebrew` (the internal SSD
+    cannot be ejected, and the Eject check below needs a drive that can). Stop MaxPack. Start ShadowMountPlus, and
+    let it play that image. Then Stop it and start MaxPack again, without a reboot.
   - Expected: the game shows with an error that says "ShadowMount+ has this image mounted ... Restart the console";
     the log says `<TID> (<image>): ShadowMount+ has this image mounted; MaxPack leaves another tool's mounts alone
     (restart the console to play it here)` once; `/api/state` has `status "error"`, `error_code "image_held"` and
     `held_by "ShadowMount+"`; Delete is greyed, and `POST /api/delete/<TID>` with the image's path answers 409. Eject of
-    that drive refuses, saying which file is mounted by which tool, and nothing was released. MaxPack does not attach it
+    that USB or M.2 drive (the pill's Unmount) refuses, saying which file is mounted by which tool, and nothing was released. MaxPack does not attach it
     a second time and does not release the other tool's mount (check the mount in ShadowMountPlus's own page or log),
     and the title gets no overlay of MaxPack's when it is launched from the other tool's tile.
   - Reboot the console and start MaxPack alone. Expected: it plays the image (14.1).
@@ -1108,8 +1109,11 @@ sector S unit 0x10000)`, `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>` and
   - With the image of 14.2 mounted and no game running, unplug the drive without ejecting it.
   - Expected: within a pass or two the dead mount is released (`/mnt/maxpack/<name>: released`). Plug it back: it mounts again, with a new `mounted` line.
 - [ ] **14.9. Images MaxPack does not play.**
-  - On a scan drive put: an `.exfat` cut short (copy only its first few MB), one with no game inside (an exFAT image
-    of other files), and a `.pkg` or another file renamed to `.exfat`.
+  - On a scan drive put these, each with a different name:
+    - another format renamed: copy a `.pkg` or a `.p5z` and rename the copy to `<name>.exfat`;
+    - one cut short: start an FTP upload of a real `.exfat` and stop it halfway, then leave the half file where it
+      is (it must stop growing: it is not a copy still going);
+    - one with no game inside, only if you have an exFAT image of other files at hand (optional).
   - Expected: each is listed under "Images MaxPack does not play" with its reason (damaged or cut short, no game, not an
     exFAT image), the same in `/api/state` `images` (`code` and `detail`). An engine refusal shows after the second
     pass; a first read that failed is tried again, and nothing is mounted for any of them.
@@ -1125,6 +1129,8 @@ sector S unit 0x10000)`, `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>` and
   - Expected: it is released while it is written (`/mnt/maxpack/<name>: released`), and mounted again once complete
     (a new `mounted` line); the game starts.
 - [ ] **14.13. A mounted image game left idle.**
-  - Leave a mounted image game idle, with no game running, for three scan passes (`scan_interval_seconds` each).
-  - Expected: no `released` or `mounted` line for it in those passes: the console itself does not change the image's
-    date. (If it remounts every pass, note it: the mount's date check would then need a different rule.)
+  - Open the log (`/data/maxpack/maxpack.log`, also on the page, at the bottom) and note its last line. Leave a
+    mounted image game idle, with no game running, for three scan passes (`scan_interval_seconds` each, 60 s by
+    default: about 3 minutes), then read the log again from that line on.
+  - Expected: no line with `released` or `mounted` (`/mnt/maxpack/<name>: released`, `<image>: mounted ...`) for that
+    image in those passes: the console itself does not change the image's date. (If it remounts every pass, note it: the mount's date check would then need a different rule.)

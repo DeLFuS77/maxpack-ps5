@@ -8,20 +8,22 @@ What changed in each version of MaxPack for the console. The format follows
 ### Added
 
 - **Play `.exfat` images.** MaxPack plays the `.exfat` images of its own `maxpack pack --exfat`, Dump Forge,
-  ps5upload, Alembic and ShadowMountPlus users, from the internal SSD, the M.2 drive and USB drives. Each one
-  is read without mounting it first (its boot sector, then its `param.json`), so a file that is not an exFAT
-  image, is cut short or holds no game is never mounted. A good one is attached and mounted read-only on
-  `/mnt/maxpack/<name>` and played as a folder, with its own card, an EXFAT badge and chip, and the image's
-  path and mount in its sheet. A mount left by another copy of MaxPack is reused, and one nothing uses any
-  more is released on a later scan, never when MaxPack quits. An image rewritten at the same path (an FTP
-  re-upload) is released while it is written, unless its game is running, and mounted again once complete.
-  **Delete**, the sizes and **Eject** act on the file, and **Eject** releases the drive's images first. An
-  image that ShadowMount+ or Kraken Mount still has mounted is left alone, never attached or released: its
-  game says which tool has it, Delete refuses it and so does Eject of its drive, until the console restarts.
-  The page's list of images says why an `.exfat` is not played (not an exFAT image, unreadable, no game,
-  unusable `param.json`, or the mount failed). `/api/state` gets `image` and `held_by` on every game, `kind`
-  `"exfat"` and the image's `size` for a mounted one, and `code` and `detail` on the `images` list. `.pkg`,
-  `.p5z` and folder games behave as before.
+  ps5upload, Alembic and ShadowMountPlus users, from the internal SSD, the M.2 drive and USB drives.
+- **Read first, then mounted.** Each image is read without mounting it first (its boot sector, then its
+  `param.json`), so a file that is not an exFAT image, is cut short or holds no game is never mounted. A good one
+  is mounted read-only on `/mnt/maxpack/<name>` and played as a folder, with its own card, an EXFAT badge and chip,
+  and the image's path and mount in its sheet.
+- **Mounts are kept.** A mount left by another copy of MaxPack is reused, and one nothing uses any more is
+  released on a later scan, never when MaxPack quits. An image rewritten at the same path (an FTP re-upload) is
+  released while it is written, unless its game is running, and mounted again once complete.
+- **Delete, sizes and Eject act on the file.** **Eject** releases the drive's images first.
+- **An image another tool still has mounted is left alone.** ShadowMount+ or Kraken Mount keep it: MaxPack never
+  attaches or releases it. The game says which tool has it, Delete refuses it and so does Eject of its drive, until
+  the console restarts.
+- **The `images` list says why an `.exfat` is not played** (not an exFAT image, unreadable, no game, unusable
+  `param.json`, or the mount failed).
+- **`/api/state` gets new keys:** `image` and `held_by` on every game, `kind` `"exfat"` and the image's `size` for
+  an image game, and `code` and `detail` on the `images` list. `.pkg`, `.p5z` and folder games behave as before.
 
 ## 1.1.0 - 2026-11-27
 
