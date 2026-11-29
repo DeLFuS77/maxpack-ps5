@@ -1076,19 +1076,33 @@ sector S unit 0x10000)`, `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>` and
   - Open its sheet. Expected: Path is the image file, "Mounted at" is `/mnt/maxpack/...`, Type says `EXFAT (.exfat`
     with the packing of the game inside.
 - [ ] **14.2. The same image on the M.2 drive in a USB-C enclosure.**
+  - First take the copy of 14.1 out of the scan folders: delete it from its sheet (as in 14.5), or move it over FTP
+    to a folder MaxPack does not scan, for example a new folder `/data/exfat-test`. Two copies of one game are
+    duplicates, and the one on the internal SSD would win, so the drive's copy would never be mounted.
   - Copy it to `homebrew/` of that drive. Expected: the same as 14.1, with `lvd type 0` in the log (type 5 is for
-    `/data` and `/user` only), and it plays.
+    `/data` and `/user` only), and it plays. If you moved the 14.1 copy, the log also releases its mount
+    (`/mnt/maxpack/<name>: released`), and a message may say the game moved to the drive's image; if the copy to the
+    drive takes more than 5 minutes, the tile may go meanwhile and comes back with the drive's copy.
+  - If you forgot to take the 14.1 copy out: the drive's copy shows as a duplicate, the log has no `lvd type 0` line
+    and it does not play. That is expected: take the 14.1 copy out, and within a pass or two the drive's copy is
+    mounted and plays.
 - [ ] **14.3. An image another tool has mounted.**
-  - Use the copy of the image on the USB or M.2 drive from 14.2, not the one in `/data/homebrew` (the internal SSD
-    cannot be ejected, and the Eject check below needs a drive that can). Stop MaxPack. Start ShadowMountPlus, and
-    let it play that image. Then Stop it and start MaxPack again, without a reboot.
+  - Use the copy on the USB or M.2 drive from 14.2 (the only copy now; the internal SSD cannot be ejected, and the
+    Eject check below needs a drive that can). Stop MaxPack. Start ShadowMountPlus, and let it play that image. Then
+    Stop it and start MaxPack again, without a reboot.
   - Expected: the game shows with an error that says "ShadowMount+ has this image mounted ... Restart the console";
     the log says `<TID> (<image>): ShadowMount+ has this image mounted; MaxPack leaves another tool's mounts alone
     (restart the console to play it here)` once; `/api/state` has `status "error"`, `error_code "image_held"` and
-    `held_by "ShadowMount+"`; Delete is greyed, and `POST /api/delete/<TID>` with the image's path answers 409. Eject of
-    that USB or M.2 drive (the pill's Unmount) refuses, saying which file is mounted by which tool, and nothing was released. MaxPack does not attach it
-    a second time and does not release the other tool's mount (check the mount in ShadowMountPlus's own page or log),
-    and the title gets no overlay of MaxPack's when it is launched from the other tool's tile.
+    `held_by "ShadowMount+"`; Delete and Rebuild are greyed, and `POST /api/delete/<TID>` with the image's path
+    answers 409. Eject of that USB or M.2 drive (the pill's Unmount) refuses, saying which file is mounted by which
+    tool, and releases nothing. MaxPack does not attach it a second time and does not release the other tool's mount
+    (check the mount in ShadowMountPlus's own page or log), and the title gets no overlay of MaxPack's when it is
+    launched from the other tool's tile.
+  - Two things are expected here too:
+    - When MaxPack starts again, it releases its own mount of that image, left from 14.2: the log has
+      `/mnt/maxpack/<name>: released` in that first pass. That mount was MaxPack's, not ShadowMountPlus's.
+    - If ShadowMountPlus released its own mount when it stopped, nobody holds the image any more: MaxPack mounts it
+      and plays it as in 14.2, with no error. The held case cannot be shown this way then; note it.
   - Reboot the console and start MaxPack alone. Expected: it plays the image (14.1).
 - [ ] **14.4. An image from another tool**, if you have one.
   - An `.exfat` made by Dump Forge, ps5upload or Alembic (or one a ShadowMountPlus user has), in a scan root.
@@ -1108,6 +1122,13 @@ sector S unit 0x10000)`, `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>` and
 - [ ] **14.8. Unplug the drive under a mounted image.**
   - With the image of 14.2 mounted and no game running, unplug the drive without ejecting it.
   - Expected: within a pass or two the dead mount is released (`/mnt/maxpack/<name>: released`). Plug it back: it mounts again, with a new `mounted` line.
+  - Then a quick one: with the image mounted again and no game running, unplug the drive and plug it back within
+    20 s.
+  - Expected: the next pass makes the mount again. The log has `<image>: changed since it was mounted on
+    /mnt/maxpack/<name>; mounting it again` (or `<image>: /mnt/maxpack/<name>: ...; releasing the dead mount`),
+    then `/mnt/maxpack/<name>: released` and a new `mounted` line; the game starts from its tile. (If a pass ran
+    while the drive was out, it was released as above: fine too.) If no new `mounted` line comes and the game does
+    not start, note it, with the log.
 - [ ] **14.9. Images MaxPack does not play.**
   - On a scan drive put these, each with a different name:
     - another format renamed: copy a `.pkg` or a `.p5z` and rename the copy to `<name>.exfat`;
@@ -1122,8 +1143,12 @@ sector S unit 0x10000)`, `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>` and
   - Expected: the same, with the page saying "Kraken Mount" has the image.
 - [ ] **14.11. Another mounter running.**
   - Start ShadowMountPlus or Kraken Mount while MaxPack runs, with a new image in a scan root.
-  - Expected: nothing is attached, as with every other source (the page says MaxPack only installs); the image is
-    mounted only after that mounter closes.
+  - Expected: MaxPack attaches nothing while that mounter runs, as with every other source (the page says MaxPack
+    only installs). Both tools mount `.exfat` images themselves, from the same folders, so that mounter may mount the
+    new image. After it closes, either is right; note which one you saw:
+    - MaxPack mounts the image and plays it (14.1): that mounter did not mount it, or released it when it closed;
+    - MaxPack shows it held by that mounter until a reboot (14.3): the error names the tool you started,
+      "ShadowMount+" for ShadowMountPlus or "Kraken Mount" for Kraken Mount.
 - [ ] **14.12. Upload the same image again by FTP.**
   - While its game is not running, upload the same image again over FTP, to the same path.
   - Expected: it is released while it is written (`/mnt/maxpack/<name>: released`), and mounted again once complete

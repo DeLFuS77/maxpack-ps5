@@ -381,10 +381,14 @@ image file.
   source is `/dev/lvd<the recorded unit>` and the recorded image is this one. The log says `reusing /dev/lvdN on
   /mnt/maxpack/<name>` once per run, for a mount left by an earlier copy of the payload (a restart without a reboot);
   a mount this run made is not logged again.
-- The (size, mtime) of each of our mounts is remembered in this run, compared for equality only (the console's clock is
-  wrong, so no ordering). An image rewritten at the same path (an FTP re-upload) no longer matches its mount: the
-  mount is released and made again once the file is complete. While it is written its mount is released (it would
-  serve old or torn content) unless a running title is on it. The console itself does not change the image's date.
+- The stamp of each of our mounts' image (`image_mount::FileStamp`: the device of the filesystem holding it, `st_dev`,
+  its size and its mtime) is remembered in this run, compared for equality only (the console's clock is wrong, so no
+  ordering). An image rewritten at the same path (an FTP re-upload) no longer matches its mount: the mount is released
+  and made again once the file is complete. While it is written its mount is released (it would serve old or torn
+  content) unless a running title is on it. The console itself does not change the image's date. A drive mounted again
+  between two passes (unplugged and plugged back, or after rest mode) gives the image another device: our mount reads
+  through the drive's old mount, and may still answer `statfs` while every read of the game fails, so it is released
+  and made again the same way.
 - Anything else at our mount point (not our unit, another image) is released first, a dead mount with its recorded unit.
 - Each pass, after the scan, every mount of ours not in the keep set is released, with the titles on it
   (`release_unused`, `release_tree`: `register::unmount_title` of each `/system_ex/app/<TID>` from the mount, then the
@@ -396,9 +400,9 @@ image file.
   unit (attached this boot); a record with nothing mounted at its point (from before a reboot) never detaches the unit
   it names, since that number may be another device's now; a unit that still backs another mount is never detached.
 - A mount failure is counted only when the attach path fails (`MountFailures`): it is believed after two passes for the
-  same (path, size, mtime), and the image is then not tried again until the file changes, its mount point is cleared,
-  its drive goes away and comes back (a pass forgets what it did not try), or the payload restarts. A busy release never
-  counts. A believed failure is listed as `mount_failed` with its reason.
+  same path and stamp, and the image is then not tried again until the file changes, its mount point is cleared, its
+  drive goes away and comes back (a pass forgets what it did not try, and a drive mounted again gives another device),
+  or the payload restarts. A busy release never counts. A believed failure is listed as `mount_failed` with its reason.
 
 **Other tools' mounts** (`image_mount::foreign_mount`, `hold`). A live mount counts as another tool's when it comes from
 `/dev/lvd*` or `/dev/md*`, sits directly in one of those tools' mount folders (ShadowMountPlus's, with its `pfsc` subfolder, and Kraken Mount's; `maxpack_logic::image_mount::foreign_bases`), and its
@@ -481,9 +485,12 @@ an earlier cache of that path the same way: another `.p5z` of that title cannot 
 Auto-remove (`auto_remove_missing`, SMP auto_remove_missing_games): after each full scan pass (timers
 start only after the first one, so a drive mounted late is not missing; not while paused), a built cache
 (`.done`) whose stamp source is gone (ENOENT/ENOTDIR only) starts a timer in memory (a restart starts over).
-Excluded, timer reset: a title this scan lists (moved, or still being copied), a running one, one a
-ShadowMountPlus image of this scan names as `[TID]` (`maxpack_logic::images::image_has_title`), one with DLC in
-`/user/addcont/<TID>` (a stat error there protects too). Missing for `auto_remove_delay_seconds`: unregister
+Excluded, timer reset: a title this scan lists (moved, or still being copied), a running one, one an image of this
+scan names as `[TID]` (ShadowMountPlus may serve it from there), the title of an `.exfat` of this scan that MaxPack does
+not play (its `param.json`'s once read, so one whose mount failed keeps its tile), the titles of an excluded `.exfat`
+(`image_mount::image_titles`: its file name's `[TID]` and the caches built from its mount, whose source, our mount, is
+released; `maxpack_logic::images::images_keep_title`), one with DLC in `/user/addcont/<TID>` (a stat error there
+protects too). Missing for `auto_remove_delay_seconds`: unregister
 as `/api/delete` (each title rechecks that no game runs; unmount without force, a busy mount retried next pass;
 uninstall, then `register::forget` so a returning source registers in full: `is_registered` reads app.db as bytes); the cache stays for a
 return; a failed uninstall is logged once and not retried until the source returns or a restart.
@@ -676,6 +683,7 @@ pub struct ScanResult { pub games: Vec<Source>, pub duplicates: Vec<Source>, pub
   pub images: Vec<Image>,                                                  // the other ShadowMountPlus images (listed, never mounted) and each .exfat MaxPack does not play, with why
   pub retry_images: Vec<std::path::PathBuf>,                               // .exfat files tried again next pass as they are (also in `unstable`): their mount is kept
   pub excluded_held: Vec<(std::path::PathBuf, maxpack_logic::image_mount::Hold, Vec<String>)>, // excluded .exfat another tool has mounted, or may have, with the titles it may name
+  pub excluded_titles: Vec<String>,                                         // the titles every excluded .exfat may name (image_titles): kept from auto-remove
   pub unplayable: Vec<(std::path::PathBuf, maxpack_logic::p5z::Unplayable)> } // .p5z files the engine refuses: not games
 pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wait: u64, may_mount: &dyn Fn() -> bool) -> ScanResult;  // memoizes pkg param reads, believed .p5z verdicts and .exfat probes by (path, size, mtime); `may_mount` is asked right before each .exfat attach
 pub struct Image { pub path: std::path::PathBuf, pub kind: &'static str /* "ffpkg"|"exfat"|"ffpfs"|"ffpfsc" */, pub title_id: Option<String>,
@@ -1313,7 +1321,7 @@ The images list under the grid is titled "Images MaxPack does not play": an `.ex
 English `detail` on a line of its own), one still being copied as pending, and the other formats "for now, with
 ShadowMountPlus". The game sheet's buttons: Play (`POST /api/launch`: a ready title while no game runs
 and MaxPack mounts; after a launch it stays off up to 10 s, until the watcher reports the game), Rebuild cache (off while
-`rebuild_queued` or pending, checking or building), Copy report (the report is fetched when the sheet opens and when
+`rebuild_queued`, pending, checking or building, and for an image another tool holds), Copy report (the report is fetched when the sheet opens and when
 the game's status, crash, hidden, overlay state or fakelib mode changes or it starts or stops running, so a run that left no dump
 still has its exit lines, and the copy happens inside the press: `execCommand('copy')` on the
 sheet's text box, else the clipboard API; when neither can, the text stays shown and selected), Hide / Show in the

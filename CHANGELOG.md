@@ -15,7 +15,8 @@ What changed in each version of MaxPack for the console. The format follows
   and the image's path and mount in its sheet.
 - **Mounts are kept.** A mount left by another copy of MaxPack is reused, and one nothing uses any more is
   released on a later scan, never when MaxPack quits. An image rewritten at the same path (an FTP re-upload) is
-  released while it is written, unless its game is running, and mounted again once complete.
+  released while it is written, unless its game is running, and mounted again once complete. An image whose
+  drive was unplugged and plugged back, or came back from rest mode, is mounted again too.
 - **Delete, sizes and Eject act on the file.** **Eject** releases the drive's images first.
 - **An image another tool still has mounted is left alone.** ShadowMount+ or Kraken Mount keep it: MaxPack never
   attaches or releases it. The game says which tool has it, Delete refuses it and so does Eject of its drive, until
