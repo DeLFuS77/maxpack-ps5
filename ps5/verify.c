@@ -111,15 +111,19 @@ int maxpack_sha256_file(const char *path, uint64_t size, maxpack_quick_progress 
         if (err && errlen) snprintf(err, errlen, "cannot open %s: %s", path, strerror(errno));
         return -1;
     }
-    /* Unbuffered: FreeBSD's fread then reads each 4 MiB piece straight into buf, so the disk sees 4 MiB reads rather
-     * than the stream's st_blksize ones. Should it fail, the stream's own buffer still reads the same bytes. */
-    (void)setvbuf(f, NULL, _IONBF, 0);
+    /* The stream's buffer is a piece long, and ours, so every libc takes its size (with NULL the size is only a hint,
+     * which some ignore): each refill is one 4 MiB read of the disk, whatever the libc's default buffer. Should
+     * setvbuf fail, the stream's own buffer still reads the same bytes. sbuf outlives the stream (freed after fclose). */
+    char *sbuf = malloc(SHA_PIECE);
     uint8_t *buf = malloc(SHA_PIECE);
-    if (!buf) {
+    if (!sbuf || !buf) {
         fclose(f);
+        free(sbuf);
+        free(buf);
         if (err && errlen) snprintf(err, errlen, "out of memory");
         return -1;
     }
+    (void)setvbuf(f, sbuf, _IOFBF, SHA_PIECE);
     mp_sha256 s;
     mp_sha256_init(&s);
     uint64_t done = 0;
@@ -146,6 +150,7 @@ int maxpack_sha256_file(const char *path, uint64_t size, maxpack_quick_progress 
     }
     free(buf);
     fclose(f);
+    free(sbuf);
     if (rc != 0) return rc;
     if (done != size) {
         if (err && errlen) snprintf(err, errlen, "the file is %llu bytes, not %llu", (unsigned long long)done,

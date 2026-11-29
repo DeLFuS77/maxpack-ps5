@@ -108,6 +108,25 @@ fn failed_has(p: &Path) -> bool {
 fn failed_forget(p: &Path) {
     FAILED.lock().unwrap_or_else(|e| e.into_inner()).retain(|f| !same_path(f, p));
 }
+
+/// The `.maxpack-recv` files of an `.exfat` whose check ended unreadable in this run, with their receive's size: the
+/// second such end of the same one starts from 0 (maxpack_logic::receive::exfat_arrival). Forgotten once the file is
+/// put aside (FAILED), received or deleted.
+static UNREAD: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
+
+fn unread_has(p: &Path, size: u64) -> bool {
+    UNREAD.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(f, s)| same_path(f, p) && *s == size)
+}
+
+fn unread_add(p: &Path, size: u64) {
+    let mut u = UNREAD.lock().unwrap_or_else(|e| e.into_inner());
+    u.retain(|(f, _)| !same_path(f, p));
+    u.push((p.to_path_buf(), size));
+}
+
+fn unread_forget(p: &Path) {
+    UNREAD.lock().unwrap_or_else(|e| e.into_inner()).retain(|(f, _)| !same_path(f, p));
+}
 static SEQ: AtomicU64 = AtomicU64::new(0);
 /// Mounts where a write failed with EFBIG in this run: FAT32 that the type check did not tell (start refuses it).
 static FAT32_SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -653,11 +672,15 @@ extern "C" fn verify_stopped(_ctx: *mut c_void) -> std::ffi::c_int {
     std::ffi::c_int::from(recv().as_ref().is_none_or(|r| r.stop.is_some()))
 }
 
-/// Deletes a `.maxpack-recv` file (already gone is fine); Err: the OS error, as the page shows it.
+/// Deletes a `.maxpack-recv` file (already gone is fine), and forgets that its check ended unreadable; Err: the OS
+/// error, as the page shows it.
 fn delete(partial: &Path) -> Result<(), String> {
     match fs::remove_file(partial) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e.to_string()),
-        _ => Ok(()),
+        _ => {
+            unread_forget(partial);
+            Ok(())
+        }
     }
 }
 
@@ -763,12 +786,13 @@ fn stopped(r: &mut Recv, partial: &Path) {
 /// (EXFAT_READS), and so is the engine's refusal, which is believed when it comes back the same. What does not match
 /// fails the receive and says what (`failed_check` for the page): the file stays as `<name>.maxpack-recv`, and the next
 /// start of it begins from 0 (FAILED). One that still could not be read is not put aside: a send of it again goes on
-/// from what arrived, and the console only hashes it again.
+/// from what arrived, and the console only hashes it again; but the second such end of the same file in this run
+/// (UNREAD) is put aside, so that the next send writes it whole again.
 fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, before: Option<fs::Metadata>) {
     let Some((size, sent)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.size, r.sha256.clone())) else { return };
     let stop = || verify_stopped(std::ptr::null_mut()) != 0;
     let len_now = || fs::metadata(partial).ok().map(|m| m.len());
-    let mut found = ExfatFound { sent, ..ExfatFound::default() };
+    let mut found = ExfatFound { sent, unread_before: unread_has(partial, size), ..ExfatFound::default() };
     // Both reads without RECV held. A file of another length than the receive's is a fault of the transfer: not hashed.
     if found.sent.is_some() {
         found.hash = match logic::wrong_length(before.as_ref().map(|m| m.len()), size) {
@@ -809,6 +833,7 @@ fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, be
             if !settle(r, partial, dest) {
                 return;
             }
+            unread_forget(partial);
             log!("receive: {name}: checks out (the whole file's SHA-256 is the PC's, {} MB hashed {}; a game of {tid} inside) in \
                 {secs} s in all: now {}", size / 1_000_000, crate::verify::sha_how(), dest.display());
             drop(g);
@@ -823,14 +848,17 @@ fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, be
             }
         }
         // A mismatch names the one file, with what was sent and what was found; not a game says why; not read now says
-        // so and keeps what was read of it in the status.
-        Arrival::Failed { verify, error, failed_check, from_zero, log: line } => {
+        // so and keeps what was read of it in the status, and is remembered until the second time.
+        Arrival::Failed { verify, error, failed_check, from_zero, unread, log: line } => {
             if verify.is_some() {
                 r.verify = verify;
             }
             (r.stage, r.error, r.failed_check) = (Stage::Failed, Some(error), failed_check);
             if from_zero {
                 FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
+                unread_forget(partial);
+            } else if unread {
+                unread_add(partial, size);
             }
             log!("receive: {name}: {line}; it stays as {}", partial.display());
         }
@@ -971,6 +999,7 @@ pub fn discard(state: &State, body: &[u8]) -> Answer {
     drop(g);
     drop(writer);
     failed_forget(&partial);
+    unread_forget(&partial);
     *LEFT.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let ended = match (d.paused_first, d.forget) {
         (true, _) => format!("; this run's receive of it, with nothing from the PC for {} s, was paused and ended", quiet_ms / 1000),
