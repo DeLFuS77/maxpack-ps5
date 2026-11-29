@@ -164,6 +164,7 @@ pub fn quick_record(q: &Quick, size: u64, mtime: i64, at: u64) -> Record {
     Record {
         size, mtime, kind: Kind::Quick.name().into(), at, ok: q.ok && q.nbad == 0, files_ok: all.saturating_sub(q.nbad),
         files_bad: q.nbad, bad: q.bad.iter().map(|b| Bad { what: b.what.into(), name: b.name.clone() }).collect(),
+        sha256: None,
     }
 }
 
@@ -255,6 +256,9 @@ pub struct Record {
     /// What failed, when the verify names it (the full verify only counts, see DESIGN.md).
     #[serde(default)]
     pub bad: Vec<Bad>,
+    /// The SHA-256 of the whole file as the PC sent it (an `.exfat`), kept while the file is the one verified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// The records kept, by the `.p5z`'s path.
@@ -274,7 +278,11 @@ pub fn render(s: &Store) -> String {
 }
 
 /// Records `rec` for `path` (replacing an older one), keeping MAX_RECORDS at most: the oldest by `at` go.
-pub fn put(s: &mut Store, path: &str, rec: Record) {
+pub fn put(s: &mut Store, path: &str, mut rec: Record) {
+    // The SHA-256 the PC sent belongs to the file, not to one check: a later record of the same file keeps it.
+    if rec.sha256.is_none() {
+        rec.sha256 = current(s, path, rec.size, rec.mtime).and_then(|r| r.sha256.clone());
+    }
     s.insert(path.to_string(), rec);
     while s.len() > MAX_RECORDS {
         let Some(oldest) = s.iter().min_by_key(|(_, r)| r.at).map(|(p, _)| p.clone()) else { break };
@@ -285,6 +293,22 @@ pub fn put(s: &mut Store, path: &str, rec: Record) {
 /// The record of `path` while the file is the one verified (same size and mtime).
 pub fn current<'a>(s: &'a Store, path: &str, size: u64, mtime: i64) -> Option<&'a Record> {
     s.get(path).filter(|r| r.size == size && r.mtime == mtime)
+}
+
+/// The SHA-256 the PC sent with the `.exfat` at `path`, while the file is the one it was sent with.
+pub fn sent_sha<'a>(s: &'a Store, path: &str, size: u64, mtime: i64) -> Option<&'a str> {
+    current(s, path, size, mtime)?.sha256.as_deref()
+}
+
+/// The kind of the record of a whole-file SHA-256 check of an `.exfat`.
+pub const SHA_KIND: &str = "exfat_sha256";
+
+/// What a whole-file SHA-256 check of the `.exfat` `name` found: one file, `ok` or not, and the SHA-256 the PC sent.
+pub fn sha_record(sent: &str, ok: bool, name: &str, size: u64, mtime: i64, at: u64) -> Record {
+    Record {
+        size, mtime, kind: SHA_KIND.into(), at, ok, files_ok: u64::from(ok), files_bad: u64::from(!ok),
+        bad: if ok { Vec::new() } else { vec![Bad { what: "file".into(), name: name.into() }] }, sha256: Some(sent.into()),
+    }
 }
 
 /// A volume's name as the packs name them (letters, digits, `_`, `-` and `.`, as the engine's sums allow), so
@@ -300,6 +324,13 @@ fn plain_volume(name: &str) -> bool {
 pub fn report_line(rec: Option<&Record>) -> String {
     let Some(r) = rec else { return "never".into() };
     let when = crate::report::utc(r.at);
+    if r.kind == SHA_KIND {
+        return if r.ok {
+            format!("{SHA_KIND}, OK on {when} (the whole file)")
+        } else {
+            format!("{SHA_KIND}, damaged on {when}: the whole file does not match the SHA-256 it was sent with")
+        };
+    }
     let total = r.files_ok + r.files_bad;
     // The quick verify counts the .p5z's records: its volumes and the files stored in it.
     let unit = if r.kind == Kind::Quick.name() { "volumes and files" } else { "files" };
@@ -335,7 +366,7 @@ mod tests {
 
     fn rec(at: u64, ok: bool) -> Record {
         Record { size: 1000, mtime: 7, kind: "full".into(), at, ok, files_ok: if ok { 12 } else { 10 }, files_bad: if ok { 0 } else { 2 },
-            bad: Vec::new() }
+            bad: Vec::new(), sha256: None }
     }
 
     #[test]
@@ -405,7 +436,7 @@ mod tests {
         let Ok(QuickOutcome::Checked(q)) = parse_quick(&quick_json(false, 2, &bad)) else { panic!() };
         let r = quick_record(&q, 1000, 7, 1_795_166_239);
         assert_eq!(r, Record { size: 1000, mtime: 7, kind: "quick".into(), at: 1_795_166_239, ok: false, files_ok: 10, files_bad: 2,
-            bad: vec![Bad { what: "volume".into(), name: "ampr_zstd-003.pak".into() }] });
+            bad: vec![Bad { what: "volume".into(), name: "ampr_zstd-003.pak".into() }], sha256: None });
         assert_eq!(report_line(Some(&r)),
             "quick, damaged on 2026-11-20 09:17:19Z: 2 of 12 volumes and files fail; volumes: ampr_zstd-003.pak");
         let Ok(QuickOutcome::Checked(q)) = parse_quick(&quick_json(true, 0, "")) else { panic!() };
@@ -492,5 +523,43 @@ mod tests {
         let line = report_line(Some(&bad));
         assert_eq!(line, "full, damaged on 2026-11-20 09:17:19Z: 2 of 12 files fail; volumes: ampr_zstd-003.pak (+1 more); files: 1");
         assert!(!line.contains("Game Name"));
+    }
+
+    #[test]
+    fn the_sent_sha_stays_with_the_file() {
+        let (p, sent) = ("/data/homebrew/Copper Vale [PPSA01234].exfat", "ab".repeat(32));
+        let mut s = Store::new();
+        put(&mut s, p, sha_record(&sent, true, "Copper Vale [PPSA01234].exfat", 5 << 20, 7, 100));
+        assert_eq!(sent_sha(&s, p, 5 << 20, 7), Some(sent.as_str()));
+        let full = Record { size: 5 << 20, mtime: 7, kind: "full".into(), at: 200, ok: true, files_ok: 9, files_bad: 0, bad: vec![], sha256: None };
+        put(&mut s, p, full.clone());
+        assert_eq!((s[p].kind.as_str(), sent_sha(&s, p, 5 << 20, 7)), ("full", Some(sent.as_str())));
+        let bad = sha_record(&sent, false, "Copper Vale [PPSA01234].exfat", 5 << 20, 7, 300);
+        assert_eq!((bad.ok, bad.files_ok, bad.files_bad), (false, 0, 1));
+        assert_eq!(bad.bad, vec![Bad { what: "file".into(), name: "Copper Vale [PPSA01234].exfat".into() }]);
+        put(&mut s, p, bad);
+        assert_eq!(sent_sha(&s, p, 5 << 20, 7), Some(sent.as_str()));
+        // Copied again (another mtime): neither the old record nor its SHA-256 counts, and a record of the new copy has none.
+        assert_eq!(sent_sha(&s, p, 5 << 20, 8), None);
+        put(&mut s, p, Record { mtime: 8, ..full });
+        assert_eq!(sent_sha(&s, p, 5 << 20, 8), None);
+        assert_eq!(parse(&render(&s)), s);
+        // A record without one (1.1.0's verified.json) reads, and writes no "sha256".
+        let mut old = Store::new();
+        put(&mut old, "/a.p5z", rec(5, true));
+        assert!(!render(&old).contains("sha256"));
+        assert_eq!(parse(&render(&old))["/a.p5z"].sha256, None);
+    }
+
+    #[test]
+    fn a_whole_file_check_in_the_report() {
+        let sent = "ab".repeat(32);
+        let ok = sha_record(&sent, true, "Copper Vale [PPSA01234].exfat", 9, 7, 1_795_166_239);
+        assert_eq!(ok.kind, SHA_KIND);
+        assert_eq!(report_line(Some(&ok)), "exfat_sha256, OK on 2026-11-20 09:17:19Z (the whole file)");
+        let bad = sha_record(&sent, false, "Copper Vale [PPSA01234].exfat", 9, 7, 1_795_166_239);
+        let line = report_line(Some(&bad));
+        assert_eq!(line, "exfat_sha256, damaged on 2026-11-20 09:17:19Z: the whole file does not match the SHA-256 it was sent with");
+        assert!(!line.contains("Copper Vale"));
     }
 }

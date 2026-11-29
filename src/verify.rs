@@ -401,7 +401,7 @@ fn run() {
         if ok { "OK" } else { "damaged" }, secs(), counts.files_ok, counts.files_bad, counts.bytes_checked / 1_000_000);
     keep(&tid, &path, before, |size, mtime| Record {
         size, mtime, kind: Kind::Full.name().into(), at: now_secs(), ok, files_ok: counts.files_ok, files_bad: counts.files_bad,
-        bad: Vec::new(),
+        bad: Vec::new(), sha256: None,
     });
     end(Stage::Done, None);
 }

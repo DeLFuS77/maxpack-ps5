@@ -1,4 +1,4 @@
-//! A `.p5z` received from MaxPack on the PC (src/receive.rs; DESIGN.md "Receive from the PC"): every decision of
+//! A `.p5z` or an `.exfat` image received from MaxPack on the PC (src/receive.rs; DESIGN.md "Receive from the PC"): every decision of
 //! the `/api/receive/*` routes that needs no console. The pairing code and the lockout of wrong codes, the file
 //! name, the drive, where the bytes go and where a resume starts, the order of the refusals, and the answers.
 use crate::job::Busy;
@@ -19,6 +19,8 @@ pub const MAX_PUT: u64 = 64 << 20;
 pub const FAT32_LIMIT: u64 = 4 << 30;
 /// The smallest .p5z: its 64-byte header and 32-byte footer.
 pub const MIN_SIZE: u64 = 96;
+/// The least an `.exfat` can be: 1 MiB (a boot region and a bitmap are already larger).
+pub const MIN_SIZE_EXFAT: u64 = 1 << 20;
 /// Wrong codes in a row from one address before it is locked out, and for how long.
 pub const MAX_WRONG: u32 = 5;
 pub const LOCK_MS: u64 = 60_000;
@@ -102,6 +104,8 @@ pub enum Refusal {
     BadRequest(String),
     BadName,
     BadSize,
+    /// The finish body's `sha256` is missing (for an `.exfat`) or is not 64 lowercase hex digits.
+    BadSha256,
     NoDrive,
     Fat32,
     Exists,
@@ -134,7 +138,7 @@ impl Refusal {
             Refusal::Off => 403,
             Refusal::BadCode => 401,
             Refusal::Locked(_) => 429,
-            Refusal::BadRequest(_) | Refusal::BadName | Refusal::BadSize | Refusal::Fat32 | Refusal::PastSize => 400,
+            Refusal::BadRequest(_) | Refusal::BadName | Refusal::BadSize | Refusal::BadSha256 | Refusal::Fat32 | Refusal::PastSize => 400,
             Refusal::NoDrive | Refusal::UnknownId => 404,
             Refusal::Exists | Refusal::Busy(_) | Refusal::Offset(_) | Refusal::State(_) | Refusal::Incomplete(_)
             | Refusal::Paused { .. } => 409,
@@ -154,6 +158,7 @@ impl Refusal {
             Refusal::BadRequest(_) => "bad_request",
             Refusal::BadName => "bad_name",
             Refusal::BadSize => "bad_size",
+            Refusal::BadSha256 => "bad_sha256",
             Refusal::NoDrive => "no_drive",
             Refusal::Fat32 => "fat32",
             Refusal::Exists => "exists",
@@ -179,11 +184,12 @@ impl Refusal {
             Refusal::Locked(ms) => format!("too many wrong codes: try again in {} s", ms.div_ceil(1000)),
             Refusal::BadRequest(why) => why.clone(),
             Refusal::BadName => format!(
-                "not a plain .p5z file name: no /, \\, .., control characters or \"*:<>?|, no leading dot, at most {MAX_NAME} bytes"),
-            Refusal::BadSize => format!("a .p5z is at least {MIN_SIZE} bytes"),
+                "not a plain .p5z or .exfat file name: no /, \\, .., control characters or \"*:<>?|, no leading dot, at most {MAX_NAME} bytes"),
+            Refusal::BadSize => format!("a .p5z is at least {MIN_SIZE} bytes and an .exfat at least 1 MiB ({MIN_SIZE_EXFAT} bytes)"),
+            Refusal::BadSha256 => "an .exfat's finish carries {\"sha256\":\"<64 lowercase hex>\"}, the SHA-256 of the whole file".into(),
             Refusal::NoDrive => "no such drive on the console, or MaxPack does not list the games of its homebrew folder".into(),
             Refusal::Fat32 => "the drive is FAT32, which keeps no file of 4 GiB or more".into(),
-            Refusal::Exists => "that .p5z is already there".into(),
+            Refusal::Exists => "a file of that name is already there".into(),
             Refusal::Busy(b) => b.detail().into(),
             Refusal::NoSpace { need, have: 0 } => format!("not enough space on the drive: {need} more bytes needed (256 MiB are kept free)"),
             Refusal::NoSpace { need, have } => format!(
@@ -245,11 +251,37 @@ pub fn pairing_allowed(p: Pairing, loopback: bool) -> bool {
     loopback || !matches!(p, Pairing::On | Pairing::NewCode)
 }
 
-/// A plain `.p5z` file name, as it will be in `<drive>/homebrew/`: 1 to MAX_NAME bytes ending in `.p5z` (any case)
+/// What a receive carries, by its name's extension only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecvKind {
+    P5z,
+    Exfat,
+}
+
+/// The kind of a file name by its extension (any case), else None. The rest of the name is `valid_name`'s.
+pub fn kind_of(name: &str) -> Option<RecvKind> {
+    if crate::p5z::is_p5z_name(name) {
+        Some(RecvKind::P5z)
+    } else if crate::images::is_exfat_name(name) {
+        Some(RecvKind::Exfat)
+    } else {
+        None
+    }
+}
+
+/// The least a file of this kind can be.
+pub fn min_size(kind: RecvKind) -> u64 {
+    match kind {
+        RecvKind::P5z => MIN_SIZE,
+        RecvKind::Exfat => MIN_SIZE_EXFAT,
+    }
+}
+
+/// A plain `.p5z` or `.exfat` file name, as it will be in `<drive>/homebrew/`: 1 to MAX_NAME bytes ending in `.p5z` or `.exfat` (any case)
 /// after a name, no `/`, `\`, `..` or control character, none of `"*:<>?|` (which exFAT and FAT32 do not
 /// store), and no leading `.` (the scan does not list a hidden file).
 pub fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= MAX_NAME && crate::p5z::is_p5z_name(name) && !name.starts_with('.')
+    !name.is_empty() && name.len() <= MAX_NAME && kind_of(name).is_some() && !name.starts_with('.')
         && !name.contains("..")
         && !name.chars().any(|c| c.is_control() || format_char(c) || matches!(c, '/' | '\\' | '"' | '*' | ':' | '<' | '>' | '?' | '|'))
 }
@@ -262,7 +294,7 @@ fn format_char(c: char) -> bool {
         | 0x13430..=0x1343f | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a | 0xe0001 | 0xe0020..=0xe007f)
 }
 
-/// The `.p5z` name of a file a receive left (`<name>.maxpack-recv`, `name` a plain one by `valid_name`), else None.
+/// The `.p5z` or `.exfat` name of a file a receive left (`<name>.maxpack-recv`, `name` a plain one by `valid_name`), else None.
 pub fn leftover_name(file_name: &str) -> Option<&str> {
     file_name.strip_suffix(PARTIAL_SUFFIX).filter(|n| valid_name(n))
 }
@@ -416,7 +448,7 @@ pub fn start_gate(f: &StartFacts) -> Result<Start, Refusal> {
     if !valid_name(&r.name) {
         return Err(Refusal::BadName);
     }
-    if r.size < MIN_SIZE {
+    if r.size < kind_of(&r.name).map_or(MIN_SIZE, min_size) {
         return Err(Refusal::BadSize);
     }
     let Some(d) = f.drive.as_ref().filter(|d| d.usable) else { return Err(Refusal::NoDrive) };
@@ -821,6 +853,43 @@ pub fn failed_text(q: &crate::verify::Quick) -> String {
         }
     }
     s
+}
+
+/// The body of `POST /api/receive/finish`: the SHA-256 of the whole file the PC sent, if any. An empty body (white space
+/// only), `{}` and `"sha256": null` carry none, which an `.exfat` refuses (`bad_sha256`) and a `.p5z` does not need.
+/// A `sha256` must be 64 lowercase hex digits; other keys are ignored; a body that is not a JSON object is a bad request.
+pub fn parse_finish(body: &[u8], kind: RecvKind) -> Result<Option<String>, Refusal> {
+    let sha = if body.iter().all(u8::is_ascii_whitespace) {
+        None
+    } else {
+        let v: Value = serde_json::from_slice(body)
+            .map_err(|e| Refusal::BadRequest(format!("expected {{\"sha256\"}} or no body: {e}")))?;
+        let Value::Object(o) = v else {
+            return Err(Refusal::BadRequest("expected a JSON object {\"sha256\"} or no body".into()));
+        };
+        match o.get("sha256") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.len() == 64 && s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) => Some(s.clone()),
+            Some(_) => return Err(Refusal::BadSha256),
+        }
+    };
+    match (sha, kind) {
+        (None, RecvKind::Exfat) => Err(Refusal::BadSha256),
+        (sha, _) => Ok(sha),
+    }
+}
+
+/// The arrival check of an `.exfat` by its whole-file SHA-256 (`expected` is the PC's, `found` the console's, both
+/// lowercase hex). A match is a verify that found nothing; a mismatch is the one `file` the status lists, with the
+/// progress it ended at, and the error text.
+pub fn sha_verdict(name: &str, size: u64, expected: &str, found: &str) -> Result<VerifyProgress, (VerifyProgress, String)> {
+    let mut v = VerifyProgress { bytes: size, total: size, nbad: 0, bad: Vec::new() };
+    if expected == found {
+        return Ok(v);
+    }
+    v.nbad = 1;
+    v.bad.push(BadItem { kind: "file", volume: None, name: name.into(), expected: expected.into(), found: Some(found.into()), why: "sha256".into() });
+    Err((v, format!("the whole file's SHA-256 is not the one the PC sent (expected {expected}, found {found})")))
 }
 
 /// `GET /api/receive/status`'s answer: `{"have","size","state","verify":{bytes,total,nbad,bad:[...]}|null,"error"}`,
@@ -1533,7 +1602,7 @@ mod tests {
         let cases: Vec<(Refusal, u16, &str)> = vec![
             (Refusal::Off, 403, "receive_off"), (Refusal::BadCode, 401, "bad_code"), (Refusal::Locked(1500), 429, "locked"),
             (Refusal::BadRequest("x".into()), 400, "bad_request"), (Refusal::BadName, 400, "bad_name"),
-            (Refusal::BadSize, 400, "bad_size"), (Refusal::NoDrive, 404, "no_drive"), (Refusal::Fat32, 400, "fat32"),
+            (Refusal::BadSize, 400, "bad_size"), (Refusal::BadSha256, 400, "bad_sha256"), (Refusal::NoDrive, 404, "no_drive"), (Refusal::Fat32, 400, "fat32"),
             (Refusal::Exists, 409, "exists"), (Refusal::Busy(Busy::Install), 409, "busy"),
             (Refusal::NoSpace { need: 5, have: 0 }, 507, "no_space"), (Refusal::DeleteFailed("x".into()), 500, "delete_failed"),
             (Refusal::UnknownId, 404, "unknown_id"), (Refusal::Offset(7), 409, "offset"), (Refusal::PastSize, 400, "past_size"),
@@ -1593,5 +1662,69 @@ mod tests {
             json!([{"path": "sce_sys/param.json", "expected": "aa", "why": "data"}]));
         assert_eq!(s["error"], "1 of 12 volumes and files do not match");
         assert_eq!(s["state"], "failed");
+    }
+
+    #[test]
+    fn exfat_names_and_sizes() {
+        for n in ["Copper Vale [PPSA01234].exfat", "A.EXFAT", "a.b.exfat"] { assert!(valid_name(n), "{n}"); assert_eq!(kind_of(n), Some(RecvKind::Exfat)); }
+        for n in [".exfat", "exfat", "a.exfat.maxpack-recv", "a.exfat.tmp", "a/b.exfat", "a.ffpkg", "a\u{202e}.exfat"] { assert!(!valid_name(n), "{n:?}"); }
+        assert_eq!((kind_of("x.P5Z"), kind_of("x.pkg")), (Some(RecvKind::P5z), None));
+        assert_eq!(leftover_name("Copper Vale [PPSA01234].exfat.maxpack-recv"), Some("Copper Vale [PPSA01234].exfat"));
+        assert_eq!((min_size(RecvKind::P5z), min_size(RecvKind::Exfat)), (96, 1 << 20));
+        let gate = |name: &str, size: u64| start_gate(&StartFacts { req: StartReq { name: name.into(), size, drive: "usb0".into() }, ..facts() });
+        assert_eq!(gate("Copper Vale [PPSA01234].exfat", (1 << 20) - 1), Err(Refusal::BadSize));
+        assert_eq!(gate("Copper Vale [PPSA01234].exfat", 1 << 20), Ok(Start::New { have: 0 }));
+        assert_eq!(gate("Copper Vale [PPSA01234].p5z", 96), Ok(Start::New { have: 0 }));
+        assert_eq!(gate("Copper Vale [PPSA01234].p5z", 95), Err(Refusal::BadSize));
+        let fat32 = StartFacts { req: StartReq { name: "a.exfat".into(), size: 4 << 30, drive: "usb0".into() },
+            drive: Some(DriveFacts { free: 100 << 30, fat32: true, usable: true }), ..facts() };
+        assert_eq!(start_gate(&fat32), Err(Refusal::Fat32));
+        assert!(Refusal::BadSize.detail().contains("1 MiB") && Refusal::BadName.detail().contains(".exfat"));
+    }
+
+    #[test]
+    fn finish_bodies() {
+        let sha = "ab".repeat(32);
+        let one = |s: &str| format!(r#"{{"sha256":"{s}"}}"#);
+        for k in [RecvKind::Exfat, RecvKind::P5z] {
+            assert_eq!(parse_finish(one(&sha).as_bytes(), k), Ok(Some(sha.clone())));
+            assert_eq!(parse_finish(format!(r#"{{"sha256":"{sha}","later":1}}"#).as_bytes(), k), Ok(Some(sha.clone())));
+            for s in ["AB".repeat(32), "ab".repeat(31) + "a", "ab".repeat(32) + "a", "zz".repeat(32), String::new()] {
+                assert_eq!(parse_finish(one(&s).as_bytes(), k), Err(Refusal::BadSha256), "{s}");
+            }
+            assert_eq!(parse_finish(br#"{"sha256":7}"#, k), Err(Refusal::BadSha256));
+            for b in ["null", "[]", "not json", r#""ab""#] { assert!(matches!(parse_finish(b.as_bytes(), k), Err(Refusal::BadRequest(_))), "{b}"); }
+        }
+        for b in ["", " \r\n", "{}", r#"{"sha256":null}"#] {
+            assert_eq!(parse_finish(b.as_bytes(), RecvKind::Exfat), Err(Refusal::BadSha256), "{b:?}");
+            assert_eq!(parse_finish(b.as_bytes(), RecvKind::P5z), Ok(None), "{b:?}");
+        }
+        let r = Refusal::BadSha256;
+        assert_eq!((r.status(), r.code(), r.json()["error"].as_str()), (400, "bad_sha256", Some("bad_sha256")));
+        assert!(r.detail().contains("64 lowercase hex"));
+    }
+
+    #[test]
+    fn the_arrival_check_of_an_exfat() {
+        let (a, b, name) = ("aa".repeat(32), "bb".repeat(32), "Copper Vale [PPSA01234].exfat");
+        assert_eq!(sha_verdict(name, 5 << 20, &a, &a), Ok(VerifyProgress { bytes: 5 << 20, total: 5 << 20, nbad: 0, bad: vec![] }));
+        let Err((v, e)) = sha_verdict(name, 5 << 20, &a, &b) else { panic!("a mismatch passed") };
+        assert_eq!(e, format!("the whole file's SHA-256 is not the one the PC sent (expected {a}, found {b})"));
+        assert_eq!(status_json(5 << 20, 5 << 20, State::Failed, Some(&v), Some(&e))["verify"],
+            json!({"bytes": 5 << 20, "total": 5 << 20, "nbad": 1, "bad": [{"path": name, "why": "sha256", "expected": a, "found": b}]}));
+        // Failed in this run: the next start begins from 0, never from what is there.
+        let req = StartReq { name: name.into(), size: 3 << 30, drive: "usb0".into() };
+        assert_eq!(start_gate(&StartFacts { req: req.clone(), partial: Some(3 << 30), failed_before: true, ..facts() }), Ok(Start::New { have: 0 }));
+        assert_eq!(start_gate(&StartFacts { req, partial: Some(3 << 30), ..facts() }), Ok(Start::New { have: (3 << 30) - MAX_PUT }));
+    }
+
+    #[test]
+    fn a_long_hash_before_the_first_put() {
+        // The PC hashes what the console has before its first PUT; past IDLE_MS the receive pauses (idle) and the
+        // PC's next start of the same file goes on with its token, from exactly there.
+        assert!(idle(State::Receiving, 0, IDLE_MS));
+        let req = StartReq { name: "Copper Vale [PPSA01234].exfat".into(), size: 90 << 30, drive: "usb0".into() };
+        let paused = Some(Active { state: State::Paused(PauseReason::Idle), same: true, have: 40 << 30 });
+        assert_eq!(start_gate(&StartFacts { req, active: paused, partial: Some(40 << 30), ..facts() }), Ok(Start::Unpause { have: 40 << 30 }));
     }
 }
