@@ -892,6 +892,112 @@ pub fn sha_verdict(name: &str, size: u64, expected: &str, found: &str) -> Result
     Err((v, format!("the whole file's SHA-256 is not the one the PC sent (expected {expected}, found {found})")))
 }
 
+/// How many times the arrival check of an `.exfat` reads the file (its hash, then the game in it) before a read that
+/// fails now ends the check as "could not be checked now": once more, as the scan believes the engine's refusal of an
+/// image only on its second answer.
+pub const EXFAT_READS: u32 = 2;
+
+/// Why the game in an image that arrived was not had (src/image.rs `read_game`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoGame {
+    /// It is no game image MaxPack plays, and stays so while the file is as it is: the probe's refusal (its boot
+    /// sector, the engine's kind, no game folder) or its param.json's.
+    NotAGame(String),
+    /// It could not be read now: an I/O error, or the engine's refusal, which a read error looks the same as.
+    Unreadable(String),
+}
+
+/// What the arrival check of an `.exfat` has found so far (src/receive.rs `exfat_received`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExfatFound {
+    /// The SHA-256 the PC sent with the finish.
+    pub sent: Option<String>,
+    /// The whole file's SHA-256 as read back (Err: why it could not be read now, after EXFAT_READS reads); None when
+    /// it was not read to its end (a stop cut it short).
+    pub hash: Option<Result<String, String>>,
+    /// The game in it (its title id), read only once the SHA-256 is the PC's.
+    pub game: Option<Result<String, NoGame>>,
+    /// A stop was asked (Delete, Stop, or the payload quits).
+    pub stop: bool,
+}
+
+/// How the arrival check of an `.exfat` ends, or what it does next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Arrival {
+    /// The SHA-256 is the PC's: the game in it is read next.
+    ReadGame,
+    /// The whole file is the PC's and a game of `tid` is inside: it gets its name, and the SHA-256 sent is remembered.
+    ChecksOut { tid: String, verify: VerifyProgress },
+    /// It failed and stays as `<name>.maxpack-recv`: `error` for the status and the page, `verify` when there is a
+    /// verdict on the bytes, `failed_check` for the page, `from_zero` when the next start of it begins from 0 (FAILED),
+    /// and `log`, the log line's words after "<name>: ".
+    Failed { verify: Option<VerifyProgress>, error: String, failed_check: Option<&'static str>, from_zero: bool, log: String },
+    /// A stop was asked: Delete removes what arrived, Stop or a quit keeps it (the receive pauses).
+    Stopped,
+}
+
+/// The error of an `.exfat` that arrived whole but could not be read back now: a send of it again goes on from what
+/// arrived (it is not put aside) and checks it again.
+pub fn unchecked_text(why: &str) -> String {
+    format!("it arrived whole but could not be read back now: {why}; sent again, it goes on from what arrived and is checked again")
+}
+
+/// The arrival check of an `.exfat` (Rulings R10 and R11): a stop wins over anything found. A SHA-256 that is not the
+/// PC's names the file (failed_check "sha256"), and an image of the PC's bytes that is no game says why (failed_check
+/// "image"); both start again from 0, as nothing a resume keeps would change them. A read that failed now, while
+/// hashing or while reading the game, is no verdict: no check is named and a send of it again goes on from what arrived.
+pub fn exfat_arrival(name: &str, size: u64, f: &ExfatFound) -> Arrival {
+    let unchecked = |verify: Option<VerifyProgress>, why: &str| Arrival::Failed {
+        verify, error: unchecked_text(why), failed_check: None, from_zero: false, log: format!("could not be checked now: {why}"),
+    };
+    if f.stop {
+        return Arrival::Stopped;
+    }
+    let Some(sent) = &f.sent else {
+        let error = "the PC sent no SHA-256 of the whole file".to_string();
+        return Arrival::Failed { verify: None, log: format!("could not be verified: {error}"), error, failed_check: None, from_zero: false };
+    };
+    let found = match &f.hash {
+        None => return Arrival::Stopped,
+        Some(Err(why)) => return unchecked(None, why),
+        Some(Ok(found)) => found,
+    };
+    let v = match sha_verdict(name, size, sent, found) {
+        Ok(v) => v,
+        Err((v, error)) => {
+            return Arrival::Failed { verify: Some(v), log: format!("damaged: {error}"), error, failed_check: Some("sha256"), from_zero: true };
+        }
+    };
+    match &f.game {
+        None => Arrival::ReadGame,
+        Some(Ok(tid)) => Arrival::ChecksOut { tid: tid.clone(), verify: v },
+        Some(Err(NoGame::NotAGame(why))) => Arrival::Failed {
+            verify: Some(v), error: format!("it is not a game image MaxPack can play: {why}"), failed_check: Some("image"), from_zero: true,
+            log: format!("not a game image MaxPack can play: {why}"),
+        },
+        Some(Err(NoGame::Unreadable(why))) => unchecked(Some(v), why),
+    }
+}
+
+/// A read of the arrival check, EXFAT_READS times at most: again while `again` says its answer was not read now and no
+/// `stop` came. Each read gets the answer before it (None the first time); the last answer is the result.
+pub fn read_tries<T>(mut read: impl FnMut(Option<&T>) -> T, again: impl Fn(&T) -> bool, stop: impl Fn() -> bool) -> T {
+    let mut t = read(None);
+    for _ in 1..EXFAT_READS {
+        if !again(&t) || stop() {
+            break;
+        }
+        t = read(Some(&t));
+    }
+    t
+}
+
+/// A whole-file hash that could not be had is read again, unless the file is now known to be of another length than
+/// the receive's (`len_now`, None when it cannot be told): it would be read whole again only to say so again.
+pub fn hash_again(len_now: Option<u64>, size: u64) -> bool {
+    len_now.is_none_or(|n| n == size)
+}
+
 /// `GET /api/receive/status`'s answer: `{"have","size","state","verify":{bytes,total,nbad,bad:[...]}|null,"error"}`,
 /// and `reason` when paused.
 pub fn status_json(have: u64, size: u64, state: State, verify: Option<&VerifyProgress>, error: Option<&str>) -> Value {
@@ -1726,5 +1832,73 @@ mod tests {
         let req = StartReq { name: "Copper Vale [PPSA01234].exfat".into(), size: 90 << 30, drive: "usb0".into() };
         let paused = Some(Active { state: State::Paused(PauseReason::Idle), same: true, have: 40 << 30 });
         assert_eq!(start_gate(&StartFacts { req, active: paused, partial: Some(40 << 30), ..facts() }), Ok(Start::Unpause { have: 40 << 30 }));
+    }
+
+    #[test]
+    fn how_the_arrival_of_an_exfat_ends() {
+        let (name, size, a, b) = ("Copper Vale [PPSA01234].exfat", 5u64 << 20, "aa".repeat(32), "bb".repeat(32));
+        let good = VerifyProgress { bytes: size, total: size, nbad: 0, bad: vec![] };
+        let found = |hash: Option<Result<&str, &str>>, game: Option<Result<&str, NoGame>>| ExfatFound {
+            sent: Some(a.clone()), hash: hash.map(|h| h.map(str::to_string).map_err(str::to_string)),
+            game: game.map(|g| g.map(str::to_string)), stop: false,
+        };
+        let end = |f: &ExfatFound| exfat_arrival(name, size, f);
+        // The PC's bytes: the game is read next, and a game inside checks out.
+        assert_eq!(end(&found(Some(Ok(&a)), None)), Arrival::ReadGame);
+        assert_eq!(end(&found(Some(Ok(&a)), Some(Ok("PPSA01234")))), Arrival::ChecksOut { tid: "PPSA01234".into(), verify: good.clone() });
+        // Not the PC's bytes: the one file, failed_check sha256, and the next start begins from 0. The game is not read.
+        let Arrival::Failed { verify, error, failed_check, from_zero, log } = end(&found(Some(Ok(&b)), None)) else { panic!("a mismatch") };
+        assert_eq!((verify.map(|v| (v.nbad, v.bad[0].why.clone())), failed_check, from_zero), (Some((1, "sha256".into())), Some("sha256"), true));
+        assert_eq!(error, format!("the whole file's SHA-256 is not the one the PC sent (expected {a}, found {b})"));
+        assert_eq!(log, format!("damaged: {error}"));
+        // Not a game: nothing bad in the status, failed_check image, from 0.
+        let why = "no game folder (eboot.bin + sce_sys/param.json) in the image";
+        assert_eq!(end(&found(Some(Ok(&a)), Some(Err(NoGame::NotAGame(why.into()))))), Arrival::Failed {
+            verify: Some(good.clone()), error: format!("it is not a game image MaxPack can play: {why}"), failed_check: Some("image"),
+            from_zero: true, log: format!("not a game image MaxPack can play: {why}"),
+        });
+        // Not read now, while hashing or while reading the game: no check named, and never from 0 (a send again goes on
+        // from what arrived, and the console only hashes it again).
+        let io = "Input/output error (os error 5)";
+        for (f, verify) in [(found(Some(Err(io)), None), None), (found(Some(Ok(&a)), Some(Err(NoGame::Unreadable(io.into())))), Some(good.clone()))] {
+            assert_eq!(end(&f), Arrival::Failed { verify, error: unchecked_text(io), failed_check: None, from_zero: false,
+                log: format!("could not be checked now: {io}") });
+        }
+        assert_eq!(unchecked_text(io), "it arrived whole but could not be read back now: Input/output error (os error 5); \
+            sent again, it goes on from what arrived and is checked again");
+        // A stop wins over anything found; only a stop cuts the hash short.
+        for f in [found(Some(Ok(&a)), Some(Ok("PPSA01234"))), found(Some(Ok(&b)), None), found(Some(Err(io)), None),
+            found(Some(Ok(&a)), Some(Err(NoGame::NotAGame(why.into())))), found(Some(Ok(&a)), None)] {
+            assert_eq!(end(&ExfatFound { stop: true, ..f }), Arrival::Stopped);
+        }
+        assert_eq!(end(&found(None, None)), Arrival::Stopped);
+        // No SHA-256 from the PC (its finish is refused): nothing is hashed, nothing named, not from 0.
+        assert_eq!(end(&ExfatFound { sent: None, ..ExfatFound::default() }), Arrival::Failed { verify: None,
+            error: "the PC sent no SHA-256 of the whole file".into(), failed_check: None, from_zero: false,
+            log: "could not be verified: the PC sent no SHA-256 of the whole file".into() });
+    }
+
+    #[test]
+    fn a_read_that_fails_now_is_tried_once_more() {
+        use std::cell::RefCell;
+        let seen = RefCell::new(Vec::new());
+        // `answers` in turn; what each read was given of the one before.
+        let run = |answers: &[Result<u8, u8>], stop: bool| {
+            seen.borrow_mut().clear();
+            let r = read_tries(|prev: Option<&Result<u8, u8>>| {
+                let mut s = seen.borrow_mut();
+                s.push(prev.copied());
+                answers[s.len() - 1]
+            }, |r| r.is_err(), || stop);
+            (r, seen.borrow().clone())
+        };
+        assert_eq!(run(&[Ok(1)], false), (Ok(1), vec![None]));
+        assert_eq!(run(&[Err(1), Ok(2)], false), (Ok(2), vec![None, Some(Err(1))]));
+        assert_eq!(run(&[Err(1), Err(2)], false), (Err(2), vec![None, Some(Err(1))]));
+        assert_eq!(run(&[Err(1)], true), (Err(1), vec![None]));
+        assert_eq!(EXFAT_READS, 2);
+        // A hash is read again unless the file is now known to be of another length: it would read it all to say so again.
+        assert!(hash_again(Some(5 << 20), 5 << 20) && hash_again(None, 5 << 20));
+        assert!(!hash_again(Some(4 << 20), 5 << 20) && !hash_again(Some(6 << 20), 5 << 20));
     }
 }

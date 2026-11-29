@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use maxpack_logic::images::{boot_check, game_of, packing_of, param_path, without_path, ProbeMemo, Probed, MAX_PARAM_BYTES};
+use maxpack_logic::receive::NoGame;
 
 use crate::p5z::err_text;
 use crate::scan::Packing;
@@ -96,13 +97,15 @@ pub fn end_probe_pass() {
 
 /// The title id of the game in the `.exfat` at `image`, read now and never from the memo (the receive's check of what
 /// arrived, Ruling R10): its boot sector, the engine's reader, the game folder by the rule the scan plays it by
-/// (`game_of`, one folder down too) and a param.json with a valid title id. Err says what does not match: the
-/// probe's refusal or the engine's reason, the I/O error, or the param.json's.
-pub fn read_game(image: &Path) -> Result<String, String> {
+/// (`game_of`, one folder down too) and a param.json with a valid title id. Err says what does not match (the
+/// probe's refusal, or the param.json's), or that it could not be read now: Rust's I/O error, or the engine's
+/// refusal, which the scan does not believe at once either (a read error looks the same).
+pub fn read_game(image: &Path) -> Result<String, NoGame> {
     match read(image) {
-        Ok(Probed::Game(p)) => crate::scan::parse_param(&p.param).map(|(tid, _, _)| tid).map_err(|e| e.to_string()),
-        Ok(Probed::Refused(_, why) | Probed::Engine(_, why)) => Err(why),
-        Err(e) => Err(e.to_string()),
+        Ok(Probed::Game(p)) => crate::scan::parse_param(&p.param).map(|(tid, _, _)| tid).map_err(|e| NoGame::NotAGame(e.to_string())),
+        Ok(Probed::Refused(_, why)) => Err(NoGame::NotAGame(why)),
+        Ok(Probed::Engine(_, why)) => Err(NoGame::Unreadable(why)),
+        Err(e) => Err(NoGame::Unreadable(e.to_string())),
     }
 }
 

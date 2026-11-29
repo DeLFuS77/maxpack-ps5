@@ -15,7 +15,8 @@ use crate::web::State;
 use maxpack_logic::inst::header;
 use maxpack_logic::job::Rate;
 use maxpack_logic::receive::{
-    self as logic, Active, DriveFacts, PauseReason, RecvKind, Refusal, Start, StartFacts, State as Stage, VerifyProgress,
+    self as logic, Active, Arrival, DriveFacts, ExfatFound, NoGame, PauseReason, RecvKind, Refusal, Start, StartFacts, State as Stage,
+    VerifyProgress,
 };
 use maxpack_logic::verify::QuickOutcome;
 use serde_json::{json, Value};
@@ -755,53 +756,49 @@ fn stopped(r: &mut Recv, partial: &Path) {
     }
 }
 
-/// The check of an `.exfat` that arrived (Ruling R10), once it is on the disk: the SHA-256 of the whole file, read
-/// back with the engine's SHA (it must be exactly the receive's size), against the one the PC sent with the finish;
-/// then the game in it, read now with the engine's exFAT reader (src/image.rs `read_game`: the rule the scan plays it
-/// by). What does not match fails the receive and says which check (`failed_check`): the file stays as
-/// `<name>.maxpack-recv`, and the next start of it begins from 0 (FAILED).
+/// The check of an `.exfat` that arrived (Rulings R10 and R11; its outcomes are maxpack_logic::receive::exfat_arrival's),
+/// once it is on the disk: the SHA-256 of the whole file, read back with the engine's SHA (it must be exactly the
+/// receive's size), against the one the PC sent with the finish; then the game in it, read now with the engine's exFAT
+/// reader (src/image.rs `read_game`: the rule the scan plays it by). Each read that fails now is tried once more
+/// (EXFAT_READS). What does not match fails the receive and says which check (`failed_check`): the file stays as
+/// `<name>.maxpack-recv`, and the next start of it begins from 0 (FAILED). One that still could not be read is not put
+/// aside: a send of it again goes on from what arrived, and the console only hashes it again.
 fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, before: Option<fs::Metadata>) {
     let Some((size, sent)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.size, r.sha256.clone())) else { return };
-    let hashed = match &sent {
-        Some(_) => crate::verify::engine_sha256(partial, size, on_verify, verify_stopped, std::ptr::null_mut()),
-        // Never: finish refuses an .exfat without one.
-        None => Err("the PC sent no SHA-256 of the whole file".into()),
-    };
-    let verdict = match (&hashed, &sent) {
-        (Ok(Hashed::Sha256(found)), Some(sent)) => Some(logic::sha_verdict(name, size, sent, found)),
-        _ => None,
-    };
-    // Only once the bytes are the PC's, and not after a stop; read without RECV held.
-    let game = match &verdict {
-        Some(Ok(_)) if verify_stopped(std::ptr::null_mut()) == 0 => Some(crate::image::read_game(partial)),
-        _ => None,
-    };
+    let stop = || verify_stopped(std::ptr::null_mut()) != 0;
+    let mut found = ExfatFound { sent, ..ExfatFound::default() };
+    // Both reads without RECV held. A file of another length than the receive's is not hashed whole again.
+    if found.sent.is_some() {
+        let hashed = logic::read_tries(|prev: Option<&Result<Hashed, String>>| {
+            if let Some(Err(why)) = prev {
+                log!("receive: {name}: could not read it back ({why}): reading it again");
+            }
+            crate::verify::engine_sha256(partial, size, on_verify, verify_stopped, std::ptr::null_mut())
+        }, |h| h.is_err() && logic::hash_again(fs::metadata(partial).ok().map(|m| m.len()), size), stop);
+        found.hash = match hashed {
+            Ok(Hashed::Sha256(s)) => Some(Ok(s)),
+            Ok(Hashed::Cancelled) => None,
+            Err(why) => Some(Err(why)),
+        };
+    }
+    found.stop = stop();
+    if logic::exfat_arrival(name, size, &found) == Arrival::ReadGame {
+        found.game = Some(logic::read_tries(|prev: Option<&Result<String, NoGame>>| {
+            if let Some(Err(NoGame::Unreadable(why))) = prev {
+                log!("receive: {name}: could not read the game in it ({why}): reading it again");
+            }
+            crate::image::read_game(partial)
+        }, |g| matches!(g, Err(NoGame::Unreadable(_))), stop));
+    }
     let mut g = recv();
     let Some(r) = g.as_mut().filter(|r| r.id == id) else { return };
     let now = crate::sys::uptime_ms();
     r.ended_ms = Some(now);
     let secs = (now - t0) / 1000;
-    match (hashed, verdict, game) {
-        (Err(why), _, _) if r.stop.is_none() => {
-            (r.stage, r.error) = (Stage::Failed, Some(why));
-            FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
-            log!("receive: {name}: could not be verified: {}; it stays as {}", r.error.as_deref().unwrap_or(""), partial.display());
-        }
-        // Not the PC's bytes (Ruling R11): the one file the status lists, with what was sent and what was found.
-        (_, Some(Err((v, e))), _) if r.stop.is_none() => {
-            (r.stage, r.verify, r.error, r.failed_check) = (Stage::Failed, Some(v), Some(e), Some("sha256"));
-            FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
-            log!("receive: {name}: damaged: {}; it stays as {}", r.error.as_deref().unwrap_or(""), partial.display());
-        }
-        // The PC's bytes, but no game MaxPack plays: nothing bad in the status, the error says what does not match.
-        (_, Some(Ok(v)), Some(Err(why))) if r.stop.is_none() => {
-            r.error = Some(format!("it is not a game image MaxPack can play: {why}"));
-            (r.stage, r.verify, r.failed_check) = (Stage::Failed, Some(v), Some("image"));
-            FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
-            log!("receive: {name}: not a game image MaxPack can play: {why}; it stays as {}", partial.display());
-        }
-        (_, Some(Ok(v)), Some(Ok(tid))) if r.stop.is_none() => {
-            r.verify = Some(v);
+    found.stop = r.stop.is_some();
+    match logic::exfat_arrival(name, size, &found) {
+        Arrival::ChecksOut { tid, verify } => {
+            r.verify = Some(verify);
             if !settle(r, partial, dest) {
                 return;
             }
@@ -809,16 +806,29 @@ fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, be
                 {secs} s in all: now {}", size / 1_000_000, crate::verify::sha_how(), dest.display());
             drop(g);
             // The sheet shows it as checked by its whole SHA-256, which stays with the file (Ruling R12).
-            if let (Some(m), Some(sent)) = (before, sent) {
+            if let (Some(m), Some(sent)) = (before, &found.sent) {
                 use std::os::unix::fs::MetadataExt;
-                crate::verify::remember(dest, maxpack_logic::verify::sha_record(&sent, true, name, m.len(), m.mtime(),
+                crate::verify::remember(dest, maxpack_logic::verify::sha_record(sent, true, name, m.len(), m.mtime(),
                     crate::verify::now_secs()));
             }
             if let Some(s) = STATE.get() {
                 s.wake();
             }
         }
-        _ => stopped(r, partial),
+        // A mismatch names the one file, with what was sent and what was found; not a game says why; not read now says
+        // so and keeps what was read of it in the status.
+        Arrival::Failed { verify, error, failed_check, from_zero, log: line } => {
+            if verify.is_some() {
+                r.verify = verify;
+            }
+            (r.stage, r.error, r.failed_check) = (Stage::Failed, Some(error), failed_check);
+            if from_zero {
+                FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
+            }
+            log!("receive: {name}: {line}; it stays as {}", partial.display());
+        }
+        // ReadGame does not come here (the game was read once the SHA-256 was the PC's): as a stop, at worst a pause.
+        Arrival::Stopped | Arrival::ReadGame => stopped(r, partial),
     }
 }
 
