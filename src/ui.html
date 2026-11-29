@@ -5827,7 +5827,9 @@ function recvText() {
     have: fmtSize(r.have), size: fmtSize(r.size), path: r.path });
   // Which check failed (state.receive.failed_check): the whole file's SHA-256, or an image that is no game.
   if (r.failed_check === 'sha256') return t('recvFailedSha', { name: name, path: r.path });
-  if (r.failed_check === 'image') return t('recvFailedImage', { name: name, error: r.error || '?', path: r.path });
+  // The server's error already begins with the English lead the text says in its own words: drop it, keep the reason.
+  if (r.failed_check === 'image') return t('recvFailedImage', { name: name, path: r.path,
+    error: (r.error || '?').replace(/^it is not a game image MaxPack can play: /, '') });
   var names = r.verify && Array.isArray(r.verify.bad) ? r.verify.bad.map(function (b) { return b.name; }) : [];
   if (names.length) return t('recvFailed', { name: name, path: r.path,
     what: names.slice(0, 8).join(', ') + ((Number(r.verify.nbad) || 0) > names.length ? ', …' : '') });
