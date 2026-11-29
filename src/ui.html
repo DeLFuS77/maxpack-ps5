@@ -5233,9 +5233,10 @@ function openModal(id, fromCard) {
 $('m-close').onclick = closeModal;
 // No Rebuild while one is queued or running (building, then checking while it registers), so it is
 // not pressed again; a duplicate shares the title id of the library copy, so the call would act on
-// that copy.
+// that copy; an image another tool has mounted is never built, so the rebuild would only wait in the
+// queue (as Delete, greyed).
 function rebuildLocked(g) {
-  return !!g.rebuild_queued || ['duplicate', 'pending', 'checking', 'building'].indexOf(g.status) >= 0;
+  return !!g.rebuild_queued || !!g.held_by || ['duplicate', 'pending', 'checking', 'building'].indexOf(g.status) >= 0;
 }
 $('m-rebuild').onclick = function () {
   var g = openTid && findGame(openTid);

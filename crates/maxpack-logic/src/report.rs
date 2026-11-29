@@ -61,6 +61,12 @@ pub fn kind_text(kind: &str, packing: Option<&str>) -> (&'static str, &'static s
     }
 }
 
+/// The kind the launch rules (overlay, fakelib) know a source by: an image game is played as the game folder inside
+/// it, so it is a folder of its packing there.
+fn launch_kind(kind: &str) -> &str {
+    if kind == "exfat" { "folder" } else { kind }
+}
+
 /// A compatibility-row cell: empty is `?`, a `|` is escaped and a control character (a line break or a
 /// tab) is a space, so the row stays one markdown line.
 fn cell(s: &str) -> String {
@@ -169,7 +175,7 @@ pub fn text(r: &Report) -> String {
         Mode::Full if r.fakelib_recommended => Some("full"),
         Mode::Full => None,
         Mode::Emulators => Some("emulators only (the game's and backport's fakelib not used)"),
-        Mode::Off if crate::fakelib::needs_ng(r.kind, r.packing) => Some("off (only ampr-emu-ng)"),
+        Mode::Off if crate::fakelib::needs_ng(launch_kind(r.kind), r.packing) => Some("off (only ampr-emu-ng)"),
         Mode::Off => Some("off (empty: nothing at launch)"),
     };
     // From the recommended settings: said after each of the two only when the list itself sets it.
@@ -272,6 +278,23 @@ mod tests {
         assert_eq!(kind_text("folder", Some("zstd")), ("folder (zstd)", "zstd folder"));
         assert_eq!(kind_text("folder", Some("lz4")), ("folder (lz4)", "LZ4 folder"));
         assert_eq!(kind_text("folder", None), ("folder", "plain folder"));
+    }
+
+    #[test]
+    fn an_image_game_has_the_fakelib_of_the_folder_inside() {
+        let line = |r: &Report| text(r).lines().find(|l| l.starts_with("Fakelib")).map(str::to_owned);
+        // Played as the folder inside it: a plain one gets an empty fakelib/ with the mode off, a packed one ng.
+        let r = Report { kind: "exfat", packing: Some("plain"), fakelib: Mode::Off, ..starfall("", None) };
+        assert_eq!(line(&r).as_deref(), Some("Fakelib mode: off (empty: nothing at launch)"));
+        for packing in ["zstd", "lz4"] {
+            let r = Report { kind: "exfat", packing: Some(packing), fakelib: Mode::Off, ..starfall("", None) };
+            assert_eq!(line(&r).as_deref(), Some("Fakelib mode: off (only ampr-emu-ng)"), "{packing}");
+        }
+        // The same as a folder of each packing.
+        for packing in ["plain", "zstd", "lz4"] {
+            let off = |kind| Report { kind, packing: Some(packing), fakelib: Mode::Off, ..starfall("", None) };
+            assert_eq!(line(&off("exfat")), line(&off("folder")), "{packing}");
+        }
     }
 
     #[test]

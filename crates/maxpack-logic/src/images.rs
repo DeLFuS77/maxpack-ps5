@@ -206,6 +206,16 @@ pub fn image_has_title(file_name: &str, tid: &str) -> bool {
     is_title_id(tid) && file_name.split('[').skip(1).filter_map(|r| r.split_once(']')).any(|(id, _)| id == tid)
 }
 
+/// Whether the images a pass met keep title `tid` from auto-remove: one of `listed` (file name, title id) names it in
+/// any `[...]` of its file name (ShadowMountPlus may serve it from there), or has it as its title id (an `.exfat`'s
+/// param.json's once read, else its file name's: one whose mount failed keeps its tile), or it is in `excluded`, the
+/// titles MaxPack may know the excluded `.exfat` files by (image_mount::image_titles): an excluded image's tile stays.
+pub fn images_keep_title(tid: &str, listed: &[(&str, Option<&str>)], excluded: &[String]) -> bool {
+    is_title_id(tid)
+        && (listed.iter().any(|(name, title)| *title == Some(tid) || image_has_title(name, tid))
+            || excluded.iter().any(|t| t == tid))
+}
+
 /// A game title id: 4 capitals and 5 digits, not a system app (NPXS); the payload's scan::valid_tid.
 pub(crate) fn is_title_id(t: &str) -> bool {
     let b = t.as_bytes();
@@ -226,6 +236,29 @@ mod tests {
         assert!(!image_has_title("Juego.exfat", "PPSA01234"));
         assert!(!image_has_title("Juego [ppsa01234].exfat", "PPSA01234"));
         assert!(!image_has_title("Juego [].exfat", ""));
+    }
+
+    #[test]
+    fn images_that_keep_a_title_from_auto_remove() {
+        let keeps = |tid, listed: &[(&str, Option<&str>)], excluded: &[&str]| {
+            let excluded: Vec<String> = excluded.iter().map(|t| t.to_string()).collect();
+            images_keep_title(tid, listed, &excluded)
+        };
+        // A listed .exfat whose param.json was read (its mount failed): its title, with no [TID] in its name.
+        assert!(keeps("PPSA01234", &[("Copper Vale.exfat", Some("PPSA01234"))], &[]));
+        assert!(!keeps("TEST00001", &[("Copper Vale.exfat", Some("PPSA01234"))], &[]));
+        // Any [TID] of any image's name, as before (ShadowMountPlus may serve it from there).
+        assert!(keeps("TEST00002", &[("[TEST00001] x [TEST00002].ffpkg", Some("TEST00001"))], &[]));
+        assert!(keeps("PPSA01234", &[("x [PPSA01234].exfat", None)], &[]));
+        // One whose title is not known keeps nothing.
+        assert!(!keeps("PPSA01234", &[("Copper Vale.exfat", None)], &[]));
+        // An excluded .exfat: the titles MaxPack may know it by.
+        assert!(keeps("TEST00003", &[], &["TEST00001", "TEST00003"]));
+        assert!(!keeps("TEST00002", &[], &["TEST00001", "TEST00003"]));
+        // Never a system app or a bad id.
+        assert!(!keeps("NPXS20001", &[("a.exfat", Some("NPXS20001"))], &["NPXS20001"]));
+        assert!(!keeps("", &[("a.exfat", Some(""))], &[""]));
+        assert!(!keeps("PPSA01234", &[], &[]));
     }
 
     #[test]

@@ -84,6 +84,9 @@ pub struct ScanResult {
     /// read), with the titles MaxPack may know each by (maxpack_logic::image_mount::{hold, image_titles}). Not games:
     /// main.rs only keeps their titles out of purge and auto-remove, and a held one's launch gets no overlay of ours.
     pub excluded_held: Vec<(PathBuf, Hold, Vec<String>)>,
+    /// The titles MaxPack may know each excluded `.exfat` by, held or not (maxpack_logic::image_mount::image_titles):
+    /// auto-remove leaves them alone, so an excluded image's tile stays although our mount of it is released.
+    pub excluded_titles: Vec<String>,
 }
 
 /// The title of an earlier cache of a game folder in `image`'s mount point (its stamp source), the smallest if
@@ -385,7 +388,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
     -> ScanResult {
     let mut result =
         ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), images: Vec::new(),
-            unplayable: Vec::new(), retry_images: Vec::new(), excluded_held: Vec::new() };
+            unplayable: Vec::new(), retry_images: Vec::new(), excluded_held: Vec::new(), excluded_titles: Vec::new() };
     // Title id -> (rank of the winner, its index in `games`; None while the winner is still being copied).
     let mut seen: HashMap<String, (u8, Option<usize>)> = HashMap::new();
     // A slot is emptied when a later source beats it.
@@ -659,9 +662,9 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
         claim(&mut seen, &mut games, &mut result.duplicates, &tid, rank, nested, Some(source));
     }
     *pending_lock() = pending;
-    // An excluded .exfat is never opened, but another tool may have it mounted: then the titles MaxPack may know it
-    // by (its file name's, those of the caches built from its mount) are left to that tool, as a held game's are
-    // (main.rs).
+    // An excluded .exfat is never opened. The titles MaxPack may know it by (its file name's, those of the caches built
+    // from its mount) keep its tile from auto-remove; when another tool may have it mounted, they are left to that
+    // tool, as a held game's are (main.rs).
     skipped.sort();
     skipped.dedup();
     let cached_text: Vec<(String, String)> = if skipped.is_empty() {
@@ -671,12 +674,15 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
     };
     for path in skipped {
         let Some(img) = path.to_str() else { continue };
+        let titles = maxpack_logic::image_mount::image_titles(img, &cached_text);
+        result.excluded_titles.extend(titles.iter().cloned());
         let table = mounts.get_or_insert_with(foreign_table);
         if let Some(hold) = maxpack_logic::image_mount::hold(img, table.as_ref().ok().map(Vec::as_slice)) {
-            let titles = maxpack_logic::image_mount::image_titles(img, &cached_text);
             result.excluded_held.push((path, hold, titles));
         }
     }
+    result.excluded_titles.sort();
+    result.excluded_titles.dedup();
     // The .exfat files this pass did not probe are read again when they are back, and those it did not try to mount
     // are tried again.
     crate::image::end_probe_pass();

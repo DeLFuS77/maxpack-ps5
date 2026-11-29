@@ -192,7 +192,8 @@ fn relink_moved(s: &Settings, src: &Source, from: &std::path::Path) -> std::io::
     cache::relink(src, s, from)?;
     // The moved copy may have other modes, and a registered title skips build_and_register.
     cache::fix_access(src);
-    toast(s, &i18n::moved(i18n::lang(), &src.title_name, &src.path.to_string_lossy()));
+    // An image game by its image file: its mount folder is ours, not where the user put it.
+    toast(s, &i18n::moved(i18n::lang(), &src.title_name, &src.origin().to_string_lossy()));
     Ok(())
 }
 
@@ -926,10 +927,17 @@ pub(crate) fn gone(path: &std::path::Path) -> bool {
 
 /// Built caches (a `.done` stamp) whose stamp source is gone, as title id -> source. Not a title
 /// this scan lists (moved, or still being copied), a running one, one an image of this scan names
-/// (`[TID]`: ShadowMountPlus may serve it from there now), one left to another tool (`spare`: an excluded
+/// (`[TID]`: ShadowMountPlus may serve it from there now) or an `.exfat` of it MaxPack does not play
+/// now (its mount failed, or it is excluded: maxpack_logic::images::images_keep_title; its tile stays,
+/// although its source, our mount, is released), one left to another tool (`spare`: an excluded
 /// image of it is mounted by that tool, or may be), or one with DLC in /user/addcont/<TID>
 /// (SMP keeps those; a stat error there protects too).
 fn missing_sources(r: &scan::ScanResult, running: &HashSet<String>, spare: &[String]) -> HashMap<String, String> {
+    let names: Vec<String> = r.images.iter()
+        .map(|i| i.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+        .collect();
+    let listed: Vec<(&str, Option<&str>)> =
+        names.iter().zip(&r.images).map(|(n, i)| (n.as_str(), i.title_id.as_deref())).collect();
     let mut out = HashMap::new();
     for e in std::fs::read_dir(cache::CACHES).into_iter().flatten().flatten() {
         let tid = e.file_name().to_string_lossy().into_owned();
@@ -940,9 +948,7 @@ fn missing_sources(r: &scan::ScanResult, running: &HashSet<String>, spare: &[Str
             || spare.contains(&tid)
             || r.games.iter().any(|g| g.title_id == tid)
             || r.unstable.iter().any(|(p, t)| t.as_ref() == Some(&tid) || p.as_os_str() == source)
-            || r.images.iter().any(|i| {
-                i.path.file_name().is_some_and(|n| maxpack_logic::images::image_has_title(&n.to_string_lossy(), &tid))
-            })
+            || maxpack_logic::images::images_keep_title(&tid, &listed, &r.excluded_titles)
             || !gone(source.as_ref())
             || !gone(format!("/user/addcont/{tid}").as_ref())
         {
