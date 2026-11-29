@@ -17,7 +17,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use maxpack_logic::image_mount::{
     backs_a_mount, decide_seen, exfat_profile, live_of, parse_record, record_text, recordable, release_list, titles_on,
-    unit_to_release, Live, LvdProfile, MountAction, MountFailures, Repeats, Statfs, STATE_DIR,
+    unit_to_release, FileStamp, Live, LvdProfile, MountAction, MountFailures, Repeats, Statfs, STATE_DIR,
 };
 use maxpack_logic::images::{mount_of, mount_point, MOUNT_BASE};
 
@@ -63,24 +63,25 @@ struct LvdDetach {
 const _: () = assert!(std::mem::size_of::<LvdAttach>() == 0x28);
 const _: () = assert!(std::mem::size_of::<LvdDetach>() == 0x28);
 
-/// The image each of our mount points held when this run mounted it or first reused it: (size, mtime). A reuse of a
-/// file that is no longer that one mounts it again (maxpack_logic::image_mount::decide_seen), and only the first
-/// reuse of a mount an earlier copy of the payload left is logged (Ruling R20, the console test of a restart).
-static STAMPS: Mutex<Vec<(PathBuf, (u64, i64))>> = Mutex::new(Vec::new());
+/// The image each of our mount points held when this run mounted it or first reused it: its device, size and mtime
+/// (FileStamp). A reuse of a file that is no longer that one (rewritten, or on its drive mounted again) mounts it
+/// again (maxpack_logic::image_mount::decide_seen), and only the first reuse of a mount an earlier copy of the payload
+/// left is logged (Ruling R20, the console test of a restart).
+static STAMPS: Mutex<Vec<(PathBuf, FileStamp)>> = Mutex::new(Vec::new());
 
 /// The scan's mount failures (maxpack_logic::image_mount::MountFailures), of the attach path only (`Failed::Attach`):
-/// believed when the next pass fails again for the same file, then not tried again while it stays as it is and its
-/// mount point is not cleared (`release`).
+/// believed when the next pass fails again for the same file (FileStamp), then not tried again while it stays as it
+/// is (on the same drive mount) and its mount point is not cleared (`release`).
 static FAILURES: OnceLock<Mutex<MountFailures<PathBuf>>> = OnceLock::new();
 
 /// Lines a pass may meet again each time (maxpack_logic::image_mount::Repeats), logged when they change.
 static REPEATS: Mutex<Repeats> = Mutex::new(Repeats::new());
 
-fn stamp_of(mp: &Path) -> Option<(u64, i64)> {
+fn stamp_of(mp: &Path) -> Option<FileStamp> {
     STAMPS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(p, _)| p == mp).map(|(_, s)| *s)
 }
 
-fn remember(mp: &Path, stamp: (u64, i64)) {
+fn remember(mp: &Path, stamp: FileStamp) {
     let mut stamps = STAMPS.lock().unwrap_or_else(|e| e.into_inner());
     stamps.retain(|(p, _)| p != mp);
     stamps.push((mp.to_path_buf(), stamp));
@@ -206,8 +207,8 @@ fn backing_bsize(image: &Path) -> u64 {
 /// else at our mount point is released first, a dead mount (its drive was unplugged) or a changed image with what is
 /// on top of it. `may_attach` is asked right before any attach, and before a release, and false gives Ok(None): not
 /// attached now (Ruling R13); reusing a live mount of ours needs no such check. A failure of the attach path the next
-/// pass gives again for the same file (size and mtime) is believed: not tried again until the file changes, its
-/// mount point is cleared, or the payload restarts.
+/// pass gives again for the same file (device, size and mtime) is believed: not tried again until the file changes,
+/// its drive is mounted again, its mount point is cleared, or the payload restarts.
 pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Result<Option<PathBuf>> {
     use std::os::unix::fs::MetadataExt;
     let img = utf8(image)?;
@@ -215,9 +216,10 @@ pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Re
         return Err(Error::new(ErrorKind::InvalidInput, "its path cannot be recorded (a line break in it)"));
     }
     let meta = fs::metadata(image)?;
-    let stamp = (meta.len(), meta.mtime());
+    // The device of the filesystem holding the image: a drive mounted again (a replug, rest mode) has another one.
+    let stamp = FileStamp { dev: meta.dev(), size: meta.len(), mtime: meta.mtime() };
     let key = image.to_path_buf();
-    if let Some(why) = failures().believed(&key, stamp.0, stamp.1) {
+    if let Some(why) = failures().believed(&key, stamp) {
         return Err(Error::other(why));
     }
     match attach_or_reuse(image, img, game, stamp, may_attach) {
@@ -231,7 +233,7 @@ pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Re
         // and the pass's release_unused may clear it. Tried again next pass, never believed.
         Err(Failed::Before(e)) => Err(e),
         Err(Failed::Attach(e)) => {
-            if failures().failed(key, stamp.0, stamp.1, e.to_string()) {
+            if failures().failed(key, stamp, e.to_string()) {
                 log!("{img}: its mount failed on two passes in a row: not tried again until the file changes or \
                     MaxPack restarts");
             }
@@ -249,8 +251,8 @@ enum Failed {
     Attach(Error),
 }
 
-/// `ensure` for an image whose failures are not believed: `stamp` is its (size, mtime) now.
-fn attach_or_reuse(image: &Path, img: &str, game: &str, stamp: (u64, i64), may_attach: &dyn Fn() -> bool)
+/// `ensure` for an image whose failures are not believed: `stamp` is its stamp now.
+fn attach_or_reuse(image: &Path, img: &str, game: &str, stamp: FileStamp, may_attach: &dyn Fn() -> bool)
     -> Result<Option<PathBuf>, Failed> {
     let mp = PathBuf::from(mount_point(img));
     let at = what_is_at(&mp).map_err(Failed::Before)?;
@@ -279,7 +281,9 @@ fn attach_or_reuse(image: &Path, img: &str, game: &str, stamp: (u64, i64), may_a
             release_tree(&mp, &[]).map_err(Failed::Before)?;
         }
         MountAction::ReleaseChanged => {
-            // Rewritten at the same path (an FTP re-upload): the mount would serve the old file, or a torn one.
+            // Rewritten at the same path (an FTP re-upload): the mount would serve the old file, or a torn one. Or its
+            // drive was mounted again since (unplugged and plugged back, rest mode): the mount reads through the
+            // drive's old mount, and may still answer statfs while every read of the game fails.
             log_repeat(&key, &format!("{img}: changed since it was mounted on {}; mounting it again", mp.display()));
             let table = crate::web::mount_table().map_err(Failed::Before)?;
             release_tree(&mp, &table).map_err(Failed::Before)?;
@@ -353,10 +357,10 @@ fn detach(unit: i32) -> io::Result<()> {
     if rc != 0 { Err(e) } else { Ok(()) }
 }
 
-/// Attaches `image` (`img`, its path as text; `stamp`, its size and mtime) and mounts it on `mp`, then records it.
-/// Ok(false): `may_attach` said not now, and nothing was attached. Every failure after the attach detaches that unit
-/// again (`fail`: it is the one this call attached), once nothing is mounted at `mp` any more.
-fn mount(image: &Path, img: &str, stamp: (u64, i64), mp: &Path, may_attach: &dyn Fn() -> bool) -> io::Result<bool> {
+/// Attaches `image` (`img`, its path as text; `stamp`, its device, size and mtime) and mounts it on `mp`, then records
+/// it. Ok(false): `may_attach` said not now, and nothing was attached. Every failure after the attach detaches that
+/// unit again (`fail`: it is the one this call attached), once nothing is mounted at `mp` any more.
+fn mount(image: &Path, img: &str, stamp: FileStamp, mp: &Path, may_attach: &dyn Fn() -> bool) -> io::Result<bool> {
     fs::create_dir_all(mp)?;
     fs::create_dir_all(STATE_DIR)?;
     // Nothing is mounted at `mp` now: a record left there (from before a reboot) never goes with the new unit.
@@ -365,7 +369,7 @@ fn mount(image: &Path, img: &str, stamp: (u64, i64), mp: &Path, may_attach: &dyn
     if !may_attach() {
         return Ok(false);
     }
-    let unit = attach(image, stamp.0, &p)?;
+    let unit = attach(image, stamp.size, &p)?;
     let dev = format!("/dev/lvd{unit}");
     // SMP LVD_NODE_WAIT_RETRIES x LVD_NODE_WAIT_US.
     let mut node = false;

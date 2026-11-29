@@ -110,10 +110,21 @@ pub fn decide(live: &Live, record: Option<&(i32, String)>, image: &str) -> Mount
     }
 }
 
-/// `decide`, knowing the image's (size, mtime) when this run mounted it or first reused it (`seen`) and now: a reuse
-/// whose file is no longer that one (an FTP re-upload at the same path) is `ReleaseChanged`. Equality only: the
-/// console's clock may be years off. A mount first seen in this run (an earlier copy's) cannot tell, and is reused.
-pub fn decide_seen(live: &Live, record: Option<&(i32, String)>, image: &str, seen: Option<(u64, i64)>, now: (u64, i64))
+/// An image file as one look at it found it: the device of the filesystem holding it (`st_dev`), its size and its
+/// mtime. Compared for equality only: the console's clock may be years off. A drive mounted again (unplugged and
+/// plugged back, or after rest mode) gets another device, so the same file there is another stamp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileStamp {
+    pub dev: u64,
+    pub size: u64,
+    pub mtime: i64,
+}
+
+/// `decide`, knowing the image's stamp when this run mounted it or first reused it (`seen`) and now: a reuse whose
+/// file is no longer that one is `ReleaseChanged`: rewritten at the same path (an FTP re-upload), or on its drive
+/// mounted again, where our mount may still answer statfs but reads through the drive's old mount. A mount first seen
+/// in this run (an earlier copy's) cannot tell, and is reused.
+pub fn decide_seen(live: &Live, record: Option<&(i32, String)>, image: &str, seen: Option<FileStamp>, now: FileStamp)
     -> MountAction {
     match decide(live, record, image) {
         MountAction::Reuse if seen.is_some_and(|s| s != now) => MountAction::ReleaseChanged,
@@ -148,15 +159,16 @@ pub fn backs_a_mount(unit: i32, table: &[(String, String)]) -> bool {
 }
 
 /// The mount failures of the scan's passes, by image path. One is believed when the next pass fails again for the
-/// same file (size and mtime equal; the messages may differ, a unit number in them); a believed one is not tried
-/// again while the file stays as it is, or until its mount point is cleared (`forget_if`). A path a pass did not try is
-/// forgotten at its end, so an image whose drive was unplugged is tried again when it is back.
+/// same file (`FileStamp` equal; the messages may differ, a unit number in them); a believed one is not tried again
+/// while the file stays as it is, or until its mount point is cleared (`forget_if`). A path a pass did not try is
+/// forgotten at its end, so an image whose drive was unplugged is tried again when it is back; so is one whose drive
+/// was mounted again between two passes (another device).
 pub struct MountFailures<P> {
-    /// (size, mtime, why) of each believed failure.
-    believed: HashMap<P, (u64, i64, String)>,
-    /// The failures not believed yet, of this pass and of the last one: (size, mtime).
-    pending: HashMap<P, (u64, i64)>,
-    last: HashMap<P, (u64, i64)>,
+    /// (stamp, why) of each believed failure.
+    believed: HashMap<P, (FileStamp, String)>,
+    /// The failures not believed yet, of this pass and of the last one.
+    pending: HashMap<P, FileStamp>,
+    last: HashMap<P, FileStamp>,
     /// The paths tried this pass.
     seen: HashSet<P>,
 }
@@ -166,12 +178,12 @@ impl<P: Eq + Hash + Clone> MountFailures<P> {
         MountFailures { believed: HashMap::new(), pending: HashMap::new(), last: HashMap::new(), seen: HashSet::new() }
     }
 
-    /// The believed failure of `path` while its size and mtime stay: it is not tried again then. Either way the path
-    /// counts as tried this pass.
-    pub fn believed(&mut self, path: &P, size: u64, mtime: i64) -> Option<String> {
+    /// The believed failure of `path` while its stamp stays: it is not tried again then. Either way the path counts as
+    /// tried this pass.
+    pub fn believed(&mut self, path: &P, stamp: FileStamp) -> Option<String> {
         self.seen.insert(path.clone());
         match self.believed.get(path) {
-            Some((s, m, why)) if *s == size && *m == mtime => Some(why.clone()),
+            Some((s, why)) if *s == stamp => Some(why.clone()),
             Some(_) => {
                 self.believed.remove(path);
                 None
@@ -180,15 +192,15 @@ impl<P: Eq + Hash + Clone> MountFailures<P> {
         }
     }
 
-    /// A failure of this pass: true when it is believed now (the last pass failed for the same size and mtime).
-    pub fn failed(&mut self, path: P, size: u64, mtime: i64, why: String) -> bool {
+    /// A failure of this pass: true when it is believed now (the last pass failed for the same stamp).
+    pub fn failed(&mut self, path: P, stamp: FileStamp, why: String) -> bool {
         self.seen.insert(path.clone());
-        if self.last.get(&path) == Some(&(size, mtime)) {
+        if self.last.get(&path) == Some(&stamp) {
             self.pending.remove(&path);
-            self.believed.insert(path, (size, mtime, why));
+            self.believed.insert(path, (stamp, why));
             return true;
         }
-        self.pending.insert(path, (size, mtime));
+        self.pending.insert(path, stamp);
         false
     }
 
@@ -542,66 +554,99 @@ mod tests {
         for unit in [0, 4, 31] { assert!(!backs_a_mount(unit, &table), "{unit}"); }
         assert!(!backs_a_mount(3, &[]));
     }
+    /// An image file on the drive of device 1.
+    fn st(size: u64, mtime: i64) -> FileStamp {
+        FileStamp { dev: 1, size, mtime }
+    }
     #[test] fn reuse_of_a_changed_image() {
         let (rec, live) = ((7, IMG.to_string()), Live::Mounted("/dev/lvd7".into()));
         let d = |seen, now| decide_seen(&live, Some(&rec), IMG, seen, now);
         // First seen in this run (an earlier copy's mount): reused; the same size and mtime since: reused.
-        assert_eq!(d(None, (100, 5)), MountAction::Reuse);
-        assert_eq!(d(Some((100, 5)), (100, 5)), MountAction::Reuse);
+        assert_eq!(d(None, st(100, 5)), MountAction::Reuse);
+        assert_eq!(d(Some(st(100, 5)), st(100, 5)), MountAction::Reuse);
         // Another size or mtime, either way (only equality counts: the console clock may be years off).
-        for now in [(101, 5), (100, 6), (100, 4), (0, 5)] { assert_eq!(d(Some((100, 5)), now), MountAction::ReleaseChanged, "{now:?}"); }
+        for (size, mtime) in [(101, 5), (100, 6), (100, 4), (0, 5)] {
+            assert_eq!(d(Some(st(100, 5)), st(size, mtime)), MountAction::ReleaseChanged, "{size} {mtime}");
+        }
         // Only a reuse is affected.
-        assert_eq!(decide_seen(&Live::Absent, Some(&rec), IMG, Some((1, 1)), (2, 2)), MountAction::Mount);
-        assert_eq!(decide_seen(&Live::Dead, Some(&rec), IMG, Some((1, 1)), (2, 2)), MountAction::ReleaseDead);
-        assert_eq!(decide_seen(&Live::Mounted("/dev/lvd8".into()), Some(&rec), IMG, Some((1, 1)), (1, 1)), MountAction::ReleaseOther);
+        assert_eq!(decide_seen(&Live::Absent, Some(&rec), IMG, Some(st(1, 1)), st(2, 2)), MountAction::Mount);
+        assert_eq!(decide_seen(&Live::Dead, Some(&rec), IMG, Some(st(1, 1)), st(2, 2)), MountAction::ReleaseDead);
+        let other = Live::Mounted("/dev/lvd8".into());
+        assert_eq!(decide_seen(&other, Some(&rec), IMG, Some(st(1, 1)), st(1, 1)), MountAction::ReleaseOther);
+    }
+    #[test] fn a_drive_mounted_again() {
+        // The same file (size and mtime) on its drive mounted again since (unplugged and plugged back, or rest mode):
+        // another device. Our mount still answers statfs, but it reads through the old one: made again.
+        let (rec, live) = ((7, IMG.to_string()), Live::Mounted("/dev/lvd7".into()));
+        let was = FileStamp { dev: 0x5c00_0001, size: 100, mtime: 5 };
+        let back = FileStamp { dev: 0x5c00_0002, ..was };
+        assert_eq!(decide_seen(&live, Some(&rec), IMG, Some(was), back), MountAction::ReleaseChanged);
+        assert_eq!(decide_seen(&live, Some(&rec), IMG, Some(back), back), MountAction::Reuse);
+        // A mount failure believed on the old drive is tried again on the drive mounted again, even when no pass saw
+        // the drive gone, and believed again only after two passes in a row there.
+        let mut m: MountFailures<&str> = MountFailures::new();
+        m.failed(IMG, was, "x".into());
+        m.end_pass();
+        assert!(m.failed(IMG, was, "x".into()));
+        m.end_pass();
+        assert!(m.believed(&IMG, was).is_some());
+        assert_eq!(m.believed(&IMG, back), None);
+        assert!(!m.failed(IMG, back, "x".into()));
+        m.end_pass();
+        assert!(m.failed(IMG, back, "x".into()));
+        // A failure not believed yet does not count for the drive mounted again either.
+        let mut m: MountFailures<&str> = MountFailures::new();
+        m.failed(IMG, was, "x".into());
+        m.end_pass();
+        assert!(!m.failed(IMG, back, "x".into()));
     }
     #[test] fn mount_failures_believed_on_the_next_pass() {
         let (a, b) = ("/mnt/usb0/a.exfat", "/data/homebrew/b.exfat");
         let mut m: MountFailures<&str> = MountFailures::new();
-        assert_eq!(m.believed(&a, 10, 5), None);
-        assert!(!m.failed(a, 10, 5, "lvd attach: Operation not permitted".into()));
+        assert_eq!(m.believed(&a, st(10, 5)), None);
+        assert!(!m.failed(a, st(10, 5), "lvd attach: Operation not permitted".into()));
         m.end_pass();
         // The next pass fails again for the same file, with another message (a unit number in it): believed.
-        assert_eq!(m.believed(&a, 10, 5), None);
-        assert!(m.failed(a, 10, 5, "nmount exfatfs /dev/lvd4 -> x: Invalid argument".into()));
+        assert_eq!(m.believed(&a, st(10, 5)), None);
+        assert!(m.failed(a, st(10, 5), "nmount exfatfs /dev/lvd4 -> x: Invalid argument".into()));
         m.end_pass();
-        assert_eq!(m.believed(&a, 10, 5).as_deref(), Some("nmount exfatfs /dev/lvd4 -> x: Invalid argument"));
+        assert_eq!(m.believed(&a, st(10, 5)).as_deref(), Some("nmount exfatfs /dev/lvd4 -> x: Invalid argument"));
         m.end_pass();
-        assert!(m.believed(&a, 10, 5).is_some());
+        assert!(m.believed(&a, st(10, 5)).is_some());
         // The file changed: tried again, and the old belief is gone.
-        assert_eq!(m.believed(&a, 11, 5), None);
-        assert_eq!(m.believed(&a, 10, 5), None);
+        assert_eq!(m.believed(&a, st(11, 5)), None);
+        assert_eq!(m.believed(&a, st(10, 5)), None);
         // Another size or mtime in the next pass, or a pass in between that did not fail, is a first failure again.
         for (size, mtime) in [(11, 5), (10, 6)] {
             let mut m: MountFailures<&str> = MountFailures::new();
-            m.failed(a, 10, 5, "x".into());
+            m.failed(a, st(10, 5), "x".into());
             m.end_pass();
-            assert!(!m.failed(a, size, mtime, "x".into()), "{size} {mtime}");
+            assert!(!m.failed(a, st(size, mtime), "x".into()), "{size} {mtime}");
         }
         let mut m: MountFailures<&str> = MountFailures::new();
-        m.failed(a, 10, 5, "x".into());
+        m.failed(a, st(10, 5), "x".into());
         m.end_pass();
-        assert_eq!(m.believed(&a, 10, 5), None);   // tried, not failed (MaxPack did not mount then)
+        assert_eq!(m.believed(&a, st(10, 5)), None);   // tried, not failed (MaxPack did not mount then)
         m.end_pass();
-        assert!(!m.failed(a, 10, 5, "x".into()));
+        assert!(!m.failed(a, st(10, 5), "x".into()));
         // A mount that works forgets the failures.
         let mut m: MountFailures<&str> = MountFailures::new();
-        m.failed(a, 10, 5, "x".into());
+        m.failed(a, st(10, 5), "x".into());
         m.mounted(&a);
         m.end_pass();
-        assert!(!m.failed(a, 10, 5, "x".into()));
+        assert!(!m.failed(a, st(10, 5), "x".into()));
         // A path a pass did not try is forgotten (a drive unplugged and back is tried again).
         let mut m: MountFailures<&str> = MountFailures::new();
-        m.failed(a, 10, 5, "x".into());
-        m.failed(b, 20, 5, "y".into());
+        m.failed(a, st(10, 5), "x".into());
+        m.failed(b, st(20, 5), "y".into());
         m.end_pass();
-        m.failed(a, 10, 5, "x".into());
-        m.failed(b, 20, 5, "y".into());
+        m.failed(a, st(10, 5), "x".into());
+        m.failed(b, st(20, 5), "y".into());
         m.end_pass();
-        assert!(m.believed(&b, 20, 5).is_some());
+        assert!(m.believed(&b, st(20, 5)).is_some());
         m.end_pass();
-        assert_eq!(m.believed(&a, 10, 5), None);
-        assert!(m.believed(&b, 20, 5).is_some());
+        assert_eq!(m.believed(&a, st(10, 5)), None);
+        assert!(m.believed(&b, st(20, 5)).is_some());
     }
     #[test] fn mount_failures_forgotten_when_the_mount_point_is_cleared() {
         let (a, b) = ("/mnt/usb0/a.exfat", "/mnt/usb1/b.exfat");
@@ -609,26 +654,26 @@ mod tests {
         // A believed failure is tried again once its mount point is cleared, and needs two passes in a row again;
         // another image's belief stays.
         let mut m: MountFailures<&str> = MountFailures::new();
-        m.failed(a, 10, 5, "x".into());
-        m.failed(b, 20, 5, "y".into());
+        m.failed(a, st(10, 5), "x".into());
+        m.failed(b, st(20, 5), "y".into());
         m.end_pass();
-        assert!(m.failed(a, 10, 5, "x".into()));
-        assert!(m.failed(b, 20, 5, "y".into()));
+        assert!(m.failed(a, st(10, 5), "x".into()));
+        assert!(m.failed(b, st(20, 5), "y".into()));
         m.end_pass();
         m.forget_if(on_a);
-        assert_eq!(m.believed(&a, 10, 5), None);
-        assert!(m.believed(&b, 20, 5).is_some());
-        assert!(!m.failed(a, 10, 5, "x".into()));
+        assert_eq!(m.believed(&a, st(10, 5)), None);
+        assert!(m.believed(&b, st(20, 5)).is_some());
+        assert!(!m.failed(a, st(10, 5), "x".into()));
         m.end_pass();
-        assert!(m.failed(a, 10, 5, "x".into()));
+        assert!(m.failed(a, st(10, 5), "x".into()));
         // A failure not believed yet keeps its count: the attach path's own release (after a disagreement) clears the
         // mount point between the two failures it believes.
         let mut m: MountFailures<&str> = MountFailures::new();
-        m.failed(a, 10, 5, "x".into());
+        m.failed(a, st(10, 5), "x".into());
         m.forget_if(on_a);
         m.end_pass();
         m.forget_if(on_a);
-        assert!(m.failed(a, 10, 5, "x".into()));
+        assert!(m.failed(a, st(10, 5), "x".into()));
     }
     #[test] fn repeated_lines() {
         let mut r = Repeats::new();
