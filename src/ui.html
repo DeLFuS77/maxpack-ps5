@@ -793,10 +793,10 @@ button.inst-item[aria-checked="true"] {
     <div class="row"><span><span class="lbl" id="amprstatus">ampr-emu-ng</span><span class="hint" id="amprtls" data-i18n="amprNeedsTls" hidden>ampr-emu-ng updates (at start or with this button) stay off until the secure-connection check below passes on this console.</span><span class="hint" id="amprmsg"></span></span><button id="amprupdate" type="button" data-i18n="amprUpdateNow">Update ampr-emu-ng now</button></div>
     <div class="row"><span><span class="lbl" data-i18n="tlsTitle">Secure connections</span><span class="hint" data-i18n="tlsHint">MaxPack downloads its updates over HTTPS. This check shows that the console refuses forged certificates; updates stay off until it passes once.</span><span class="hint" id="tlsmsg" role="status"></span></span><button id="tlscheck" type="button" data-i18n="tlsCheck">Check secure connections</button></div>
     <ul class="tls-list" id="tlslist" hidden></ul>
-    <label class="row"><span><span class="lbl" data-i18n="recvLbl">Receive games from the PC</span><span class="hint" data-i18n="recvHint">MaxPack on the PC can send a .p5z here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.</span><span class="hint" id="recv-where" hidden></span><span class="hint bad" id="recvmsg" role="status" hidden></span></span><input type="checkbox" id="recv-on"></label>
+    <label class="row"><span><span class="lbl" data-i18n="recvLbl">Receive games from the PC</span><span class="hint" data-i18n="recvHint">MaxPack on the PC can send a .p5z or an .exfat here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.</span><span class="hint" id="recv-where" hidden></span><span class="hint bad" id="recvmsg" role="status" hidden></span></span><input type="checkbox" id="recv-on"></label>
     <div class="row" id="recv-code-row" hidden><span><span class="lbl" data-i18n="recvCodeLbl">Pairing code</span><span class="recv-code" id="recv-code"></span><span class="hint" id="recv-code-hint"></span></span><button type="button" id="recv-new" data-i18n="recvNew">New code</button></div>
     <div class="row col" id="recv-left" hidden><span class="lbl" data-i18n="recvLeftTitle">Unfinished games from the PC</span>
-      <span class="hint" data-i18n="recvLeftHint">What sends left on the drives: paused, damaged or never finished. A send of the same .p5z goes on from its file; delete the ones you no longer want.</span>
+      <span class="hint" data-i18n="recvLeftHint">What sends left on the drives: paused, damaged or never finished. A send of the same file goes on from it; delete the ones you no longer want.</span>
       <div id="recv-left-list"></div></div>
     <label class="row"><span class="lbl" data-i18n="backports">Apply backports</span><input type="checkbox" id="f_backports"></label>
     <label class="row"><span class="lbl" data-i18n="scanInterval">Scan interval, seconds (1-3600)</span><input type="number" id="f_scan_interval_seconds" min="1" max="3600"></label>
@@ -873,7 +873,7 @@ button.inst-item[aria-checked="true"] {
         <span class="hint" data-i18n="overlayHint">Turn off only for a game that must run without them (a Playden title): it then gets no ampr-emu-ng, no emulators and no /data or USB in its sandbox.</span></span>
         <input type="checkbox" id="m-overlay"></label>
       <div class="row col m-row" id="m-verify-row" hidden><span class="lbl" data-i18n="verifyLbl">Verify on the console</span>
-        <span class="hint" data-i18n="verifyHint">Verify quickly reads the .p5z at the speed of the disk and checks each volume and loose file against the SHA-256 it was written with: it finds a copy cut short or damaged. Verify fully also unpacks every file and checks it, as maxpack verify does on the PC: it takes much longer. No game can run meanwhile.</span>
+        <span class="hint" id="m-verify-hint" data-i18n="verifyHint">Verify quickly reads the .p5z at the speed of the disk and checks each volume and loose file against the SHA-256 it was written with: it finds a copy cut short or damaged. Verify fully also unpacks every file and checks it, as maxpack verify does on the PC: it takes much longer. No game can run meanwhile.</span>
         <div class="job-ctl">
           <button type="button" id="m-verify-quick" data-i18n="verifyQuick">Verify quickly</button>
           <button type="button" id="m-verify" data-i18n="verifyFull">Verify fully</button>
@@ -1145,17 +1145,24 @@ var MSG = {
     verifyCancelling: "Cancelling...",
     verifyCancelled: "Verify cancelled.",
     verifyFailed: "The verify could not finish: {error}",
-    verifyOther: "Another .p5z is being verified: {path}.",
+    verifyOther: "Another game file is being verified: {path}.",
+    verifyHintImage: "Verify quickly reads the whole .exfat at the speed of the disk and checks it against the SHA-256 MaxPack on the PC sent it with; an image copied another way (USB, FTP) is checked file by file against the SHA-256 MaxPack wrote inside it, without mounting it. Verify fully also unpacks every file of the game and checks it, as maxpack verify does on the PC: it takes much longer. An image with neither cannot be verified. No game can run meanwhile.",
+    verifyPhase_sha256: "the whole file",
+    verifyShaOk: "Verified on {date}: the whole file matches the SHA-256 it was sent with.",
+    verifyShaBad: "Damaged (verified on {date}): the whole file does not match the SHA-256 it was sent with.",
+    verifyFail_not_verifiable: "This .exfat cannot be verified: MaxPack did not make it (it has no maxpack.sums) and it was not sent from the PC.",
+    recvFailedSha: "{name} arrived damaged: the whole file does not match the SHA-256 MaxPack on the PC sent. It stays as {path}: send it again from the PC, or delete what arrived.",
+    recvFailedImage: "{name} arrived whole, but it is not a game image MaxPack can play: {error}. It stays as {path}: delete what arrived.",
     verifyNever: "Not verified on this console yet.",
     verifyOk: "Verified on {date}: all {files} files match.",
     verifyBad: "Damaged (verified on {date}): {bad} of {files} files do not match.",
     verifyBadList: "What fails: {list}.",
     verifyRepair: "Repair it on the PC with its repair data (PAR2), or copy it again.",
     verifyFail_install_running: "The installer is busy: try again when its job ends.",
-    verifyFail_verify_running: "Another .p5z is being verified: try again when it ends.",
+    verifyFail_verify_running: "Another game file is being verified: try again when it ends.",
     verifyFail_receive_running: "A game is arriving from the PC: try again when it ends.",
-    verifyFail_not_p5z: "Only a .p5z can be verified on the console.",
-    iConsoleBusy: "MaxPack is verifying a .p5z or receiving a game from the PC: try again when it ends.",
+    verifyFail_not_p5z: "Only a .p5z or an .exfat can be verified on the console.",
+    iConsoleBusy: "MaxPack is verifying a game file or receiving a game from the PC: try again when it ends.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verify quickly",
     verifyPhase_quick: "volumes and loose files",
@@ -1164,7 +1171,7 @@ var MSG = {
     verifyQuickBad: "Damaged (verified quickly on {date}): {bad} of {files} volumes and files do not match.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Receive games from the PC",
-    recvHint: "MaxPack on the PC can send a .p5z here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.",
+    recvHint: "MaxPack on the PC can send a .p5z or an .exfat here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.",
     recvCodeLbl: "Pairing code",
     recvCodeHint: "Type it in MaxPack on the PC. New code makes the old one stop working.",
     recvCodeElsewhere: "For safety, the code shows only on the console's own screen: open MaxPack there to see it.",
@@ -1185,7 +1192,7 @@ var MSG = {
     recvPaused: "The receive of {name} is paused: {have} of {size} arrived and stays as {path}. Send it again from the PC to go on where it was.",
     recvPausedWhy: "The receive of {name} stopped ({error}): {have} of {size} arrived and stays as {path}. Send it again from the PC to go on where it was.",
     recvLeftTitle: "Unfinished games from the PC",
-    recvLeftHint: "What sends left on the drives: paused, damaged or never finished. A send of the same .p5z goes on from its file; delete the ones you no longer want."
+    recvLeftHint: "What sends left on the drives: paused, damaged or never finished. A send of the same file goes on from it; delete the ones you no longer want."
   },
   ru: {
     screens: 'Разделы', library: 'Библиотека', settings: 'Настройки',
@@ -1463,17 +1470,24 @@ var MSG = {
     verifyCancelling: "Отмена...",
     verifyCancelled: "Проверка отменена.",
     verifyFailed: "Проверку не удалось завершить: {error}",
-    verifyOther: "Идёт проверка другого .p5z: {path}.",
+    verifyOther: "Идёт проверка другого файла игры: {path}.",
+    verifyHintImage: "«Быстрая проверка» читает весь .exfat со скоростью диска и сверяет его с SHA-256, с которой его отправил MaxPack на ПК; образ, скопированный иначе (USB, FTP), проверяется файл за файлом по SHA-256, которые MaxPack записал внутри него, без монтирования. «Полная проверка» вдобавок распаковывает каждый файл игры и проверяет его, как maxpack verify на ПК: это гораздо дольше. Образ без того и другого проверить нельзя. Всё это время нельзя запускать игры.",
+    verifyPhase_sha256: "файл целиком",
+    verifyShaOk: "Проверено {date}: файл целиком совпадает с SHA-256, с которой он был отправлен.",
+    verifyShaBad: "Повреждён (проверено {date}): файл целиком не совпадает с SHA-256, с которой он был отправлен.",
+    verifyFail_not_verifiable: "Этот .exfat проверить нельзя: его создал не MaxPack (в нём нет maxpack.sums), и он не был отправлен с ПК.",
+    recvFailedSha: "{name} пришёл повреждённым: файл целиком не совпадает с SHA-256, которую отправил MaxPack на ПК. Он остаётся как {path}: отправьте его с ПК ещё раз или удалите то, что пришло.",
+    recvFailedImage: "{name} пришёл целиком, но это не образ игры, который MaxPack может запустить: {error}. Он остаётся как {path}: удалите то, что пришло.",
     verifyNever: "На этой консоли ещё не проверялся.",
     verifyOk: "Проверено {date}: все файлы ({files}) совпадают.",
     verifyBad: "Повреждён (проверено {date}): не совпадают {bad} из {files} файлов.",
     verifyBadList: "Что не совпадает: {list}.",
     verifyRepair: "Восстановите его на ПК с помощью данных восстановления (PAR2) или скопируйте заново.",
     verifyFail_install_running: "Установщик занят: повторите, когда его задача закончится.",
-    verifyFail_verify_running: "Идёт проверка другого .p5z: повторите, когда она закончится.",
+    verifyFail_verify_running: "Идёт проверка другого файла игры: повторите, когда она закончится.",
     verifyFail_receive_running: "С ПК приходит игра: повторите, когда приём закончится.",
-    verifyFail_not_p5z: "На консоли проверяются только файлы .p5z.",
-    iConsoleBusy: "MaxPack проверяет .p5z или принимает игру с ПК: повторите, когда это закончится.",
+    verifyFail_not_p5z: "На консоли проверяются только файлы .p5z и .exfat.",
+    iConsoleBusy: "MaxPack проверяет файл игры или принимает игру с ПК: повторите, когда это закончится.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Быстрая проверка",
     verifyPhase_quick: "тома и отдельные файлы",
@@ -1482,7 +1496,7 @@ var MSG = {
     verifyQuickBad: "Повреждён (быстрая проверка {date}): не совпадают {bad} из {files} томов и файлов.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Приём игр с ПК",
-    recvHint: "MaxPack на ПК может отправить сюда .p5z (maxpack send или «Отправить на консоль» в его окне). Консоль проверяет его при получении, и библиотека его находит. Когда выключено, ничто из сети не может писать на диски.",
+    recvHint: "MaxPack на ПК может отправить сюда .p5z или .exfat (maxpack send или «Отправить на консоль» в его окне). Консоль проверяет его при получении, и библиотека его находит. Когда выключено, ничто из сети не может писать на диски.",
     recvCodeLbl: "Код сопряжения",
     recvCodeHint: "Введите его в MaxPack на ПК. «Новый код» отменяет старый.",
     recvCodeElsewhere: "В целях безопасности код показывается только на экране самой консоли: откройте MaxPack там, чтобы его увидеть.",
@@ -1503,7 +1517,7 @@ var MSG = {
     recvPaused: "Приём {name} приостановлен: получено {have} из {size}, это остаётся как {path}. Отправьте его с ПК ещё раз, чтобы продолжить с того же места.",
     recvPausedWhy: "Приём {name} остановлен ({error}): получено {have} из {size}, это остаётся как {path}. Отправьте его с ПК ещё раз, чтобы продолжить с того же места.",
     recvLeftTitle: "Незавершённые игры с ПК",
-    recvLeftHint: "Что оставили на дисках отправки: приостановленные, повреждённые или не законченные. Отправка того же .p5z продолжит с его файла; удалите те, что больше не нужны."
+    recvLeftHint: "Что оставили на дисках отправки: приостановленные, повреждённые или не законченные. Отправка того же файла продолжит с него; удалите те, что больше не нужны."
   },
   zh: {
     screens: '页面', library: '游戏库', settings: '设置',
@@ -1781,17 +1795,24 @@ var MSG = {
     verifyCancelling: "正在取消...",
     verifyCancelled: "校验已取消。",
     verifyFailed: "校验未能完成：{error}",
-    verifyOther: "正在校验另一个 .p5z：{path}。",
+    verifyOther: "正在校验另一个游戏文件：{path}。",
+    verifyHintImage: "“快速校验”以磁盘速度读取整个 .exfat，并与电脑上的 MaxPack 发送时附带的 SHA-256 比对；以其他方式（USB、FTP）复制来的镜像，则无需挂载，直接逐个文件与 MaxPack 写在镜像内部的 SHA-256 比对。“完整校验”还会解压游戏的每个文件并逐一检查，和电脑上的 maxpack verify 一样，耗时长得多。两者都没有的镜像无法校验。期间不能运行任何游戏。",
+    verifyPhase_sha256: "整个文件",
+    verifyShaOk: "已于 {date} 校验：整个文件与发送时附带的 SHA-256 一致。",
+    verifyShaBad: "已损坏（于 {date} 校验）：整个文件与发送时附带的 SHA-256 不一致。",
+    verifyFail_not_verifiable: "无法校验这个 .exfat：它不是 MaxPack 制作的（没有 maxpack.sums），也不是从电脑发送来的。",
+    recvFailedSha: "{name} 收到时已损坏：整个文件与电脑上的 MaxPack 发送的 SHA-256 不一致。它保留为 {path}：请从电脑重新发送，或删除已收到的部分。",
+    recvFailedImage: "{name} 已完整收到，但它不是 MaxPack 能运行的游戏镜像：{error}。它保留为 {path}：请删除已收到的部分。",
     verifyNever: "尚未在这台主机上校验过。",
     verifyOk: "已于 {date} 校验：全部 {files} 个文件一致。",
     verifyBad: "已损坏（于 {date} 校验）：{files} 个文件中有 {bad} 个不一致。",
     verifyBadList: "出错的部分：{list}。",
     verifyRepair: "请在电脑上用它的修复数据（PAR2）修复，或者重新复制一份。",
     verifyFail_install_running: "安装器正忙：请在其任务结束后再试。",
-    verifyFail_verify_running: "正在校验另一个 .p5z：请在结束后再试。",
+    verifyFail_verify_running: "正在校验另一个游戏文件：请在结束后再试。",
     verifyFail_receive_running: "正在从电脑接收游戏：请在结束后再试。",
-    verifyFail_not_p5z: "主机上只能校验 .p5z 文件。",
-    iConsoleBusy: "MaxPack 正在校验 .p5z 或从电脑接收游戏：请在结束后再试。",
+    verifyFail_not_p5z: "主机上只能校验 .p5z 和 .exfat 文件。",
+    iConsoleBusy: "MaxPack 正在校验游戏文件或从电脑接收游戏：请在结束后再试。",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "快速校验",
     verifyPhase_quick: "卷和散装文件",
@@ -1800,7 +1821,7 @@ var MSG = {
     verifyQuickBad: "已损坏（于 {date} 快速校验）：{files} 个卷和文件中有 {bad} 个不一致。",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "从电脑接收游戏",
-    recvHint: "电脑上的 MaxPack 可以把 .p5z 发送到这里（maxpack send，或其窗口中的“发送到主机”）。主机会在收到时校验，游戏库会找到它。关闭时，网络上的任何东西都无法写入磁盘。",
+    recvHint: "电脑上的 MaxPack 可以把 .p5z 或 .exfat 发送到这里（maxpack send，或其窗口中的“发送到主机”）。主机会在收到时校验，游戏库会找到它。关闭时，网络上的任何东西都无法写入磁盘。",
     recvCodeLbl: "配对码",
     recvCodeHint: "请在电脑上的 MaxPack 中输入。“新配对码”会让旧的失效。",
     recvCodeElsewhere: "为了安全，配对码只显示在主机自己的屏幕上：请在主机上打开 MaxPack 查看。",
@@ -1821,7 +1842,7 @@ var MSG = {
     recvPaused: "{name} 的接收已暂停：已收到 {size} 中的 {have}，保留为 {path}。从电脑再次发送即可从中断处继续。",
     recvPausedWhy: "{name} 的接收已停止（{error}）：已收到 {size} 中的 {have}，保留为 {path}。从电脑再次发送即可从中断处继续。",
     recvLeftTitle: "来自电脑的未完成游戏",
-    recvLeftHint: "发送留在磁盘上的文件：暂停的、损坏的或从未完成的。再次发送同一个 .p5z 会从它的文件继续；不再需要的请删除。"
+    recvLeftHint: "发送留在磁盘上的文件：暂停的、损坏的或从未完成的。再次发送同一个文件会从它继续；不再需要的请删除。"
   },
   de: {
     screens: 'Bereiche', library: 'Bibliothek', settings: 'Einstellungen',
@@ -2099,17 +2120,24 @@ var MSG = {
     verifyCancelling: "Wird abgebrochen...",
     verifyCancelled: "Prüfung abgebrochen.",
     verifyFailed: "Die Prüfung konnte nicht beendet werden: {error}",
-    verifyOther: "Eine andere .p5z wird gerade geprüft: {path}.",
+    verifyOther: "Eine andere Spieldatei wird gerade geprüft: {path}.",
+    verifyHintImage: "„Schnell prüfen“ liest die ganze .exfat mit der Geschwindigkeit des Laufwerks und vergleicht sie mit der SHA-256, mit der MaxPack am PC sie gesendet hat; ein anders kopiertes Image (USB, FTP) wird ohne Einbinden Datei für Datei mit den SHA-256 geprüft, die MaxPack darin abgelegt hat. „Vollständig prüfen“ entpackt außerdem jede Datei des Spiels und prüft sie, wie maxpack verify am PC: das dauert viel länger. Ein Image mit keinem von beiden lässt sich nicht prüfen. Solange startet kein Spiel.",
+    verifyPhase_sha256: "die ganze Datei",
+    verifyShaOk: "Geprüft am {date}: die ganze Datei stimmt mit der SHA-256 überein, mit der sie gesendet wurde.",
+    verifyShaBad: "Beschädigt (geprüft am {date}): die ganze Datei stimmt nicht mit der SHA-256 überein, mit der sie gesendet wurde.",
+    verifyFail_not_verifiable: "Diese .exfat lässt sich nicht prüfen: MaxPack hat sie nicht erstellt (sie hat keine maxpack.sums) und sie wurde nicht vom PC gesendet.",
+    recvFailedSha: "{name} ist beschädigt angekommen: die ganze Datei stimmt nicht mit der SHA-256 überein, die MaxPack am PC gesendet hat. Sie bleibt als {path}: sende sie vom PC erneut oder lösche, was angekommen ist.",
+    recvFailedImage: "{name} ist vollständig angekommen, ist aber kein Spiel-Image, das MaxPack abspielen kann: {error}. Sie bleibt als {path}: lösche, was angekommen ist.",
     verifyNever: "Auf dieser Konsole noch nicht geprüft.",
     verifyOk: "Geprüft am {date}: alle {files} Dateien stimmen.",
     verifyBad: "Beschädigt (geprüft am {date}): {bad} von {files} Dateien stimmen nicht.",
     verifyBadList: "Fehlerhaft: {list}.",
     verifyRepair: "Repariere sie am PC mit ihren Reparaturdaten (PAR2) oder kopiere sie erneut.",
     verifyFail_install_running: "Der Installer ist beschäftigt: versuche es erneut, wenn sein Auftrag endet.",
-    verifyFail_verify_running: "Eine andere .p5z wird gerade geprüft: versuche es erneut, wenn das endet.",
+    verifyFail_verify_running: "Eine andere Spieldatei wird gerade geprüft: versuche es erneut, wenn das endet.",
     verifyFail_receive_running: "Gerade kommt ein Spiel vom PC: versuche es erneut, wenn das endet.",
-    verifyFail_not_p5z: "Auf der Konsole lassen sich nur .p5z-Dateien prüfen.",
-    iConsoleBusy: "MaxPack prüft gerade eine .p5z oder empfängt ein Spiel vom PC: versuche es erneut, wenn das endet.",
+    verifyFail_not_p5z: "Auf der Konsole lassen sich nur .p5z- und .exfat-Dateien prüfen.",
+    iConsoleBusy: "MaxPack prüft gerade eine Spieldatei oder empfängt ein Spiel vom PC: versuche es erneut, wenn das endet.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Schnell prüfen",
     verifyPhase_quick: "Volumes und lose Dateien",
@@ -2118,7 +2146,7 @@ var MSG = {
     verifyQuickBad: "Beschädigt (schnell geprüft am {date}): {bad} von {files} Volumes und Dateien stimmen nicht.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Spiele vom PC empfangen",
-    recvHint: "MaxPack am PC kann eine .p5z hierher senden (maxpack send oder „An die Konsole senden“ in seinem Fenster). Die Konsole prüft sie beim Eintreffen, und die Bibliothek findet sie. Ausgeschaltet kann nichts aus dem Netzwerk auf die Laufwerke schreiben.",
+    recvHint: "MaxPack am PC kann eine .p5z oder eine .exfat hierher senden (maxpack send oder „An die Konsole senden“ in seinem Fenster). Die Konsole prüft sie beim Eintreffen, und die Bibliothek findet sie. Ausgeschaltet kann nichts aus dem Netzwerk auf die Laufwerke schreiben.",
     recvCodeLbl: "Kopplungscode",
     recvCodeHint: "Gib ihn in MaxPack am PC ein. „Neuer Code“ macht den alten ungültig.",
     recvCodeElsewhere: "Aus Sicherheitsgründen erscheint der Code nur auf dem Bildschirm der Konsole selbst: Öffne MaxPack dort, um ihn zu sehen.",
@@ -2139,7 +2167,7 @@ var MSG = {
     recvPaused: "Der Empfang von {name} ist angehalten: {have} von {size} sind angekommen und bleiben als {path}. Sende es vom PC erneut, um dort weiterzumachen.",
     recvPausedWhy: "Der Empfang von {name} wurde gestoppt ({error}): {have} von {size} sind angekommen und bleiben als {path}. Sende es vom PC erneut, um dort weiterzumachen.",
     recvLeftTitle: "Unfertige Spiele vom PC",
-    recvLeftHint: "Was Sendungen auf den Laufwerken zurückgelassen haben: angehalten, beschädigt oder nie fertig. Ein erneutes Senden derselben .p5z macht mit ihrer Datei weiter; lösche, was du nicht mehr willst."
+    recvLeftHint: "Was Sendungen auf den Laufwerken zurückgelassen haben: angehalten, beschädigt oder nie fertig. Ein erneutes Senden derselben Datei macht mit ihr weiter; lösche, was du nicht mehr willst."
   },
   es: {
     screens: 'Pantallas', library: 'Biblioteca', settings: 'Ajustes',
@@ -2360,17 +2388,24 @@ var MSG = {
     verifyCancelling: "Cancelando...",
     verifyCancelled: "Verificación cancelada.",
     verifyFailed: "La verificación no pudo terminar: {error}",
-    verifyOther: "Se está verificando otro .p5z: {path}.",
+    verifyOther: "Se está verificando otro archivo de juego: {path}.",
+    verifyHintImage: "«Verificar rápido» lee el .exfat entero a la velocidad del disco y lo compara con el SHA-256 con que lo envió MaxPack en el PC; una imagen copiada de otra forma (USB, FTP) se comprueba archivo por archivo con los SHA-256 que MaxPack guardó dentro, sin montarla. «Verificar entero» además descomprime cada archivo del juego y lo comprueba, como maxpack verify en el PC: tarda mucho más. Una imagen sin ninguna de las dos cosas no se puede verificar. Mientras tanto no se puede abrir ningún juego.",
+    verifyPhase_sha256: "el archivo entero",
+    verifyShaOk: "Verificado el {date}: el archivo entero cuadra con el SHA-256 con que se envió.",
+    verifyShaBad: "Dañado (verificado el {date}): el archivo entero no cuadra con el SHA-256 con que se envió.",
+    verifyFail_not_verifiable: "Este .exfat no se puede verificar: no lo hizo MaxPack (no lleva maxpack.sums) y no llegó desde el PC.",
+    recvFailedSha: "{name} ha llegado dañado: el archivo entero no cuadra con el SHA-256 que envió MaxPack en el PC. Se queda como {path}: envíalo otra vez desde el PC, o borra lo que llegó.",
+    recvFailedImage: "{name} ha llegado entero, pero no es una imagen de juego que MaxPack pueda jugar: {error}. Se queda como {path}: borra lo que llegó.",
     verifyNever: "Aún no se ha verificado en esta consola.",
     verifyOk: "Verificado el {date}: los {files} archivos cuadran.",
     verifyBad: "Dañado (verificado el {date}): {bad} de {files} archivos no cuadran.",
     verifyBadList: "Lo que falla: {list}.",
     verifyRepair: "Repáralo en el PC con sus datos de reparación (PAR2), o cópialo otra vez.",
     verifyFail_install_running: "El instalador está ocupado: vuelve a intentarlo cuando termine su trabajo.",
-    verifyFail_verify_running: "Se está verificando otro .p5z: vuelve a intentarlo cuando termine.",
+    verifyFail_verify_running: "Se está verificando otro archivo de juego: vuelve a intentarlo cuando termine.",
     verifyFail_receive_running: "Está llegando un juego del PC: vuelve a intentarlo cuando termine.",
-    verifyFail_not_p5z: "En la consola solo se verifican archivos .p5z.",
-    iConsoleBusy: "MaxPack está verificando un .p5z o recibiendo un juego del PC: vuelve a intentarlo cuando termine.",
+    verifyFail_not_p5z: "En la consola solo se verifican archivos .p5z y .exfat.",
+    iConsoleBusy: "MaxPack está verificando un archivo de juego o recibiendo un juego del PC: vuelve a intentarlo cuando termine.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verificar rápido",
     verifyPhase_quick: "volúmenes y archivos sueltos",
@@ -2379,7 +2414,7 @@ var MSG = {
     verifyQuickBad: "Dañado (verificado rápido el {date}): {bad} de {files} volúmenes y archivos no cuadran.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Recibir juegos del PC",
-    recvHint: "MaxPack en el PC puede enviar aquí un .p5z (maxpack send, o «Enviar a la consola» en su ventana). La consola lo comprueba al llegar y la biblioteca lo encuentra. Apagado, nada de la red puede escribir en los discos.",
+    recvHint: "MaxPack en el PC puede enviar aquí un .p5z o un .exfat (maxpack send, o «Enviar a la consola» en su ventana). La consola lo comprueba al llegar y la biblioteca lo encuentra. Apagado, nada de la red puede escribir en los discos.",
     recvCodeLbl: "Código de emparejamiento",
     recvCodeHint: "Escríbelo en MaxPack del PC. «Código nuevo» hace que el anterior deje de valer.",
     recvCodeElsewhere: "Por seguridad, el código solo sale en la pantalla de la propia consola: abre MaxPack allí para verlo.",
@@ -2400,7 +2435,7 @@ var MSG = {
     recvPaused: "La recepción de {name} está en pausa: han llegado {have} de {size} y se quedan como {path}. Envíalo otra vez desde el PC para seguir donde iba.",
     recvPausedWhy: "La recepción de {name} se ha parado ({error}): han llegado {have} de {size} y se quedan como {path}. Envíalo otra vez desde el PC para seguir donde iba.",
     recvLeftTitle: "Juegos del PC sin terminar",
-    recvLeftHint: "Lo que dejaron los envíos en los discos: en pausa, dañados o sin terminar. Un envío del mismo .p5z sigue desde su archivo; borra los que ya no quieras."
+    recvLeftHint: "Lo que dejaron los envíos en los discos: en pausa, dañados o sin terminar. Un envío del mismo archivo sigue desde él; borra los que ya no quieras."
   },
   fr: {
     screens: 'Écrans', library: 'Bibliothèque', settings: 'Paramètres',
@@ -2678,17 +2713,24 @@ var MSG = {
     verifyCancelling: "Annulation...",
     verifyCancelled: "Vérification annulée.",
     verifyFailed: "La vérification n'a pas pu aboutir : {error}",
-    verifyOther: "Un autre .p5z est en cours de vérification : {path}.",
+    verifyOther: "Un autre fichier de jeu est en cours de vérification : {path}.",
+    verifyHintImage: "« Vérifier rapidement » lit tout le .exfat à la vitesse du disque et le compare au SHA-256 avec lequel MaxPack sur le PC l'a envoyé ; une image copiée autrement (USB, FTP) est vérifiée fichier par fichier avec les SHA-256 que MaxPack a écrits à l'intérieur, sans la monter. « Vérifier entièrement » décompresse en plus chaque fichier du jeu et le vérifie, comme maxpack verify sur le PC : c'est bien plus long. Une image sans l'un ni l'autre ne peut pas être vérifiée. Aucun jeu ne peut tourner pendant ce temps.",
+    verifyPhase_sha256: "le fichier entier",
+    verifyShaOk: "Vérifié le {date} : le fichier entier correspond au SHA-256 avec lequel il a été envoyé.",
+    verifyShaBad: "Endommagé (vérifié le {date}) : le fichier entier ne correspond pas au SHA-256 avec lequel il a été envoyé.",
+    verifyFail_not_verifiable: "Ce .exfat ne peut pas être vérifié : MaxPack ne l'a pas créé (il n'a pas de maxpack.sums) et il n'a pas été envoyé depuis le PC.",
+    recvFailedSha: "{name} est arrivé endommagé : le fichier entier ne correspond pas au SHA-256 envoyé par MaxPack sur le PC. Il reste sous {path} : renvoyez-le depuis le PC, ou supprimez ce qui est arrivé.",
+    recvFailedImage: "{name} est arrivé en entier, mais ce n'est pas une image de jeu que MaxPack peut lancer : {error}. Il reste sous {path} : supprimez ce qui est arrivé.",
     verifyNever: "Pas encore vérifié sur cette console.",
     verifyOk: "Vérifié le {date} : les {files} fichiers correspondent.",
     verifyBad: "Endommagé (vérifié le {date}) : {bad} fichiers sur {files} ne correspondent pas.",
     verifyBadList: "Ce qui échoue : {list}.",
     verifyRepair: "Réparez-le sur le PC avec ses données de réparation (PAR2), ou copiez-le à nouveau.",
     verifyFail_install_running: "L'installateur est occupé : réessayez quand sa tâche est finie.",
-    verifyFail_verify_running: "Un autre .p5z est en cours de vérification : réessayez quand ce sera fini.",
+    verifyFail_verify_running: "Un autre fichier de jeu est en cours de vérification : réessayez quand ce sera fini.",
     verifyFail_receive_running: "Un jeu arrive du PC : réessayez quand ce sera fini.",
-    verifyFail_not_p5z: "Sur la console, seuls les fichiers .p5z se vérifient.",
-    iConsoleBusy: "MaxPack vérifie un .p5z ou reçoit un jeu du PC : réessayez quand ce sera fini.",
+    verifyFail_not_p5z: "Sur la console, seuls les fichiers .p5z et .exfat se vérifient.",
+    iConsoleBusy: "MaxPack vérifie un fichier de jeu ou reçoit un jeu du PC : réessayez quand ce sera fini.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Vérifier rapidement",
     verifyPhase_quick: "volumes et fichiers isolés",
@@ -2697,7 +2739,7 @@ var MSG = {
     verifyQuickBad: "Endommagé (vérifié rapidement le {date}) : {bad} volumes et fichiers sur {files} ne correspondent pas.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Recevoir des jeux du PC",
-    recvHint: "MaxPack sur le PC peut envoyer un .p5z ici (maxpack send, ou « Envoyer à la console » dans sa fenêtre). La console le vérifie à son arrivée et la bibliothèque le trouve. Désactivé, rien sur le réseau ne peut écrire sur les disques.",
+    recvHint: "MaxPack sur le PC peut envoyer un .p5z ou un .exfat ici (maxpack send, ou « Envoyer à la console » dans sa fenêtre). La console le vérifie à son arrivée et la bibliothèque le trouve. Désactivé, rien sur le réseau ne peut écrire sur les disques.",
     recvCodeLbl: "Code d'appairage",
     recvCodeHint: "Saisissez-le dans MaxPack sur le PC. « Nouveau code » rend l'ancien inutilisable.",
     recvCodeElsewhere: "Par sécurité, le code ne s'affiche que sur l'écran de la console elle-même : ouvrez MaxPack sur la console pour le voir.",
@@ -2718,7 +2760,7 @@ var MSG = {
     recvPaused: "La réception de {name} est en pause : {have} sur {size} sont arrivés et restent sous {path}. Renvoyez-le depuis le PC pour reprendre là où il en était.",
     recvPausedWhy: "La réception de {name} s'est arrêtée ({error}) : {have} sur {size} sont arrivés et restent sous {path}. Renvoyez-le depuis le PC pour reprendre là où il en était.",
     recvLeftTitle: "Jeux du PC inachevés",
-    recvLeftHint: "Ce que des envois ont laissé sur les disques : en pause, endommagés ou jamais finis. Un envoi du même .p5z reprend à partir de son fichier ; supprimez ceux dont vous ne voulez plus."
+    recvLeftHint: "Ce que des envois ont laissé sur les disques : en pause, endommagés ou jamais finis. Un envoi du même fichier reprend à partir de lui ; supprimez ceux dont vous ne voulez plus."
   },
   ja: {
     screens: '画面', library: 'ライブラリ', settings: '設定',
@@ -2996,17 +3038,24 @@ var MSG = {
     verifyCancelling: "中止しています...",
     verifyCancelled: "検証を中止しました。",
     verifyFailed: "検証を完了できませんでした: {error}",
-    verifyOther: "別の .p5z を検証中です: {path}。",
+    verifyOther: "別のゲームファイルを検証中です: {path}。",
+    verifyHintImage: "「すばやく検証」はディスクの速度で .exfat 全体を読み、PC の MaxPack が送ったときの SHA-256 と照合します。別の方法（USB、FTP）でコピーしたイメージは、マウントせずに、MaxPack が中に書き込んだ SHA-256 とファイルごとに照合します。「完全に検証」はさらにゲームのすべてのファイルを展開して確認します（PC の maxpack verify と同じ）。はるかに時間がかかります。どちらもないイメージは検証できません。その間はゲームを起動できません。",
+    verifyPhase_sha256: "ファイル全体",
+    verifyShaOk: "{date} に検証: ファイル全体が、送信時の SHA-256 と一致しました。",
+    verifyShaBad: "破損しています（{date} に検証）: ファイル全体が、送信時の SHA-256 と一致しません。",
+    verifyFail_not_verifiable: "この .exfat は検証できません。MaxPack が作ったものではなく（maxpack.sums がありません）、PC から送られたものでもありません。",
+    recvFailedSha: "{name} は破損した状態で届きました: ファイル全体が、PC の MaxPack が送った SHA-256 と一致しません。{path} として残ります。PC からもう一度送るか、届いた分を削除してください。",
+    recvFailedImage: "{name} は最後まで届きましたが、MaxPack が起動できるゲームイメージではありません: {error}。{path} として残ります。届いた分を削除してください。",
     verifyNever: "この本体ではまだ検証していません。",
     verifyOk: "{date} に検証: {files} 個のファイルがすべて一致しました。",
     verifyBad: "破損しています（{date} に検証）: {files} 個中 {bad} 個のファイルが一致しません。",
     verifyBadList: "不一致の箇所: {list}。",
     verifyRepair: "PC で修復データ（PAR2）を使って修復するか、もう一度コピーしてください。",
     verifyFail_install_running: "インストーラーが作業中です。作業が終わってから再試行してください。",
-    verifyFail_verify_running: "別の .p5z を検証中です。終わってから再試行してください。",
+    verifyFail_verify_running: "別のゲームファイルを検証中です。終わってから再試行してください。",
     verifyFail_receive_running: "PC からゲームを受信中です。終わってから再試行してください。",
-    verifyFail_not_p5z: "本体で検証できるのは .p5z ファイルだけです。",
-    iConsoleBusy: "MaxPack が .p5z を検証中か、PC からゲームを受信中です。終わってから再試行してください。",
+    verifyFail_not_p5z: "本体で検証できるのは .p5z と .exfat のファイルだけです。",
+    iConsoleBusy: "MaxPack がゲームファイルを検証中か、PC からゲームを受信中です。終わってから再試行してください。",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "すばやく検証",
     verifyPhase_quick: "ボリュームと個別ファイル",
@@ -3015,7 +3064,7 @@ var MSG = {
     verifyQuickBad: "破損しています（{date} にすばやく検証）: {files} 個中 {bad} 個のボリュームとファイルが一致しません。",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "PC からゲームを受信",
-    recvHint: "PC の MaxPack から .p5z をここへ送れます（maxpack send、またはウィンドウの「本体へ送る」）。本体は届いたときに検証し、ライブラリに表示されます。オフのときは、ネットワークからドライブへ何も書き込めません。",
+    recvHint: "PC の MaxPack から .p5z または .exfat をここへ送れます（maxpack send、またはウィンドウの「本体へ送る」）。本体は届いたときに検証し、ライブラリに表示されます。オフのときは、ネットワークからドライブへ何も書き込めません。",
     recvCodeLbl: "ペアリングコード",
     recvCodeHint: "PC の MaxPack に入力してください。「新しいコード」を押すと古いコードは使えなくなります。",
     recvCodeElsewhere: "安全のため、コードは本体自身の画面にだけ表示されます。本体で MaxPack を開いて確認してください。",
@@ -3036,7 +3085,7 @@ var MSG = {
     recvPaused: "{name} の受信は一時停止中です: {size} 中 {have} が届き、{path} として残っています。PC からもう一度送ると続きから再開します。",
     recvPausedWhy: "{name} の受信は止まりました（{error}）: {size} 中 {have} が届き、{path} として残っています。PC からもう一度送ると続きから再開します。",
     recvLeftTitle: "PC からの未完了のゲーム",
-    recvLeftHint: "送信がドライブに残したもの（一時停止、破損、未完了）。同じ .p5z をもう一度送るとそのファイルから続きます。不要なものは削除してください。"
+    recvLeftHint: "送信がドライブに残したもの（一時停止、破損、未完了）。同じファイルをもう一度送るとそこから続きます。不要なものは削除してください。"
   },
   pt: {
     screens: 'Telas', library: 'Biblioteca', settings: 'Configurações',
@@ -3314,17 +3363,24 @@ var MSG = {
     verifyCancelling: "Cancelando...",
     verifyCancelled: "Verificação cancelada.",
     verifyFailed: "A verificação não pôde terminar: {error}",
-    verifyOther: "Outro .p5z está sendo verificado: {path}.",
+    verifyOther: "Outro arquivo de jogo está sendo verificado: {path}.",
+    verifyHintImage: "“Verificar rápido” lê o .exfat inteiro na velocidade do disco e o confere com o SHA-256 com que o MaxPack no PC o enviou; uma imagem copiada de outra forma (USB, FTP) é conferida arquivo por arquivo com os SHA-256 que o MaxPack gravou dentro dela, sem montá-la. “Verificar por completo” também descompacta cada arquivo do jogo e o confere, como o maxpack verify no PC: demora muito mais. Uma imagem sem nenhum dos dois não pode ser verificada. Nenhum jogo pode rodar enquanto isso.",
+    verifyPhase_sha256: "o arquivo inteiro",
+    verifyShaOk: "Verificado em {date}: o arquivo inteiro confere com o SHA-256 com que foi enviado.",
+    verifyShaBad: "Danificado (verificado em {date}): o arquivo inteiro não confere com o SHA-256 com que foi enviado.",
+    verifyFail_not_verifiable: "Este .exfat não pode ser verificado: o MaxPack não o fez (ele não tem maxpack.sums) e ele não foi enviado do PC.",
+    recvFailedSha: "{name} chegou danificado: o arquivo inteiro não confere com o SHA-256 que o MaxPack no PC enviou. Ele fica como {path}: envie-o de novo do PC, ou apague o que chegou.",
+    recvFailedImage: "{name} chegou inteiro, mas não é uma imagem de jogo que o MaxPack consiga rodar: {error}. Ele fica como {path}: apague o que chegou.",
     verifyNever: "Ainda não verificado neste console.",
     verifyOk: "Verificado em {date}: todos os {files} arquivos conferem.",
     verifyBad: "Danificado (verificado em {date}): {bad} de {files} arquivos não conferem.",
     verifyBadList: "O que falha: {list}.",
     verifyRepair: "Repare-o no PC com os dados de reparo (PAR2), ou copie-o de novo.",
     verifyFail_install_running: "O instalador está ocupado: tente de novo quando a tarefa dele terminar.",
-    verifyFail_verify_running: "Outro .p5z está sendo verificado: tente de novo quando terminar.",
+    verifyFail_verify_running: "Outro arquivo de jogo está sendo verificado: tente de novo quando terminar.",
     verifyFail_receive_running: "Um jogo está chegando do PC: tente de novo quando terminar.",
-    verifyFail_not_p5z: "No console só é possível verificar arquivos .p5z.",
-    iConsoleBusy: "O MaxPack está verificando um .p5z ou recebendo um jogo do PC: tente de novo quando terminar.",
+    verifyFail_not_p5z: "No console só é possível verificar arquivos .p5z e .exfat.",
+    iConsoleBusy: "O MaxPack está verificando um arquivo de jogo ou recebendo um jogo do PC: tente de novo quando terminar.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verificar rápido",
     verifyPhase_quick: "volumes e arquivos soltos",
@@ -3333,7 +3389,7 @@ var MSG = {
     verifyQuickBad: "Danificado (verificado rápido em {date}): {bad} de {files} volumes e arquivos não conferem.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Receber jogos do PC",
-    recvHint: "O MaxPack no PC pode enviar um .p5z para cá (maxpack send, ou “Enviar para o console” na janela dele). O console o confere ao chegar e a biblioteca o encontra. Desligado, nada na rede consegue gravar nos discos.",
+    recvHint: "O MaxPack no PC pode enviar um .p5z ou um .exfat para cá (maxpack send, ou “Enviar para o console” na janela dele). O console o confere ao chegar e a biblioteca o encontra. Desligado, nada na rede consegue gravar nos discos.",
     recvCodeLbl: "Código de pareamento",
     recvCodeHint: "Digite-o no MaxPack do PC. “Novo código” faz o anterior deixar de valer.",
     recvCodeElsewhere: "Por segurança, o código só aparece na tela do próprio console: abra o MaxPack lá para vê-lo.",
@@ -3354,7 +3410,7 @@ var MSG = {
     recvPaused: "O recebimento de {name} está pausado: {have} de {size} chegaram e ficam como {path}. Envie de novo do PC para continuar de onde parou.",
     recvPausedWhy: "O recebimento de {name} parou ({error}): {have} de {size} chegaram e ficam como {path}. Envie de novo do PC para continuar de onde parou.",
     recvLeftTitle: "Jogos do PC não terminados",
-    recvLeftHint: "O que envios deixaram nos discos: pausados, danificados ou nunca terminados. Um envio do mesmo .p5z continua a partir do arquivo dele; apague os que não quiser mais."
+    recvLeftHint: "O que envios deixaram nos discos: pausados, danificados ou nunca terminados. Um envio do mesmo arquivo continua a partir dele; apague os que não quiser mais."
   },
   it: {
     screens: 'Schermate', library: 'Libreria', settings: 'Impostazioni',
@@ -3632,17 +3688,24 @@ var MSG = {
     verifyCancelling: "Annullamento...",
     verifyCancelled: "Verifica annullata.",
     verifyFailed: "La verifica non è riuscita a finire: {error}",
-    verifyOther: "È in corso la verifica di un altro .p5z: {path}.",
+    verifyOther: "È in corso la verifica di un altro file di gioco: {path}.",
+    verifyHintImage: "«Verifica rapida» legge l'intero .exfat alla velocità del disco e lo confronta con lo SHA-256 con cui MaxPack sul PC lo ha inviato; un'immagine copiata in altro modo (USB, FTP) viene controllata file per file con gli SHA-256 che MaxPack ha scritto al suo interno, senza montarla. «Verifica completa» in più decomprime ogni file del gioco e lo controlla, come maxpack verify sul PC: richiede molto più tempo. Un'immagine priva di entrambi non si può verificare. Nel frattempo nessun gioco può essere avviato.",
+    verifyPhase_sha256: "il file intero",
+    verifyShaOk: "Verificato il {date}: il file intero corrisponde allo SHA-256 con cui è stato inviato.",
+    verifyShaBad: "Danneggiato (verificato il {date}): il file intero non corrisponde allo SHA-256 con cui è stato inviato.",
+    verifyFail_not_verifiable: "Questo .exfat non si può verificare: non l'ha creato MaxPack (non ha maxpack.sums) e non è stato inviato dal PC.",
+    recvFailedSha: "{name} è arrivato danneggiato: il file intero non corrisponde allo SHA-256 inviato da MaxPack sul PC. Resta come {path}: invialo di nuovo dal PC, oppure elimina ciò che è arrivato.",
+    recvFailedImage: "{name} è arrivato per intero, ma non è un'immagine di gioco che MaxPack possa avviare: {error}. Resta come {path}: elimina ciò che è arrivato.",
     verifyNever: "Non ancora verificato su questa console.",
     verifyOk: "Verificato il {date}: tutti i {files} file corrispondono.",
     verifyBad: "Danneggiato (verificato il {date}): {bad} file su {files} non corrispondono.",
     verifyBadList: "Cosa non va: {list}.",
     verifyRepair: "Riparalo sul PC con i suoi dati di riparazione (PAR2), oppure copialo di nuovo.",
     verifyFail_install_running: "L'installatore è occupato: riprova quando il suo lavoro finisce.",
-    verifyFail_verify_running: "È in corso la verifica di un altro .p5z: riprova quando finisce.",
+    verifyFail_verify_running: "È in corso la verifica di un altro file di gioco: riprova quando finisce.",
     verifyFail_receive_running: "Sta arrivando un gioco dal PC: riprova quando finisce.",
-    verifyFail_not_p5z: "Sulla console si possono verificare solo i file .p5z.",
-    iConsoleBusy: "MaxPack sta verificando un .p5z o ricevendo un gioco dal PC: riprova quando finisce.",
+    verifyFail_not_p5z: "Sulla console si possono verificare solo i file .p5z e .exfat.",
+    iConsoleBusy: "MaxPack sta verificando un file di gioco o ricevendo un gioco dal PC: riprova quando finisce.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verifica rapida",
     verifyPhase_quick: "volumi e file sciolti",
@@ -3651,7 +3714,7 @@ var MSG = {
     verifyQuickBad: "Danneggiato (verifica rapida del {date}): {bad} volumi e file su {files} non corrispondono.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Ricevi giochi dal PC",
-    recvHint: "MaxPack sul PC può inviare qui un .p5z (maxpack send, o «Invia alla console» nella sua finestra). La console lo controlla all'arrivo e la libreria lo trova. Disattivato, niente dalla rete può scrivere sui dischi.",
+    recvHint: "MaxPack sul PC può inviare qui un .p5z o un .exfat (maxpack send, o «Invia alla console» nella sua finestra). La console lo controlla all'arrivo e la libreria lo trova. Disattivato, niente dalla rete può scrivere sui dischi.",
     recvCodeLbl: "Codice di abbinamento",
     recvCodeHint: "Inseriscilo in MaxPack sul PC. «Nuovo codice» fa smettere di valere quello vecchio.",
     recvCodeElsewhere: "Per sicurezza il codice compare solo sullo schermo della console stessa: apri MaxPack lì per vederlo.",
@@ -3672,7 +3735,7 @@ var MSG = {
     recvPaused: "La ricezione di {name} è in pausa: sono arrivati {have} di {size} e restano come {path}. Invialo di nuovo dal PC per riprendere da dove era.",
     recvPausedWhy: "La ricezione di {name} si è fermata ({error}): sono arrivati {have} di {size} e restano come {path}. Invialo di nuovo dal PC per riprendere da dove era.",
     recvLeftTitle: "Giochi dal PC non finiti",
-    recvLeftHint: "Ciò che gli invii hanno lasciato sui dischi: in pausa, danneggiati o mai finiti. Un invio dello stesso .p5z riprende dal suo file; elimina quelli che non vuoi più."
+    recvLeftHint: "Ciò che gli invii hanno lasciato sui dischi: in pausa, danneggiati o mai finiti. Un invio dello stesso file riprende da esso; elimina quelli che non vuoi più."
   },
   ko: {
     screens: '화면', library: '라이브러리', settings: '설정',
@@ -3950,17 +4013,24 @@ var MSG = {
     verifyCancelling: "취소 중...",
     verifyCancelled: "검증을 취소했습니다.",
     verifyFailed: "검증을 마치지 못했습니다: {error}",
-    verifyOther: "다른 .p5z를 검증하는 중입니다: {path}.",
+    verifyOther: "다른 게임 파일을 검증하는 중입니다: {path}.",
+    verifyHintImage: "“빠른 검증”은 디스크 속도로 .exfat 전체를 읽고, PC의 MaxPack이 보낼 때 함께 보낸 SHA-256과 비교합니다. 다른 방법(USB, FTP)으로 복사한 이미지는 마운트하지 않고, MaxPack이 안에 기록해 둔 SHA-256과 파일 하나씩 비교합니다. “전체 검증”은 게임의 모든 파일을 풀어서 확인까지 합니다(PC의 maxpack verify와 같음). 훨씬 오래 걸립니다. 둘 다 없는 이미지는 검증할 수 없습니다. 그동안 게임을 실행할 수 없습니다.",
+    verifyPhase_sha256: "파일 전체",
+    verifyShaOk: "{date}에 검증: 파일 전체가 보낼 때의 SHA-256과 일치합니다.",
+    verifyShaBad: "손상됨({date}에 검증): 파일 전체가 보낼 때의 SHA-256과 일치하지 않습니다.",
+    verifyFail_not_verifiable: "이 .exfat은 검증할 수 없습니다. MaxPack이 만든 것이 아니며(maxpack.sums가 없음) PC에서 보낸 것도 아닙니다.",
+    recvFailedSha: "{name}이(가) 손상된 채로 도착했습니다: 파일 전체가 PC의 MaxPack이 보낸 SHA-256과 일치하지 않습니다. {path}(으)로 남아 있습니다. PC에서 다시 보내거나 도착한 부분을 삭제하세요.",
+    recvFailedImage: "{name}이(가) 끝까지 도착했지만 MaxPack이 실행할 수 있는 게임 이미지가 아닙니다: {error}. {path}(으)로 남아 있습니다. 도착한 부분을 삭제하세요.",
     verifyNever: "이 콘솔에서 아직 검증하지 않았습니다.",
     verifyOk: "{date}에 검증: 파일 {files}개가 모두 일치합니다.",
     verifyBad: "손상됨({date}에 검증): 파일 {files}개 중 {bad}개가 일치하지 않습니다.",
     verifyBadList: "문제 있는 항목: {list}.",
     verifyRepair: "PC에서 복구 데이터(PAR2)로 복구하거나 다시 복사하세요.",
     verifyFail_install_running: "설치 프로그램이 작업 중입니다. 작업이 끝나면 다시 시도하세요.",
-    verifyFail_verify_running: "다른 .p5z를 검증하는 중입니다. 끝나면 다시 시도하세요.",
+    verifyFail_verify_running: "다른 게임 파일을 검증하는 중입니다. 끝나면 다시 시도하세요.",
     verifyFail_receive_running: "PC에서 게임을 받는 중입니다. 끝나면 다시 시도하세요.",
-    verifyFail_not_p5z: "콘솔에서는 .p5z 파일만 검증할 수 있습니다.",
-    iConsoleBusy: "MaxPack이 .p5z를 검증하거나 PC에서 게임을 받는 중입니다. 끝나면 다시 시도하세요.",
+    verifyFail_not_p5z: "콘솔에서는 .p5z와 .exfat 파일만 검증할 수 있습니다.",
+    iConsoleBusy: "MaxPack이 게임 파일을 검증하거나 PC에서 게임을 받는 중입니다. 끝나면 다시 시도하세요.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "빠른 검증",
     verifyPhase_quick: "볼륨과 개별 파일",
@@ -3969,7 +4039,7 @@ var MSG = {
     verifyQuickBad: "손상됨({date}에 빠른 검증): 볼륨과 파일 {files}개 중 {bad}개가 일치하지 않습니다.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "PC에서 게임 받기",
-    recvHint: "PC의 MaxPack에서 .p5z를 이곳으로 보낼 수 있습니다(maxpack send, 또는 창의 “콘솔로 보내기”). 콘솔이 도착할 때 검증하고 라이브러리에 표시됩니다. 꺼져 있으면 네트워크에서 드라이브에 아무것도 쓸 수 없습니다.",
+    recvHint: "PC의 MaxPack에서 .p5z 또는 .exfat을 이곳으로 보낼 수 있습니다(maxpack send, 또는 창의 “콘솔로 보내기”). 콘솔이 도착할 때 검증하고 라이브러리에 표시됩니다. 꺼져 있으면 네트워크에서 드라이브에 아무것도 쓸 수 없습니다.",
     recvCodeLbl: "페어링 코드",
     recvCodeHint: "PC의 MaxPack에 입력하세요. “새 코드”를 누르면 이전 코드는 더 이상 쓸 수 없습니다.",
     recvCodeElsewhere: "보안을 위해 코드는 콘솔 자체 화면에만 표시됩니다. 콘솔에서 MaxPack을 열어 확인하세요.",
@@ -3990,7 +4060,7 @@ var MSG = {
     recvPaused: "{name} 받기가 일시 중지되었습니다: {size} 중 {have}이(가) 도착해 {path}(으)로 남아 있습니다. PC에서 다시 보내면 이어서 받습니다.",
     recvPausedWhy: "{name} 받기가 멈췄습니다({error}): {size} 중 {have}이(가) 도착해 {path}(으)로 남아 있습니다. PC에서 다시 보내면 이어서 받습니다.",
     recvLeftTitle: "PC에서 온 미완료 게임",
-    recvLeftHint: "보내기가 드라이브에 남긴 파일입니다(일시 중지, 손상, 미완료). 같은 .p5z를 다시 보내면 그 파일에서 이어집니다. 필요 없는 것은 삭제하세요."
+    recvLeftHint: "보내기가 드라이브에 남긴 파일입니다(일시 중지, 손상, 미완료). 같은 파일을 다시 보내면 그 파일에서 이어집니다. 필요 없는 것은 삭제하세요."
   },
   ar: {
     screens: 'الأقسام', library: 'المكتبة', settings: 'الإعدادات',
@@ -4268,17 +4338,24 @@ var MSG = {
     verifyCancelling: "جارٍ الإلغاء...",
     verifyCancelled: "أُلغي التحقق.",
     verifyFailed: "تعذّر إكمال التحقق: {error}",
-    verifyOther: "يجري التحقق من ملف .p5z آخر: {path}.",
+    verifyOther: "يجري التحقق من ملف لعبة آخر: {path}.",
+    verifyHintImage: "«تحقق سريع» يقرأ ملف .exfat كاملًا بسرعة القرص ويقارنه بقيمة SHA-256 التي أرسله بها MaxPack على الحاسوب؛ أما الصورة المنسوخة بطريقة أخرى (USB أو FTP) فتُفحص ملفًا ملفًا مقابل قيم SHA-256 التي كتبها MaxPack داخلها، دون تركيبها. «تحقق كامل» يفك أيضًا ضغط كل ملف من ملفات اللعبة ويتحقق منه، كما يفعل maxpack verify على الحاسوب، ويستغرق وقتًا أطول بكثير. الصورة التي لا تملك أيًّا من الاثنين لا يمكن التحقق منها. لا يمكن تشغيل أي لعبة أثناء ذلك.",
+    verifyPhase_sha256: "الملف كاملًا",
+    verifyShaOk: "تم التحقق في {date}: الملف كاملًا مطابق لقيمة SHA-256 التي أُرسل بها.",
+    verifyShaBad: "تالف (تم التحقق في {date}): الملف كاملًا غير مطابق لقيمة SHA-256 التي أُرسل بها.",
+    verifyFail_not_verifiable: "لا يمكن التحقق من ملف .exfat هذا: لم ينشئه MaxPack (ليس فيه maxpack.sums) ولم يُرسل من الحاسوب.",
+    recvFailedSha: "وصل {name} تالفًا: الملف كاملًا غير مطابق لقيمة SHA-256 التي أرسلها MaxPack على الحاسوب. يبقى باسم {path}: أرسله من الحاسوب مرة أخرى، أو احذف ما وصل.",
+    recvFailedImage: "وصل {name} كاملًا، لكنه ليس صورة لعبة يستطيع MaxPack تشغيلها: {error}. يبقى باسم {path}: احذف ما وصل.",
     verifyNever: "لم يُتحقق منه على هذا الجهاز بعد.",
     verifyOk: "تم التحقق في {date}: جميع الملفات ({files}) مطابقة.",
     verifyBad: "تالف (تم التحقق في {date}): {bad} من {files} ملفات غير مطابقة.",
     verifyBadList: "ما يفشل: {list}.",
     verifyRepair: "أصلحه على الحاسوب ببيانات الإصلاح (PAR2)، أو انسخه مرة أخرى.",
     verifyFail_install_running: "المُثبِّت مشغول: أعد المحاولة عند انتهاء مهمته.",
-    verifyFail_verify_running: "يجري التحقق من ملف .p5z آخر: أعد المحاولة عند انتهائه.",
+    verifyFail_verify_running: "يجري التحقق من ملف لعبة آخر: أعد المحاولة عند انتهائه.",
     verifyFail_receive_running: "تصل لعبة من الحاسوب: أعد المحاولة عند انتهاء ذلك.",
-    verifyFail_not_p5z: "لا يمكن التحقق على الجهاز إلا من ملفات .p5z.",
-    iConsoleBusy: "يتحقق MaxPack من ملف .p5z أو يستقبل لعبة من الحاسوب: أعد المحاولة عند انتهاء ذلك.",
+    verifyFail_not_p5z: "لا يمكن التحقق على الجهاز إلا من ملفات .p5z و.exfat.",
+    iConsoleBusy: "يتحقق MaxPack من ملف لعبة أو يستقبل لعبة من الحاسوب: أعد المحاولة عند انتهاء ذلك.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "تحقق سريع",
     verifyPhase_quick: "الأجزاء والملفات المنفصلة",
@@ -4287,7 +4364,7 @@ var MSG = {
     verifyQuickBad: "تالف (تحقق سريع في {date}): {bad} من {files} أجزاء وملفات غير مطابقة.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "استقبال الألعاب من الحاسوب",
-    recvHint: "يستطيع MaxPack على الحاسوب إرسال ملف .p5z إلى هنا (maxpack send، أو «إرسال إلى الجهاز» في نافذته). يتحقق الجهاز منه عند وصوله وتجده المكتبة. عند الإيقاف لا يستطيع شيء على الشبكة الكتابة على الأقراص.",
+    recvHint: "يستطيع MaxPack على الحاسوب إرسال ملف .p5z أو .exfat إلى هنا (maxpack send، أو «إرسال إلى الجهاز» في نافذته). يتحقق الجهاز منه عند وصوله وتجده المكتبة. عند الإيقاف لا يستطيع شيء على الشبكة الكتابة على الأقراص.",
     recvCodeLbl: "رمز الاقتران",
     recvCodeHint: "اكتبه في MaxPack على الحاسوب. «رمز جديد» يُبطل الرمز القديم.",
     recvCodeElsewhere: "حفاظًا على الأمان، لا يظهر الرمز إلا على شاشة الجهاز نفسه: افتح MaxPack هناك لتراه.",
@@ -4308,7 +4385,7 @@ var MSG = {
     recvPaused: "استقبال {name} متوقف مؤقتًا: وصل {have} من {size} ويبقى باسم {path}. أرسله من الحاسوب مرة أخرى للمتابعة من حيث توقف.",
     recvPausedWhy: "توقف استقبال {name} ({error}): وصل {have} من {size} ويبقى باسم {path}. أرسله من الحاسوب مرة أخرى للمتابعة من حيث توقف.",
     recvLeftTitle: "ألعاب غير مكتملة من الحاسوب",
-    recvLeftHint: "ما تركته عمليات الإرسال على الأقراص: متوقفة مؤقتًا أو تالفة أو لم تكتمل. إرسال ملف .p5z نفسه يتابع من ملفه؛ احذف ما لم تعد تريده."
+    recvLeftHint: "ما تركته عمليات الإرسال على الأقراص: متوقفة مؤقتًا أو تالفة أو لم تكتمل. إرسال الملف نفسه يتابع منه؛ احذف ما لم تعد تريده."
   }
 };
 // Each language in its own words (dump-forge's names and order), the <html lang> tag where it
@@ -5086,11 +5163,14 @@ function overlayOptional(g) { return (g.kind === 'folder' || g.kind === 'exfat')
 // src/verify.rs): the verify of this run (state.verify) shows on the sheet of the .p5z it reads, with its phase (a
 // full one runs the quick one first); the last result (g.verified) stays while the file is the one verified.
 var VERIFY_FAILS = { install_running: 'verifyFail_install_running', verify_running: 'verifyFail_verify_running',
-  receive_running: 'verifyFail_receive_running', not_p5z: 'verifyFail_not_p5z', game_running: 'iGameRunning' };
+  receive_running: 'verifyFail_receive_running', not_p5z: 'verifyFail_not_p5z', not_verifiable: 'verifyFail_not_verifiable',
+  game_running: 'iGameRunning' };
 function verifyRunning() { var v = state && state.verify; return !!v && v.state === 'running'; }
 // What a verify found: OK with its date, or what is damaged and what to do. The quick one counts volumes and files.
 function verifyResult(r) {
   var files = (Number(r.files_ok) || 0) + (Number(r.files_bad) || 0), quick = r.kind === 'quick';
+  // The whole-file check of an .exfat (against the SHA-256 it was sent with): a date and a verdict, no file list.
+  if (r.kind === 'exfat_sha256') return r.ok ? t('verifyShaOk', { date: fmtTime(r.at) }) : t('verifyShaBad', { date: fmtTime(r.at) }) + ' ' + t('verifyRepair');
   if (r.ok) return t(quick ? 'verifyQuickOk' : 'verifyOk', { date: fmtTime(r.at), files: files });
   var text = t(quick ? 'verifyQuickBad' : 'verifyBad', { date: fmtTime(r.at), bad: Number(r.files_bad) || 0, files: files });
   var names = (Array.isArray(r.bad) ? r.bad : []).map(function (b) { return b && b.name; }).filter(Boolean);
@@ -5100,7 +5180,7 @@ function verifyResult(r) {
 function verifyStatus(v) {
   if (v.state === 'running') {
     if (v.cancelling) return t('verifyCancelling');
-    return t('verifyRunning', { phase: t(v.phase === 'full' ? 'verifyPhase_full' : 'verifyPhase_quick'),
+    return t('verifyRunning', { phase: t(v.phase === 'full' ? 'verifyPhase_full' : v.phase === 'sha256' ? 'verifyPhase_sha256' : 'verifyPhase_quick'),
       pct: v.total ? Math.floor(v.done / v.total * 100) : 0,
       speed: v.mbps != null ? Number(v.mbps).toFixed(1) : '?', time: instDuration((Number(v.elapsed_ms) || 0) / 1000) || '0 s' });
   }
@@ -5110,9 +5190,10 @@ function verifyStatus(v) {
 }
 function renderVerify(g) {
   var row = $('m-verify-row');
-  row.hidden = g.kind !== 'p5z' || g.status === 'duplicate';
+  row.hidden = (g.kind !== 'p5z' && g.kind !== 'exfat') || g.status === 'duplicate';
   if (row.hidden) return;
-  var all = state && state.verify, v = all && all.path === g.path ? all : null, busy = verifyRunning(), mine = !!v && busy;
+  setText($('m-verify-hint'), t(g.kind === 'exfat' ? 'verifyHintImage' : 'verifyHint'));
+  var all = state && state.verify, v = all && all.path === (g.image || g.path) ? all : null, busy = verifyRunning(), mine = !!v && busy;
   [$('m-verify-quick'), $('m-verify')].forEach(function (start) {
     start.hidden = mine;
     start.disabled = busy || !!start._busy || !!state.paused;
@@ -5150,7 +5231,7 @@ async function startVerify(btn, kind) {
     modalActionError = '';
     modalNote = null;
     // Until the next state: drawn as started, so the button cannot be pressed twice.
-    state.verify = { state: 'running', path: g.path, title_id: g.title_id, kind: kind, phase: 'quick', done: 0, total: 0, elapsed_ms: 0 };
+    state.verify = { state: 'running', path: g.image || g.path, title_id: g.title_id, kind: kind, phase: 'quick', done: 0, total: 0, elapsed_ms: 0 };
   } catch (e) {
     if (modalOpen() && openTid === id) modalActionError = e.message;
   }
@@ -5744,6 +5825,9 @@ function recvText() {
   if (r.state === 'cancelled') return r.error ? t('recvCancelledKept', { name: name, error: r.error, path: r.path }) : t('recvCancelled', { name: name });
   if (r.state === 'paused') return t(r.error ? 'recvPausedWhy' : 'recvPaused', { name: name, error: r.error || '',
     have: fmtSize(r.have), size: fmtSize(r.size), path: r.path });
+  // Which check failed (state.receive.failed_check): the whole file's SHA-256, or an image that is no game.
+  if (r.failed_check === 'sha256') return t('recvFailedSha', { name: name, path: r.path });
+  if (r.failed_check === 'image') return t('recvFailedImage', { name: name, error: r.error || '?', path: r.path });
   var names = r.verify && Array.isArray(r.verify.bad) ? r.verify.bad.map(function (b) { return b.name; }) : [];
   if (names.length) return t('recvFailed', { name: name, path: r.path,
     what: names.slice(0, 8).join(', ') + ((Number(r.verify.nbad) || 0) > names.length ? ', …' : '') });

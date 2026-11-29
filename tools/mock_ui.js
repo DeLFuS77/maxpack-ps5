@@ -7,14 +7,19 @@
 //                         [--last done|failed|needs_confirm|grown|none] [--empty]
 //                         [--update v1.0.3|none] [--update-fail <code>|none]
 //                         [--tls never|passed|broken] [--tls-result passed|broken|inconclusive]
-//                         [--ampr-fail checksum|older|none] [--receive demo|failed|none] [--receive-delete-fail]
-//                         [--image ready|held|none]
+//                         [--ampr-fail checksum|older|none] [--receive demo|failed|exfat|exfat-failed|exfat-not-game|none]
+//                         [--receive-delete-fail] [--image ready|held|none] [--image-verify sent|sums|none]
 //   then open http://localhost:8095/ and the Install tab.
 //
 // --image: the Library's .exfat game, "Copper Vale" (PPSA01234, src/web.rs game_json): ready (mounted by MaxPack: kind
 // exfat, path its game folder under /mnt/maxpack, image the .exfat, so its sheet shows both), held (ShadowMount+ has
 // the image mounted: path is the image, status error with error_code image_held and held_by, so the sheet says which
 // tool has it and offers no Delete; POST /api/delete answers 409 as the payload does) or none (no image game).
+// The ready game has an earlier whole-file verify (kind exfat_sha256, OK). --image-verify says what its image can be
+// verified by: sent (the default: the PC sent its SHA-256 and MaxPack made it, so it has maxpack.sums too: Verify quickly
+// reads the whole file as phase sha256 and records exfat_sha256; Verify fully runs phase quick, then full), sums (copied
+// another way, with maxpack.sums only: Verify quickly checks the stored files as phase quick and records quick) or none
+// (neither: both buttons answer 409 not_verifiable with the logic's detail, before any job starts).
 // Default: ready. The images list under the grid (state.images) has three .exfat MaxPack does not play, each with
 // its code (mount_failed and unreadable with the English detail, no_game without one), and an .ffpkg, played with
 // ShadowMountPlus for now (no code).
@@ -98,6 +103,7 @@ const mock = {
   receive: arg('receive', 'none'),
   receive_delete_fail: args.includes('--receive-delete-fail'),
   image: arg('image', 'ready'),
+  image_verify: arg('image-verify', 'sent'),
   // maxpack_logic::receive::DISCARD_QUIET_MS (60 s); /mock?receive_quiet_ms= shortens it to try the discard of a
   // receive the PC left without saying so.
   receive_quiet_ms: 60000,
@@ -208,21 +214,30 @@ const verified = new Map([
   ['/mnt/usb0/homebrew/Packed Example.p5z', { kind: 'full', at: BUILT - 82800, ok: true, files_ok: 1532, files_bad: 0, bad: [] }],
   ['/mnt/usb0/homebrew/Roomless Example.p5z', { kind: 'full', at: BUILT - 7200, ok: false, files_ok: 2101, files_bad: 3, bad: [] }],
 ]);
+verified.set('/data/homebrew/Copper Vale [PPSA01234].exfat', { kind: 'exfat_sha256', at: BUILT - 3600, ok: true, files_ok: 1, files_bad: 0, bad: [] });
 let verifyJob = null, verifyTimer = null;
 // src/jobs.rs: a console job runs (a verify, a receive from the PC).
 function consoleBusy() { return verifyRunning() || recvUnder(); }
-function withVerified(g) { g.verified = g.kind === 'p5z' ? verified.get(g.path) || null : null; return g; }
+// A p5z by its path, an image game by its image file (the exfat record of src/verify.rs); an image with neither a sent
+// SHA-256 nor maxpack.sums (--image-verify none) has no result.
+function withVerified(g) {
+  g.verified = g.kind === 'p5z' || (g.kind === 'exfat' && mock.image_verify !== 'none') ? verified.get(g.image || g.path) || null : null;
+  return g;
+}
 function verifyRunning() { return !!verifyJob && verifyJob.state === 'running'; }
 function verifyEnd(state, error) {
   clearInterval(verifyTimer);
   Object.assign(verifyJob, { state, cancelling: false, error: error || null, mbps: null });
 }
-// maxpack_logic::verify::gate: in the library, a .p5z, no other job of the engine, no game running.
+// maxpack_logic::verify::gate: in the library, a .p5z or an .exfat (that has a SHA-256 sent or maxpack.sums), no other job of
+// the engine, no game running.
 function verifyStart(tid, body) {
   if (body !== 'quick' && body !== 'full') return [400, 'bad_request', 'expected the body quick or full'];
   const g = games().find((x) => x.title_id === tid);
   if (!g) return [404, 'not_found', 'not a game of the library'];
-  if (g.kind !== 'p5z') return [409, 'not_p5z', 'only a .p5z is verified on the console'];
+  if (g.kind !== 'p5z' && g.kind !== 'exfat') return [409, 'not_p5z', 'only a .p5z or an .exfat is verified on the console'];
+  if (g.kind === 'exfat' && mock.image_verify === 'none')
+    return [409, 'not_verifiable', 'this .exfat has neither a SHA-256 sent from the PC nor maxpack.sums: it cannot be verified'];
   if (currentJob()) return [409, 'install_running', 'the installer is running a job; try again when it ends'];
   if (verifyRunning()) return [409, 'verify_running', 'a .p5z is being verified on the console; try again when it ends'];
   if (recvUnder()) return [409, 'receive_running', 'a receive from the PC is under way; try again when it ends'];
@@ -230,22 +245,27 @@ function verifyStart(tid, body) {
   // The quick phase reads the .p5z (10 % a second), the full one unpacks more (5 % a second); a damaged copy stops
   // after the quick one, as the payload does.
   const start = Date.now(), damaged = /Roomless/.test(g.path), at = () => Math.floor(Date.now() / 1000);
-  verifyJob = { state: 'running', cancelling: false, title_id: tid, path: g.path, kind: body, phase: 'quick', done: 0,
+  const key = g.image || g.path, whole = g.kind === 'exfat' && mock.image_verify === 'sent' && body === 'quick';
+  verifyJob = { state: 'running', cancelling: false, title_id: tid, path: key, kind: body, phase: whole ? 'sha256' : 'quick', done: 0,
     total: g.size, mbps: null, elapsed_ms: 0, error: null };
   verifyTimer = setInterval(() => {
-    const j = verifyJob, step = j.phase === 'quick' ? 0.1 : 0.05;
+    const j = verifyJob, step = j.phase === 'full' ? 0.05 : 0.1;
     j.elapsed_ms = Date.now() - start;
     if (j.cancelling) return verifyEnd('cancelled');
     j.done = Math.min(j.total, j.done + Math.round(j.total * step));
     j.mbps = j.total * step / 1e6;
     if (j.done < j.total) return;
+    if (j.phase === 'sha256') {
+      verified.set(key, { kind: 'exfat_sha256', at: at(), ok: true, files_ok: 1, files_bad: 0, bad: [] });
+      return verifyEnd('done');
+    }
     if (j.phase === 'quick' && (body === 'quick' || damaged)) {
-      verified.set(g.path, { kind: 'quick', at: at(), ok: !damaged, files_ok: damaged ? 36 : 38, files_bad: damaged ? 2 : 0,
+      verified.set(key, { kind: 'quick', at: at(), ok: !damaged, files_ok: damaged ? 36 : 38, files_bad: damaged ? 2 : 0,
         bad: damaged ? [{ what: 'volume', name: 'ampr_zstd-002.pak' }, { what: 'file', name: 'sce_sys/param.json' }] : [] });
       return verifyEnd('done');
     }
     if (j.phase === 'quick') return Object.assign(j, { phase: 'full', done: 0, total: Math.round(g.size * 1.6), mbps: null });
-    verified.set(g.path, { kind: 'full', at: at(), ok: true, files_ok: 1532, files_bad: 0, bad: [] });
+    verified.set(key, { kind: 'full', at: at(), ok: true, files_ok: 1532, files_bad: 0, bad: [] });
     verifyEnd('done');
   }, 1000);
   return null;
@@ -254,6 +274,7 @@ function verifyStart(tid, body) {
 function verifiedLine(r) {
   if (!r) return 'never';
   const at = new Date(r.at * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z'), all = r.files_ok + r.files_bad;
+  if (r.kind === 'exfat_sha256') return `${r.kind}, ${r.ok ? 'OK' : 'damaged'} on ${at} (the whole file)`;
   const unit = r.kind === 'quick' ? 'volumes and files' : 'files';
   if (r.ok) return `${r.kind}, OK on ${at} (${all} ${unit})`;
   const vols = r.bad.filter((b) => b.what === 'volume').map((b) => b.name), files = r.bad.length - vols.length;
@@ -508,7 +529,12 @@ function instPost(name, body) {
 // one address, 429 locked for 60 s), the drives "internal" (/data, ufs) and "usb0" (/mnt/usb0, exfatfs), start,
 // data (counted and dropped: nothing is written), status, finish (a verify of 3 s; a name with "damaged" in it fails
 // on a volume and a file), cancel, and discard (the contract's v3: what a send left of a file deleted without a
-// start; a start refused for space says what of that file is there). --receive demo|failed|paused: a receive that runs by itself (5 % a second), or
+// start; a start refused for space says what of that file is there). An .exfat is taken too: bad_size under 1 MiB, and
+// its finish needs the body {"sha256":"<64 lowercase hex>"} (else 400 bad_sha256; a .p5z needs none); its check then fails as
+// failed_check sha256 when the name has "damaged" in it (one bad file, the status's expected and found), as failed_check
+// image when it has "notgame" (not a game image MaxPack can play), and is done otherwise.
+// --receive demo|failed|paused|exfat|exfat-failed|exfat-not-game: (the three .exfat ones are Demo Game, Demo Damaged and
+// Demo notgame [PPSA09876].exfat) a receive that runs by itself (5 % a second), or
 // one paused at 40 %, so the banner shows without a PC; at run time /mock?receive=demo. A receive with nothing from the
 // PC for 10 minutes pauses (src/receive.rs, reason idle), as the banner's Stop does (reason stopped): it keeps its
 // token, its status says paused with the reason, data and finish answer 409 paused, and a start of the same file goes
@@ -547,14 +573,15 @@ function recvState() {
   if (!recvJob) return null;
   const j = recvJob;
   return { seq: j.seq, state: j.state, reason: j.state === 'paused' ? j.reason : null, name: j.name, drive: j.mount, path: j.partial, dest: j.dest, size: j.size, have: j.have,
-    from: j.from, mbps: recvUnder() ? j.mbps : null, cancelling: false, verify: j.verify, error: j.error, elapsed_ms: Date.now() - j.started };
+    from: j.from, mbps: recvUnder() ? j.mbps : null, cancelling: false, verify: j.verify, error: j.error,
+    failed_check: j.state === 'failed' ? j.failedCheck || null : null, elapsed_ms: Date.now() - j.started };
 }
 // The status the PC polls (maxpack_logic::receive::status_json).
 // Each bad item as the PC's maxpack verify --quick --json gives it: a volume by number, a file by path.
 function recvStatus(j) {
   return { have: j.have, size: j.size, state: j.state, ...(j.state === 'paused' ? { reason: j.reason } : {}), error: j.error, verify: j.verify && { bytes: j.verify.bytes, total: j.verify.total,
     nbad: j.verify.nbad, bad: j.verify.bad.map((b) => Object.assign(b.what === 'volume' ? { volume: b.volume } : { path: b.name },
-      { why: 'sha256', expected: 'aa'.repeat(32), found: 'bb'.repeat(32) })) } };
+      { why: 'sha256', expected: j.sha || 'aa'.repeat(32), found: 'bb'.repeat(32) })) } };
 }
 const recvNo = (code, status, detail, extra) => [status, Object.assign({ error: code, detail }, extra || {})];
 function recvNewJob(name, size, drive, have) {
@@ -576,10 +603,24 @@ function recvVerify(j) {
     j.mbps = j.size / 3 / 1e6;
     if (step < 3) return;
     clearInterval(recvTimer);
-    if (/damaged/i.test(j.name) || j.demoFail) {
+    if (isExfatName(j.name) && /notgame/i.test(j.name)) {
+      // The whole file matched, but the image is no game MaxPack can play: no bad item, the error says why.
+      j.state = 'failed';
+      j.failedCheck = 'image';
+      j.error = 'it is not a game image MaxPack can play: no game folder (eboot.bin + sce_sys/param.json) in the image';
+    } else if (isExfatName(j.name) && (/damaged/i.test(j.name) || j.demoFail)) {
+      // The whole file's SHA-256 is not the PC's: one bad file, the file itself (maxpack_logic::receive::sha_verdict).
+      const exp = j.sha || 'aa'.repeat(32), found = 'bb'.repeat(32);
+      j.verify.nbad = 1;
+      j.verify.bad = [{ what: 'file', volume: null, name: j.name }];
+      j.state = 'failed';
+      j.failedCheck = 'sha256';
+      j.error = `the whole file's SHA-256 is not the one the PC sent (expected ${exp}, found ${found})`;
+    } else if (/damaged/i.test(j.name) || j.demoFail) {
       j.verify.nbad = 2;
       j.verify.bad = [{ what: 'volume', volume: 2, name: 'ampr_zstd-002.pak' }, { what: 'file', volume: null, name: 'sce_sys/param.json' }];
       j.state = 'failed';
+      j.failedCheck = null;
       j.error = '2 of 40 volumes and files do not match: volume ampr_zstd-002.pak (sha256) and 1 more';
     } else {
       j.state = 'done';
@@ -588,6 +629,7 @@ function recvVerify(j) {
   }, 1000);
 }
 // --receive demo|failed (and /mock?receive=): a receive of 18 GB that arrives 5 % a second by itself.
+function isExfatName(name) { return /\.exfat$/i.test(name); }
 function recvDemo(kind) {
   clearInterval(recvTimer);
   if (kind === 'paused') {
@@ -596,11 +638,13 @@ function recvDemo(kind) {
     Object.assign(recvNewJob('Demo Paused [PPSA09876].p5z', 18 * GB, 'usb0', Math.round(18 * GB * 0.4)), { state: 'paused', reason: 'idle', demo: true });
     return;
   }
-  if (kind !== 'demo' && kind !== 'failed') { recvJob = null; return; }
+  const exfat = /^exfat/.test(kind), ext = exfat ? 'exfat' : 'p5z';
+  if (!['demo', 'failed', 'exfat', 'exfat-failed', 'exfat-not-game'].includes(kind)) { recvJob = null; return; }
   pairing.on = true;
   if (!pairing.code) pairing.code = mockCode();
-  const j = recvNewJob(kind === 'failed' ? 'Demo Damaged [PPSA09876].p5z' : 'Demo Game [PPSA09876].p5z', 18 * GB, 'usb0', 0);
-  j.demoFail = kind === 'failed';
+  const word = kind.endsWith('failed') ? 'Damaged' : kind === 'exfat-not-game' ? 'notgame' : 'Game';
+  const j = recvNewJob(`Demo ${word} [PPSA09876].${ext}`, 18 * GB, 'usb0', 0);
+  j.demoFail = kind.endsWith('failed');
   j.demo = true;
   recvTimer = setInterval(() => {
     if (j.state !== 'receiving') return clearInterval(recvTimer);
@@ -624,7 +668,7 @@ function recvGate(req) {
 }
 // maxpack_logic::receive::valid_name.
 function recvNameOk(name) {
-  return Buffer.byteLength(name) <= 200 && /^[^/\\:*?"<>|\u0000-\u001f\u007f-\u009f]+\.p5z$/i.test(name) && !/\.\./.test(name) && !name.startsWith('.')
+  return Buffer.byteLength(name) <= 200 && /^[^/\\:*?"<>|\u0000-\u001f\u007f-\u009f]+\.(p5z|exfat)$/i.test(name) && !/\.\./.test(name) && !name.startsWith('.')
     && !/[­؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]/.test(name);
 }
 // maxpack_logic::receive::valid_name and start_gate, in their order.
@@ -634,12 +678,12 @@ function recvStart(body) {
   if (!b || typeof b.name !== 'string' || typeof b.size !== 'number' || typeof b.drive !== 'string')
     return recvNo('bad_request', 400, 'expected {"name","size","drive"}');
   const { name, size, drive } = b;
-  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z file name');
-  if (size < 96) return recvNo('bad_size', 400, 'a .p5z is at least 96 bytes');
+  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z or .exfat file name');
+  if (size < (isExfatName(name) ? 1048576 : 96)) return recvNo('bad_size', 400, 'a .p5z is at least 96 bytes and an .exfat at least 1 MiB (1048576 bytes)');
   const d = RECV_DRIVES.find((x) => x.id === drive);
   if (!d) return recvNo('no_drive', 404, 'no such drive on the console');
   const dest = `${d.mount}/homebrew/${name}`;
-  if (received.has(dest) || games().some((g) => g.path === dest)) return recvNo('exists', 409, 'that .p5z is already there');
+  if (received.has(dest) || games().some((g) => g.path === dest)) return recvNo('exists', 409, 'a file of that name is already there');
   if (recvJob && recvJob.state === 'receiving' && recvSame(recvJob, name, drive) && recvJob.size === size) {
     recvJob.dataAt = Date.now();
     return [200, { id: recvJob.id, have: recvJob.have }];
@@ -680,7 +724,7 @@ function recvDiscard(body) {
   if (!b || typeof b.name !== 'string' || (b.drive !== undefined && typeof b.drive !== 'string'))
     return recvNo('bad_request', 400, 'expected {"name","drive"}');
   const name = b.name, drive = b.drive === undefined ? 'internal' : b.drive;
-  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z file name');
+  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z or .exfat file name');
   const d = RECV_DRIVES.find((x) => x.id === drive);
   if (!d) return recvNo('no_drive', 404, 'no such drive on the console');
   const same = recvJob && recvSame(recvJob, name, drive) ? recvJob : null;
@@ -746,13 +790,27 @@ function recvRoute(req, url, body, bytes) {
     if (j.state === 'paused') return recvNo('paused', 409, 'the receive is paused: start it again to go on', { reason: j.reason, have: j.have });
     if (j.state !== 'receiving') return recvNo('state', 409, `the receive is ${j.state}`);
     if (j.have !== j.size) return recvNo('incomplete', 409, `only ${j.have} bytes arrived`, { have: j.have });
+    // maxpack_logic::receive::parse_finish: none for an empty body, {} or "sha256": null; else 64 lowercase hex digits.
+    const noSha = () => recvNo('bad_sha256', 400, "an .exfat's finish carries {\"sha256\":\"<64 lowercase hex>\"}, the SHA-256 of the whole file");
+    let sha = null;
+    if (!/^[ \t\r\n\f]*$/.test(body)) {
+      let o;
+      try { o = JSON.parse(body); } catch (e) { o = undefined; }
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return recvNo('bad_request', 400, 'expected a JSON object {"sha256"} or no body');
+      if (o.sha256 !== undefined && o.sha256 !== null) {
+        if (typeof o.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(o.sha256)) return noSha();
+        sha = o.sha256;
+      }
+    }
+    if (isExfatName(j.name) && !sha) return noSha();
+    j.sha = sha;
     recvVerify(j);
     return [202, recvStatus(j)];
   }
   if (req.method === 'POST' && p === '/api/receive/cancel') return recvCancel(j);
   return recvNo('not_found', 404, 'no such route');
 }
-if (mock.receive === 'demo' || mock.receive === 'failed') recvDemo(mock.receive);
+if (mock.receive !== 'none') recvDemo(mock.receive);
 
 // ---- server ----
 // With Content-Length, as src/web.rs answers: the PC's mp_http client reads only that (or the close), never chunks,
@@ -816,7 +874,7 @@ http.createServer((req, res) => {
     }
     if (req.method === 'GET' && p === '/app-icon.png') return send(res, 200, 'image/png', fs.readFileSync(path.join(root, 'ps5/icon0.png')));
     if (p === '/mock') {
-      for (const k of ['waiting', 'job', 'last', 'update', 'update_fail', 'tls', 'tls_result', 'ampr_fail', 'image']) if (url.searchParams.has(k)) mock[k] = url.searchParams.get(k);
+      for (const k of ['waiting', 'job', 'last', 'update', 'update_fail', 'tls', 'tls_result', 'ampr_fail', 'image', 'image_verify']) if (url.searchParams.has(k)) mock[k] = url.searchParams.get(k);
       if (url.searchParams.has('empty')) mock.empty = url.searchParams.get('empty') === '1';
       if (url.searchParams.has('receive_delete_fail')) mock.receive_delete_fail = url.searchParams.get('receive_delete_fail') === '1';
       if (url.searchParams.has('receive_quiet_ms')) mock.receive_quiet_ms = Number(url.searchParams.get('receive_quiet_ms')) || 0;
