@@ -47,7 +47,8 @@ printf '%s\n' "${engine_libs[@]}" > "$eng/libs.txt"
 # src/installer.rs's side of it: the console's env and the ShadowMountPlus client (ps5/installer.c).
 "$cc" -O2 -Wall -Wextra -Werror -Ivendor/maxpack/src/core -Ivendor/maxpack/src/net \
   -Ivendor/maxpack/src/install -Ivendor/maxpack/src/web -c ps5/installer.c -o "$out/shim/installer.o"
-# src/verify.rs's and src/receive.rs's side of the console's verify of a .p5z: mp_verify_p5z with its progress hook.
+# src/verify.rs's and src/receive.rs's side of the console's verify of a .p5z and an .exfat: mp_verify_p5z with its
+# progress hook, and the SHA-256 of a whole .exfat with the engine's SHA (mp_sha256_*).
 "$cc" -O2 -Wall -Wextra -Werror -Ivendor/maxpack/src/core -Ivendor/maxpack/src/analyze -Ivendor/maxpack/src/pack \
   -Ivendor/maxpack/third_party/zstd/lib -c ps5/verify.c -o "$out/shim/verify.o"
 # src/image/probe.rs's side of an .exfat read without mounting it: the engine's exFAT reader (mp_source_open).
@@ -85,7 +86,9 @@ llvm-readelf -h -d "$out/maxpack.elf" > "$out/maxpack.elf.txt"
   echo
   echo "MaxPack engine vendor/maxpack $(cat vendor/maxpack/COMMIT), symbols in maxpack.elf (lld map):"
   # maxpack_image_open is ps5/image.c's own: mp_source_open is in the map from the engine's callers as well.
-  for sym in mp_api_call mp_inst_install mp_play_open mp_verify_p5z mp_p5z_verify_quick mp_source_open maxpack_image_open; do
+  # maxpack_sha256_file is ps5/verify.c's (the receive's SHA-256 of a whole .exfat): mp_sha256_* are the engine's too.
+  for sym in mp_api_call mp_inst_install mp_play_open mp_verify_p5z mp_p5z_verify_quick mp_source_open maxpack_image_open \
+    maxpack_sha256_file; do
     line=$(grep -E "[[:space:]]$sym\$" "$out/maxpack.map" | head -n 1 || true)
     [[ -n "$line" ]] || { echo "build.sh: $sym is not in maxpack.elf ($out/maxpack.map)" >&2; exit 1; }
     echo "$line" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g'

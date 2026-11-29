@@ -514,7 +514,8 @@ fn receive_route(state: &State, head: &str, method: &str, path: &str, query: &st
         ("GET", "/api/receive/drives") => rx::drives(state),
         ("POST", "/api/receive/start") => rx::start(state, body),
         ("GET", "/api/receive/status") => rx::status(query),
-        ("POST", "/api/receive/finish") => rx::finish(query),
+        // The contract's v4: the body carries the SHA-256 of the whole file (required for an .exfat).
+        ("POST", "/api/receive/finish") => rx::finish(query, body),
         ("POST", "/api/receive/cancel") => match maxpack_logic::receive::query_param(query, "id") {
             Some(id) if maxpack_logic::receive::valid_token(id) => rx::cancel(Some(id)),
             _ => maxpack_logic::receive::Refusal::BadRequest("expected ?id=<token>".into()).into(),

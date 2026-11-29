@@ -1,16 +1,22 @@
-//! Receive a `.p5z` from MaxPack on the PC (`maxpack send`; DESIGN.md "Receive from the PC", the shared contract):
-//! the `/api/receive/*` routes of the page's server, each behind the switch (Settings > "Receive games from the
-//! PC", `receive_from_pc`), the pairing code (`X-MaxPack-Code`, `receive_code`) and its lockout
-//! (maxpack_logic::receive::Lockout), besides the page's own Host and Origin checks. The bytes go only to
-//! `<drive>/homebrew/<name>.maxpack-recv` (a plain `.p5z` name, a drive the scan lists, never through a link),
-//! pwrite'd at the offset the receive has and flushed before each answer; `finish` runs the engine's quick verify
-//! on it (src/verify.rs `engine_quick`) on a thread of its own, and only a file that checks out is renamed to
-//! `<name>` for the library's next pass. One receive at a time, never beside another job of the engine
+//! Receive a `.p5z` or an `.exfat` from MaxPack on the PC (`maxpack send`; DESIGN.md "Receive from the PC", the
+//! shared contract, v4): the `/api/receive/*` routes of the page's server, each behind the switch (Settings >
+//! "Receive games from the PC", `receive_from_pc`), the pairing code (`X-MaxPack-Code`, `receive_code`) and its
+//! lockout (maxpack_logic::receive::Lockout), besides the page's own Host and Origin checks. The bytes go only to
+//! `<drive>/homebrew/<name>.maxpack-recv` (a plain `.p5z` or `.exfat` name, a drive the scan lists, never through a
+//! link), pwrite'd at the offset the receive has and flushed before each answer. `finish` checks what arrived on a
+//! thread of its own: a `.p5z` with the engine's quick verify (src/verify.rs `engine_quick`), against its own index;
+//! an `.exfat` by the SHA-256 of the whole file, read back with the engine's SHA (`engine_sha256`) and compared with
+//! the one the PC sent with the finish, then with the engine's exFAT reader for a game MaxPack plays (src/image.rs
+//! `read_game`). Only a file that checks out is renamed to `<name>` for the library's next pass (an `.exfat` keeps
+//! the SHA-256 it was sent with in its verify record). One receive at a time, never beside another job of the engine
 //! (src/jobs.rs). Nothing else is written.
+use crate::verify::Hashed;
 use crate::web::State;
 use maxpack_logic::inst::header;
 use maxpack_logic::job::Rate;
-use maxpack_logic::receive::{self as logic, Active, DriveFacts, PauseReason, Refusal, Start, StartFacts, State as Stage, VerifyProgress};
+use maxpack_logic::receive::{
+    self as logic, Active, DriveFacts, PauseReason, RecvKind, Refusal, Start, StartFacts, State as Stage, VerifyProgress,
+};
 use maxpack_logic::verify::QuickOutcome;
 use serde_json::{json, Value};
 use std::ffi::c_void;
@@ -58,6 +64,11 @@ struct Recv {
     stage: Stage,
     verify: Option<VerifyProgress>,
     error: Option<String>,
+    /// The SHA-256 of the whole file that the PC sent with its finish: an `.exfat`'s (a `.p5z` is checked against its
+    /// own index).
+    sha256: Option<String>,
+    /// Which check of an `.exfat` failed, for the page (`/api/state` `receive.failed_check`): "sha256" or "image".
+    failed_check: Option<&'static str>,
     /// A stop of its verify: Some(true) deletes the file (a cancel), Some(false) keeps it (Stop, or the payload
     /// quits: the receive pauses).
     stop: Option<bool>,
@@ -333,6 +344,8 @@ fn start_once(state: &State, req: &logic::StartReq, writer: bool) -> Option<Answ
             let now = crate::sys::uptime_ms();
             (r.stage, r.have, r.from, r.error, r.stop, r.verify) = (Stage::Receiving, have, have, None, None, None);
             (r.last_ms, r.data_ms, r.ended_ms, r.rate) = (now, now, None, Rate::default());
+            // Its finish sends the SHA-256 again.
+            (r.sha256, r.failed_check) = (None, None);
             return Some(ok(200, json!({"id": r.id, "have": have})));
         }
         Ok(Start::New { have }) => have,
@@ -357,8 +370,9 @@ fn start_once(state: &State, req: &logic::StartReq, writer: bool) -> Option<Answ
         if have > 0 { format!("resuming the file there at {have} bytes") } else { "from the start".into() });
     *g = Some(Recv {
         id: id.clone(), seq: SEQ.fetch_add(1, Ordering::Relaxed) + 1, name: req.name, drive: req.drive, mount, partial, dest,
-        size: req.size, have, from: have, stage: Stage::Receiving, verify: None, error: None, stop: None, started_ms: now,
-        last_ms: now, data_ms: now, gen: 0, paused_for: PauseReason::Idle, ended_ms: None, rate: Rate::default(),
+        size: req.size, have, from: have, stage: Stage::Receiving, verify: None, error: None, sha256: None, failed_check: None,
+        stop: None, started_ms: now, last_ms: now, data_ms: now, gen: 0, paused_for: PauseReason::Idle, ended_ms: None,
+        rate: Rate::default(),
     });
     Some(ok(200, json!({"id": id, "have": have})))
 }
@@ -582,8 +596,10 @@ pub fn status(query: &str) -> Answer {
     }
 }
 
-/// POST /api/receive/finish?id=<token>: every byte there (finish_check), the verify starts on its own thread: 202.
-pub fn finish(query: &str) -> Answer {
+/// POST /api/receive/finish?id=<token>, body `{"sha256":"<64 lowercase hex>"}` (the contract's v4: required for an
+/// `.exfat`, optional for a `.p5z`): every byte there (finish_check), then the body (maxpack_logic::receive::
+/// parse_finish), and the verify starts on its own thread: 202. A body refused leaves the receive as it is.
+pub fn finish(query: &str, body: &[u8]) -> Answer {
     let id = match id_of(query) {
         Ok(i) => i.to_string(),
         Err(r) => return r.into(),
@@ -593,6 +609,20 @@ pub fn finish(query: &str) -> Answer {
     let Some(r) = by_id(&mut g, &id) else { return Refusal::UnknownId.into() };
     if let Err(e) = logic::finish_check(r.stage, r.have, r.size) {
         return e.into();
+    }
+    // Start takes only .p5z and .exfat names; anything else would be checked as a .p5z, as before the v4.
+    let kind = logic::kind_of(&r.name).unwrap_or(RecvKind::P5z);
+    let sha = match logic::parse_finish(body, kind) {
+        Ok(s) => s,
+        Err(e) => {
+            log!("receive: {}: finish refused: {}", r.name, e.detail());
+            return e.into();
+        }
+    };
+    if kind == RecvKind::P5z && sha.is_some() {
+        log!("receive: {}: the PC sent a SHA-256; a .p5z is checked against its own index", r.name);
+    } else {
+        r.sha256 = sha;
     }
     r.stage = Stage::Verifying;
     r.verify = Some(VerifyProgress::default());
@@ -630,7 +660,34 @@ fn delete(partial: &Path) -> Result<(), String> {
     }
 }
 
-/// The verify's thread: the file flushed, the engine's quick verify, then the rename (OK) or the failure.
+/// What arrived and checked out, renamed to its name for the library's next pass: only onto nothing, then its folder
+/// flushed, and the receive is done. false when it could not be: the receive failed, and its error and the log say why.
+fn settle(r: &mut Recv, partial: &Path, dest: &Path) -> bool {
+    // Renamed only onto nothing. ponytail: checked, then renamed; a file put there in between is replaced
+    // (rename(2) has no no-replace flag here, and exFAT has no link(2) to do it with).
+    if fs::symlink_metadata(dest).is_ok() {
+        r.stage = Stage::Failed;
+        r.error = Some(format!("{} appeared meanwhile: what arrived stays as {}", dest.display(), partial.display()));
+        log!("receive: {}: {}", r.name, r.error.as_deref().unwrap_or(""));
+        return false;
+    }
+    if let Err(e) = fs::rename(partial, dest) {
+        r.stage = Stage::Failed;
+        r.error = Some(format!("rename {} to {}: {e}", partial.display(), dest.display()));
+        log!("receive: {}: {}", r.name, r.error.as_deref().unwrap_or(""));
+        return false;
+    }
+    if let Some(dir) = dest.parent() {
+        if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
+            log!("receive: fsync {}: {e} (the rename may not be on the disk yet)", dir.display());
+        }
+    }
+    r.stage = Stage::Done;
+    true
+}
+
+/// The verify's thread: the file flushed, then checked by its kind (a `.p5z` by the engine's quick verify, an
+/// `.exfat` by `exfat_received`), then the rename (OK) or the failure.
 fn verify_received(id: &str) {
     let Some((partial, dest, name, t0)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.partial.clone(), r.dest.clone(), r.name.clone(), r.started_ms))
     else { return };
@@ -639,6 +696,10 @@ fn verify_received(id: &str) {
         log!("receive: fsync {}: {e}", partial.display());
     }
     let before = fs::metadata(&partial).ok();
+    if logic::kind_of(&name) == Some(RecvKind::Exfat) {
+        exfat_received(id, &partial, &dest, &name, t0, before);
+        return;
+    }
     let outcome = crate::verify::engine_quick(&partial, on_verify, verify_stopped, std::ptr::null_mut());
     let mut g = recv();
     let Some(r) = g.as_mut().filter(|r| r.id == id) else { return };
@@ -648,26 +709,9 @@ fn verify_received(id: &str) {
     match outcome {
         Ok(QuickOutcome::Checked(q)) if q.ok && q.nbad == 0 && r.stop.is_none() => {
             r.verify = Some(logic::verify_progress(&q));
-            // Renamed only onto nothing. ponytail: checked, then renamed; a file put there in between is replaced
-            // (rename(2) has no no-replace flag here, and exFAT has no link(2) to do it with).
-            if fs::symlink_metadata(&dest).is_ok() {
-                r.stage = Stage::Failed;
-                r.error = Some(format!("{} appeared meanwhile: what arrived stays as {}", dest.display(), partial.display()));
-                log!("receive: {name}: {}", r.error.as_deref().unwrap_or(""));
+            if !settle(r, &partial, &dest) {
                 return;
             }
-            if let Err(e) = fs::rename(&partial, &dest) {
-                r.stage = Stage::Failed;
-                r.error = Some(format!("rename {} to {}: {e}", partial.display(), dest.display()));
-                log!("receive: {name}: {}", r.error.as_deref().unwrap_or(""));
-                return;
-            }
-            if let Some(dir) = dest.parent() {
-                if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
-                    log!("receive: fsync {}: {e} (the rename may not be on the disk yet)", dir.display());
-                }
-            }
-            r.stage = Stage::Done;
             log!("receive: {name}: checks out ({} volumes and {} files, {} MB read) in {secs} s in all: now {}", q.volumes,
                 q.files, q.bytes / 1_000_000, dest.display());
             drop(g);
@@ -693,16 +737,88 @@ fn verify_received(id: &str) {
             FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.clone());
             log!("receive: {name}: could not be verified: {}; it stays as {}", r.error.as_deref().unwrap_or(""), partial.display());
         }
-        // Stopped: Delete removes what arrived; Stop or a quit keeps it (paused: a send again verifies it again).
-        _ if r.stop == Some(true) => {
-            r.stage = Stage::Cancelled;
-            r.error = delete(&partial).err();
-            match &r.error {
-                None => log!("receive: {name}: cancelled while verifying; deleted {}", partial.display()),
-                Some(e) => log!("receive: {name}: cancelled while verifying, but delete {}: {e}: it stays", partial.display()),
+        _ => stopped(r, &partial),
+    }
+}
+
+/// A verify that stopped: Delete removes what arrived; Stop or a quit keeps it (paused: a send again verifies it again).
+fn stopped(r: &mut Recv, partial: &Path) {
+    if r.stop == Some(true) {
+        r.stage = Stage::Cancelled;
+        r.error = delete(partial).err();
+        match &r.error {
+            None => log!("receive: {}: cancelled while verifying; deleted {}", r.name, partial.display()),
+            Some(e) => log!("receive: {}: cancelled while verifying, but delete {}: {e}: it stays", r.name, partial.display()),
+        }
+    } else {
+        pause(r, PauseReason::Stopped, None, "stopped while verifying");
+    }
+}
+
+/// The check of an `.exfat` that arrived (Ruling R10), once it is on the disk: the SHA-256 of the whole file, read
+/// back with the engine's SHA (it must be exactly the receive's size), against the one the PC sent with the finish;
+/// then the game in it, read now with the engine's exFAT reader (src/image.rs `read_game`: the rule the scan plays it
+/// by). What does not match fails the receive and says which check (`failed_check`): the file stays as
+/// `<name>.maxpack-recv`, and the next start of it begins from 0 (FAILED).
+fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, before: Option<fs::Metadata>) {
+    let Some((size, sent)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.size, r.sha256.clone())) else { return };
+    let hashed = match &sent {
+        Some(_) => crate::verify::engine_sha256(partial, size, on_verify, verify_stopped, std::ptr::null_mut()),
+        // Never: finish refuses an .exfat without one.
+        None => Err("the PC sent no SHA-256 of the whole file".into()),
+    };
+    let verdict = match (&hashed, &sent) {
+        (Ok(Hashed::Sha256(found)), Some(sent)) => Some(logic::sha_verdict(name, size, sent, found)),
+        _ => None,
+    };
+    // Only once the bytes are the PC's, and not after a stop; read without RECV held.
+    let game = match &verdict {
+        Some(Ok(_)) if verify_stopped(std::ptr::null_mut()) == 0 => Some(crate::image::read_game(partial)),
+        _ => None,
+    };
+    let mut g = recv();
+    let Some(r) = g.as_mut().filter(|r| r.id == id) else { return };
+    let now = crate::sys::uptime_ms();
+    r.ended_ms = Some(now);
+    let secs = (now - t0) / 1000;
+    match (hashed, verdict, game) {
+        (Err(why), _, _) if r.stop.is_none() => {
+            (r.stage, r.error) = (Stage::Failed, Some(why));
+            FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
+            log!("receive: {name}: could not be verified: {}; it stays as {}", r.error.as_deref().unwrap_or(""), partial.display());
+        }
+        // Not the PC's bytes (Ruling R11): the one file the status lists, with what was sent and what was found.
+        (_, Some(Err((v, e))), _) if r.stop.is_none() => {
+            (r.stage, r.verify, r.error, r.failed_check) = (Stage::Failed, Some(v), Some(e), Some("sha256"));
+            FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
+            log!("receive: {name}: damaged: {}; it stays as {}", r.error.as_deref().unwrap_or(""), partial.display());
+        }
+        // The PC's bytes, but no game MaxPack plays: nothing bad in the status, the error says what does not match.
+        (_, Some(Ok(v)), Some(Err(why))) if r.stop.is_none() => {
+            r.error = Some(format!("it is not a game image MaxPack can play: {why}"));
+            (r.stage, r.verify, r.failed_check) = (Stage::Failed, Some(v), Some("image"));
+            FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
+            log!("receive: {name}: not a game image MaxPack can play: {why}; it stays as {}", partial.display());
+        }
+        (_, Some(Ok(v)), Some(Ok(tid))) if r.stop.is_none() => {
+            r.verify = Some(v);
+            if !settle(r, partial, dest) {
+                return;
+            }
+            log!("receive: {name}: checks out (the whole file's SHA-256 is the PC's, {} MB hashed {}; a game of {tid} inside) in \
+                {secs} s in all: now {}", size / 1_000_000, crate::verify::sha_how(), dest.display());
+            drop(g);
+            // The sheet shows it as checked by its whole SHA-256, which stays with the file (Ruling R12).
+            if let (Some(m), Some(sent)) = (before, sent) {
+                use std::os::unix::fs::MetadataExt;
+                crate::verify::remember(dest, maxpack_logic::verify::sha_record(&sent, true, name, m.len(), m.mtime(),
+                    crate::verify::now_secs()));
+            }
+            if let Some(s) = STATE.get() {
+                s.wake();
             }
         }
-        _ => pause(r, PauseReason::Stopped, None, "stopped while verifying"),
+        _ => stopped(r, partial),
     }
 }
 
@@ -944,6 +1060,8 @@ pub fn json() -> Value {
         // What stopped it (paused), what failed (failed), or why what arrived is still there (cancelled: the delete
         // failed); null for a cancel that deleted it.
         "error": r.error,
+        // Which check of an .exfat failed (failed): "sha256" or "image"; null otherwise. The PC's status has no such key.
+        "failed_check": if r.stage == Stage::Failed { r.failed_check } else { None },
         "elapsed_ms": r.ended_ms.unwrap_or(now).saturating_sub(r.started_ms),
     })
 }

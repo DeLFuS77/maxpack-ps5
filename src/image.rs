@@ -6,7 +6,7 @@
 //! Ported from Kraken Mount v0.4.2 src/image.rs (sakulsol, quer3q), itself a port of ShadowMountPlus sm_image.c / sm_mount_device.c.
 mod probe;
 
-pub use probe::{end_probe_pass, probe, Probe, ProbeError};
+pub use probe::{end_probe_pass, probe, read_game, Probe, ProbeError};
 
 use std::collections::HashSet;
 use std::ffi::CString;

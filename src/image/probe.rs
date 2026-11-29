@@ -2,7 +2,8 @@
 //! src/core/mp_source.h, linked by ps5/build.sh): its boot sector checked first (maxpack_logic::images::boot_check),
 //! then its file list, the game folder in it (`game_of`), that folder's param.json and how it is packed. Each result
 //! is kept pass by pass while the file's size and mtime stay (maxpack_logic::images::ProbeMemo): a refusal of the
-//! engine only once the next pass gives it again, and never an I/O error, which is tried again next pass.
+//! engine only once the next pass gives it again, and never an I/O error, which is tried again next pass. The receive's
+//! check of an `.exfat` that arrived (`read_game`) reads it the same way, now, and keeps nothing.
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read};
@@ -91,6 +92,18 @@ pub fn probe(image: &Path, size: u64, mtime: i64) -> Result<Probe, ProbeError> {
 /// still being written, excluded) is read again when it is back.
 pub fn end_probe_pass() {
     memo().end_pass();
+}
+
+/// The title id of the game in the `.exfat` at `image`, read now and never from the memo (the receive's check of what
+/// arrived, Ruling R10): its boot sector, the engine's reader, the game folder by the rule the scan plays it by
+/// (`game_of`, one folder down too) and a param.json with a valid title id. Err says what does not match: the
+/// probe's refusal or the engine's reason, the I/O error, or the param.json's.
+pub fn read_game(image: &Path) -> Result<String, String> {
+    match read(image) {
+        Ok(Probed::Game(p)) => crate::scan::parse_param(&p.param).map(|(tid, _, _)| tid).map_err(|e| e.to_string()),
+        Ok(Probed::Refused(_, why) | Probed::Engine(_, why)) => Err(why),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn verdict(probed: Probed<Probe>) -> Result<Probe, ProbeError> {

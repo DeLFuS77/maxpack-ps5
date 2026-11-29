@@ -6,7 +6,8 @@
 //! (mp_verify_p5z, what `maxpack verify` runs on the PC) with THREADS threads. One console job at a time
 //! (src/jobs.rs), never started while any game runs. What it found goes to `/data/maxpack/verified.json`
 //! (maxpack_logic::verify::Store, by path): the sheet and the report show it while the file is the one verified.
-//! The receive from the PC (src/receive.rs) runs the same quick verify through `engine_quick`.
+//! The receive from the PC (src/receive.rs) runs the same quick verify of a `.p5z` through `engine_quick`, and hashes a
+//! whole `.exfat` through `engine_sha256`.
 use crate::web::State;
 use maxpack_logic::job::Rate;
 use maxpack_logic::verify::{self as logic, Facts, Kind, QuickOutcome, Record, Refusal, Store};
@@ -41,6 +42,12 @@ extern "C" {
     fn maxpack_verify_quick(p5z: *const c_char, progress: Option<QuickProgressFn>, cancel: Option<QuickCancelFn>,
         ctx: *mut c_void) -> *mut c_char;
     fn maxpack_verify_free(p: *mut c_char);
+    // ps5/verify.c: the engine's SHA-256 of the whole file (exactly size bytes): 0 with 64 lowercase hex digits and a
+    // NUL in hex, -1 with the reason in err, -2 when cancel said stop.
+    fn maxpack_sha256_file(path: *const c_char, size: u64, progress: Option<QuickProgressFn>, cancel: Option<QuickCancelFn>,
+        ctx: *mut c_void, hex: *mut c_char, err: *mut c_char, errlen: usize) -> c_int;
+    // ps5/verify.c: 1 when the engine's SHA-256 runs on the CPU's SHA instructions.
+    fn maxpack_sha256_accel() -> c_int;
 }
 
 /// The engine's threads for a full verify: as the test compression found, 5 is what the payload gets of the console.
@@ -300,6 +307,48 @@ pub fn engine_quick(path: &Path, progress: QuickProgressFn, cancel: QuickCancelF
     let text = unsafe { CStr::from_ptr(json) }.to_string_lossy().into_owned();
     unsafe { maxpack_verify_free(json) };
     logic::parse_quick(&text)
+}
+
+/// What the engine's SHA-256 of a whole file gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hashed {
+    /// 64 lowercase hex digits.
+    Sha256(String),
+    /// The cancel said stop before the end.
+    Cancelled,
+}
+
+/// The SHA-256 of the whole file at `path`, which must be exactly `size` bytes, read in 4 MiB pieces with the engine's
+/// SHA (ps5/verify.c `maxpack_sha256_file`): Err with why it could not be had (open, read, another size, out of
+/// memory). `progress` gets the bytes read, `cancel` is asked before each piece; both get `ctx`. It touches no global
+/// of the engine, so it needs no reset.
+pub fn engine_sha256(path: &Path, size: u64, progress: QuickProgressFn, cancel: QuickCancelFn, ctx: *mut c_void) -> Result<Hashed, String> {
+    let c = CString::new(path.as_os_str().as_bytes()).map_err(|_| "NUL in the path".to_string())?;
+    let mut hex = [0 as c_char; 65];
+    let mut err = [0 as c_char; ERR_LEN];
+    // SAFETY: a NUL-terminated path, a 65-byte hex buffer and an err buffer of err.len() bytes, all outliving the call;
+    // the callbacks are thread-safe and only called during it.
+    let rc = unsafe {
+        maxpack_sha256_file(c.as_ptr(), size, Some(progress), Some(cancel), ctx, hex.as_mut_ptr(), err.as_mut_ptr(), err.len())
+    };
+    match rc {
+        0 => {
+            let digest: String = hex.iter().take_while(|&&c| c != 0).map(|&c| char::from(c as u8)).collect();
+            if digest.len() == 64 && digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                Ok(Hashed::Sha256(digest))
+            } else {
+                Err(format!("the engine's SHA-256 does not read: {digest:?}"))
+            }
+        }
+        -2 => Ok(Hashed::Cancelled),
+        _ => Err(err_text(&err)),
+    }
+}
+
+/// How the engine's SHA-256 runs on this console, for the log (the console test checks it).
+pub fn sha_how() -> &'static str {
+    // SAFETY: a plain query (the engine decides it once).
+    if unsafe { maxpack_sha256_accel() } != 0 { "on the CPU's SHA instructions" } else { "with the portable SHA-256 code" }
 }
 
 /// The engine's full verify of `path` (ps5/verify.c). Ok(counts) when it could check, Err(reason) when not

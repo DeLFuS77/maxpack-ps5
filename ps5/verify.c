@@ -1,12 +1,16 @@
 /* The console's verify of a .p5z for src/verify.rs and src/receive.rs: the MaxPack engine's quick verify
  * (mp_p5z_verify_quick, `maxpack verify --quick`), its report as JSON, and its own full verify (mp_verify_p5z,
- * what `maxpack verify` runs on the PC) with the engine's progress hook and cancel flag. C does the calls so Rust
- * never mirrors the layout of mp_err, mp_qv_report, mp_verify_result or mp_progress_hook. */
+ * what `maxpack verify` runs on the PC) with the engine's progress hook and cancel flag. It also serves the
+ * receive's check of an .exfat: the SHA-256 of the whole file, with the engine's SHA (mp_sha256_*). C does the
+ * calls so Rust never mirrors the layout of mp_err, mp_qv_report, mp_verify_result, mp_progress_hook or
+ * mp_sha256. */
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "mp_hash.h"
 #include "mp_pack.h"
 #include "mp_parallel.h"
 #include "mp_verify_quick.h"
@@ -91,6 +95,69 @@ char *maxpack_verify_quick(const char *p5z, maxpack_quick_progress progress, max
 }
 
 void maxpack_verify_free(char *p) { free(p); }
+
+/* The pieces maxpack_sha256_file reads, as the quick verify's. */
+#define SHA_PIECE ((size_t)4 << 20)
+
+/* The SHA-256 of the whole file at path, which must be exactly size bytes, read in 4 MiB pieces with the engine's
+ * SHA (mp_sha256_*). Returns 0 with 64 lowercase hex digits and a NUL in hex; -1 with the reason in err (open, read,
+ * another size, out of memory); -2 when cancel said stop. progress and cancel as maxpack_verify_quick's. No engine global. */
+int maxpack_sha256_file(const char *path, uint64_t size, maxpack_quick_progress progress, maxpack_quick_cancel cancel,
+                        void *ctx, char hex[65], char *err, size_t errlen) {
+    if (hex) hex[0] = 0;
+    if (err && errlen) err[0] = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        if (err && errlen) snprintf(err, errlen, "cannot open %s: %s", path, strerror(errno));
+        return -1;
+    }
+    uint8_t *buf = malloc(SHA_PIECE);
+    if (!buf) {
+        fclose(f);
+        if (err && errlen) snprintf(err, errlen, "out of memory");
+        return -1;
+    }
+    mp_sha256 s;
+    mp_sha256_init(&s);
+    uint64_t done = 0;
+    int rc = 0;
+    /* Until EOF: a file longer than size is read whole too, and said so below. */
+    for (;;) {
+        if (cancel && cancel(ctx)) {
+            rc = -2;
+            break;
+        }
+        size_t n = fread(buf, 1, SHA_PIECE, f);
+        if (n) {
+            mp_sha256_update(&s, buf, n);
+            done += n;
+            if (progress) progress(ctx, done, size);
+        }
+        if (n < SHA_PIECE) {
+            if (ferror(f)) {
+                if (err && errlen) snprintf(err, errlen, "cannot read %s: %s", path, strerror(errno));
+                rc = -1;
+            }
+            break;
+        }
+    }
+    free(buf);
+    fclose(f);
+    if (rc != 0) return rc;
+    if (done != size) {
+        if (err && errlen) snprintf(err, errlen, "the file is %llu bytes, not %llu", (unsigned long long)done,
+                                    (unsigned long long)size);
+        return -1;
+    }
+    if (progress) progress(ctx, done, size);
+    uint8_t d[32];
+    mp_sha256_final(&s, d);
+    if (hex) mp_sha256_hex(d, hex);
+    return 0;
+}
+
+/* mp_sha256_accel: 1 when the engine's SHA-256 runs on the CPU's SHA instructions, 0 on its portable code. */
+int maxpack_sha256_accel(void) { return mp_sha256_accel(); }
 
 /* What mp_verify_result counts (its own struct, not the engine's). */
 typedef struct {
