@@ -1080,7 +1080,7 @@ http.createServer((req, res) => {
         return json(res, 403, { ok: false, code: 'forbidden', detail: 'request refused: only the MaxPack page is accepted' });
       // src/web.rs: a job of the installer waits for the console's own (maxpack_logic::job::blocks_installer).
       if (['install', 'verify', 'uninstall'].includes(p.slice('/api/inst/'.length)) && consoleBusy())
-        return json(res, 409, { ok: false, code: 'console_busy', detail: 'a .p5z is being verified or a game is arriving from the PC' });
+        return json(res, 409, { ok: false, code: 'console_busy', detail: 'a .p5z or an .exfat is being verified or a game is arriving from the PC' });
       const out = instPost(p.slice('/api/inst/'.length), body);
       return out ? json(res, 200, out) : send(res, 404, 'text/plain', 'not found');
     }

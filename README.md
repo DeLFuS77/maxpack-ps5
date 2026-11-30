@@ -31,10 +31,11 @@
   black screen or stalls while checking add-ons ([more](#fakelib-per-game)).
 - **Recommended settings**, new in 1.0.2: a game known to need a Fakelib mode gets it by itself, and a game
   that takes minutes on a black screen says so when it starts ([more](#recommended-settings)).
-- **Games sent from the PC**, new in 1.1.0: MaxPack for the PC sends a `.p5z` straight to a drive of the
-  console, which checks it as it arrives ([more](#send-games-from-the-pc-checked-when-they-arrive)).
-- **Verify on the console**, new in 1.1.0: a `.p5z` game's sheet checks the file against the SHA-256 it was
-  written with ([more](#check-a-p5z-on-the-console)).
+- **Games sent from the PC**, new in 1.1.0 (the `.exfat` images too, new in 1.2.0): MaxPack for the PC sends a
+  `.p5z` or an `.exfat` straight to a drive of the console, which checks it as it arrives
+  ([more](#send-games-from-the-pc-checked-when-they-arrive)).
+- **Verify on the console**, new in 1.1.0 (the `.exfat` images too, new in 1.2.0): a `.p5z` or an `.exfat` game's
+  sheet checks the file ([more](#check-a-p5z-or-an-exfat-on-the-console)).
 
 > [!NOTE]
 > **Status: early release, help us test.** MaxPack 1.1.0 is the current release (1.0.0 was the first public one). It has
@@ -335,18 +336,22 @@ The whole flow, from packing on the PC:
   by default, and another device on the network can only turn it off.
 - **Send** with `maxpack send "<game>.p5z" <PS5 IP> --code <code> [--drive usb0]` on the PC. The `.p5z` goes to
   `homebrew/` on the drive you pick, and a banner on the console shows its progress and speed.
+- **An `.exfat` image too**, new in 1.2.0: the same command takes an image made by `maxpack pack --exfat` (or by
+  another tool; at least 1 MiB). The PC sends the SHA-256 of the whole file with its finish.
 - **Checked on arrival:** the console reads what arrived and checks each volume and loose file against the SHA-256
-  the `.p5z` was written with. A copy that checks out shows up in the library; one that does not stays aside as
-  `<name>.maxpack-recv`, and the banner says what does not match.
+  the `.p5z` was written with. An `.exfat` is read back whole and hashed on the console's SHA instructions: it must
+  match the SHA-256 the PC sent, and hold a game MaxPack can play. A copy that checks out shows up in the library;
+  one that does not stays aside as `<name>.maxpack-recv`, and the banner says what does not match (a damaged file
+  is sent again from the start).
 - **Cut short?** Run the same command again: it goes on where it was, also after a restart of the console. When you
   cancel a send on the PC, the console keeps what arrived and lets go of it at once; a send that vanishes (the PC
   turned off) pauses after 10 minutes. **Stop** on the console keeps what arrived too, **Delete what arrived** (it asks
   first) removes it, and Settings lists what sends left behind. MaxPack on the PC can delete what a send left too
   (`maxpack send --discard`), also when the drive is full.
 - **Safe by default:** without the code nothing is written; wrong codes lock the sender out for a minute; only a plain
-  `.p5z` name is taken, and only into a drive's `homebrew/`.
+  `.p5z` or `.exfat` name is taken, and only into a drive's `homebrew/`.
 
-### Check a `.p5z` on the console
+### Check a `.p5z` or an `.exfat` on the console
 
 - On a `.p5z` game's sheet, **Verify quickly** reads the file at the speed of the drive and checks each volume and
   loose file against its SHA-256: it finds a copy that was cut short or damaged. **Verify fully** also unpacks every
@@ -354,6 +359,10 @@ The whole flow, from packing on the PC:
 - The sheet keeps the result with its date. If something is damaged it says what, and to repair the file on the PC
   with its repair data (PAR2) or copy it again. **Copy report** includes the result without naming any file of the
   game. A verify waits while a game runs, an install runs or a game arrives from the PC.
+- **An `.exfat` game** (new in 1.2.0) is checked without mounting it. An image that was sent from the PC is checked
+  whole against the SHA-256 it was sent with, which stays with the file. One made by MaxPack is checked file by file
+  against its `maxpack.sums`, and **Verify fully** also unpacks the dump's files. An image from another tool that was
+  copied by hand has neither, so it cannot be verified.
 
 ### Settings, with secure self-update
 
@@ -598,6 +607,7 @@ is where it stands:
 | Playing `.exfat` images | Done; to be tested on a PS5 (13.60) with the console checklist, section 14. |
 | Fakelib per game | Done and tested on the PC. Game C reached its menu with the same `fakelib/` that **Off** makes, set up by hand during the tests. |
 | Recommended settings | Done and tested on the PC (the list's checks and the precedence in `cargo test`, the page in the mock); its pass through the console checklist (section 10) is still to do. |
+| Receiving and verifying `.exfat` images | Done; to be tested on a PS5 (13.60) with the console checklist, section 15. |
 | Receiving a `.p5z` from the PC | **Tested on a real PS5** (firmware 13.60): two `.p5z` of 7.5 GB and 35.5 GB arrived over the console's Wi-Fi at about 24 MB/s, checked out in 42 s and 3 min 36 s and showed up in the library; the one whose game runs on that firmware started from it. A send by cable is still to measure. |
 | Verify on the console | **Tested on a real PS5**: **Verify quickly** read a 35.5 GB `.p5z` from the internal SSD in about 3 minutes (about 180 MB/s). |
 | The library, Play, hide, Copy report, installer, excluded paths, living with ShadowMountPlus and Kraken Mount, the tile, the self-update | Done and tested on the PC; their pass through the console checklist is still under way. |

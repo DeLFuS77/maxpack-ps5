@@ -642,7 +642,7 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
         ("POST", p) if p.starts_with("/api/delete/") => delete(state, &p["/api/delete/".len()..], body),
         ("POST", p) if p.starts_with("/api/launch/") => launch(state, &p["/api/launch/".len()..]),
         ("POST", "/api/eject") => eject(state, body),
-        // "Verify fully" on a .p5z game's sheet (src/verify.rs).
+        // "Verify quickly" and "Verify fully" on a .p5z or an .exfat game's sheet (src/verify.rs): cancel.
         ("POST", "/api/verify/cancel") => {
             if crate::verify::cancel() { no_content() } else { reply(409, "text/plain", "no verify is running") }
         }
@@ -708,7 +708,7 @@ fn installer(state: &State, head: &str, method: &str, target: &str, body: &[u8],
         let Some(g) = crate::jobs::hold_off() else {
             log!("installer: {path} refused: a verify or a receive from the PC runs on the console");
             let body = serde_json::json!({"ok": false, "code": "console_busy",
-                "detail": "a .p5z is being verified or a game is arriving from the PC"}).to_string();
+                "detail": "a .p5z or an .exfat is being verified or a game is arriving from the PC"}).to_string();
             return reply(409, "application/json", body);
         };
         Some(g)
@@ -1586,8 +1586,8 @@ fn eject(state: &State, body: &[u8]) -> Reply {
         return reply(409, "text/plain", "a game is running");
     }
     if crate::verify::uses(Path::new(&path)) {
-        log!("eject {path}: refused: a .p5z on it is being verified");
-        return reply(409, "text/plain", "a .p5z on this drive is being verified");
+        log!("eject {path}: refused: a .p5z or an .exfat on it is being verified");
+        return reply(409, "text/plain", "a .p5z or an .exfat on this drive is being verified");
     }
     if crate::receive::uses(Path::new(&path)) {
         log!("eject {path}: refused: a game from the PC is arriving on it");

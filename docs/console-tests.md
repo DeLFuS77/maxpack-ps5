@@ -9,7 +9,8 @@ Where to look:
   `kind == "p5z"` for a `.p5z`, and `error_code` and `missing_bytes` if it does not fit; `hidden`,
   `crash` and `rebuild_queued`; `verified` for a `.p5z`), `images` and `unplayable` (the `.p5z` files that cannot
   be played), `verify` (a verify on the console, section 12), `receive` and `pairing` (a game from the PC, 13), and the
-  `.exfat` images (section 14: `kind == "exfat"`, `image`, `held_by`, and `code` and `detail` in `images`);
+  `.exfat` images (section 14: `kind == "exfat"`, `image`, `held_by`, and `code` and `detail` in `images`; section
+  15: `receive.failed_check` and, in `verified`, `kind == "exfat_sha256"` for an image checked by its whole file);
 - a game's report, `http://<console-ip>:8095/api/report/<TITLE_ID>` (section 7);
 - the installer's state, `http://<console-ip>:8095/api/inst/state`: `job`, `pending`, `installed`
   and `last`;
@@ -96,7 +97,7 @@ one game of each kind of source: an unpacked folder, one packed with zstd, one w
   - Put `/system_ex/app` (or `/`) in "Scan paths" and press "Save". Expected: "Save failed: MaxPack
     never scans /system_ex/app: ...", and `config.toml` does not change.
   - In Settings, "About" names MaxPack, Kraken Mount (quer3q), ampr-emu-ng, ShadowMountPlus, dlc_emu,
-    pgo_stub, ps5-payload-sdk, zstd, zlib, GPL-3.0-or-later and "no warranty".
+    pgo_stub, ps5-payload-sdk, ps5upload, zstd, zlib, LZ4, GPL-3.0-or-later and "no warranty".
 - [ ] **B.11. Start from the MaxPack tile.** Stop MaxPack from its page ("Stop MaxPack") and open the
   MaxPack tile (`MXPK00001`) on the home screen.
   - Expected: the page comes up at once (the saved one), says "Starting MaxPack..." and in a few
@@ -939,7 +940,7 @@ Note for each test the size of the `.p5z`, the time and the MB/s the sheet shows
   - While a verify runs: start an install in the Install tab. Expected: "MaxPack is verifying a .p5z or
     receiving a game from the PC: try again when it ends." Delete the game from its sheet. Expected: refused
     ("the game is being verified"). Unmount the USB drive. Expected: refused, and the log says `eject
-    /mnt/usbN: refused: a .p5z on it is being verified`.
+    /mnt/usbN: refused: a .p5z or an .exfat on it is being verified`.
   - Open another `.p5z` game's sheet while one verifies. Expected: "Another .p5z is being verified: <path>." and
     its buttons off.
 
@@ -1099,10 +1100,13 @@ sector S unit 0x10000)`, `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>` and
     (check the mount in ShadowMountPlus's own page or log), and the title gets no overlay of MaxPack's when it is
     launched from the other tool's tile.
   - Two things are expected here too:
-    - When MaxPack starts again, it releases its own mount of that image, left from 14.2: the log has
-      `/mnt/maxpack/<name>: released` in that first pass. That mount was MaxPack's, not ShadowMountPlus's.
-    - If ShadowMountPlus released its own mount when it stopped, nobody holds the image any more: MaxPack mounts it
-      and plays it as in 14.2, with no error. The held case cannot be shown this way then; note it.
+    - Only in the held case, when MaxPack starts again it releases its own mount of that image, left from 14.2: the
+      log has `/mnt/maxpack/<name>: released` in that first pass. That mount was MaxPack's, not ShadowMountPlus's.
+      In any other case there is no `released` line for it: MaxPack reuses its own mount, and the log has
+      `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>`.
+    - If ShadowMountPlus released its own mount when it stopped, nobody holds the image any more: MaxPack reuses or
+      mounts it and plays it as in 14.2, with no error and no `released` line. The held case cannot be shown this
+      way then; note it.
   - Reboot the console and start MaxPack alone. Expected: it plays the image (14.1).
 - [ ] **14.4. An image from another tool**, if you have one.
   - An `.exfat` made by Dump Forge, ps5upload or Alembic (or one a ShadowMountPlus user has), in a scan root.
@@ -1128,7 +1132,12 @@ sector S unit 0x10000)`, `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>` and
     /mnt/maxpack/<name>; mounting it again` (or `<image>: /mnt/maxpack/<name>: ...; releasing the dead mount`),
     then `/mnt/maxpack/<name>: released` and a new `mounted` line; the game starts from its tile. (If a pass ran
     while the drive was out, it was released as above: fine too.) If no new `mounted` line comes and the game does
-    not start, note it, with the log.
+    not start, note it, with the log. A replugged drive is told from the old one by the device id among the stamps
+    of the mount, so this works only if the console gives the drive a new device id when it comes back: note it if
+    the mount is reused (a `reusing` line) while the game does not start.
+  - If the drive comes back at another mount point (for example `/mnt/usb1` instead of `/mnt/usb0`), the image is
+    at another path. Expected: the old mount is released and the image is mounted again from its new path (a new
+    `mounted` line), and the game starts. Note which mount point you had before and after, and the log.
 - [ ] **14.9. Images MaxPack does not play.**
   - On a scan drive put these, each with a different name:
     - another format renamed: copy a `.pkg` or a `.p5z` and rename the copy to `<name>.exfat`;
@@ -1158,4 +1167,89 @@ sector S unit 0x10000)`, `<image>: reusing /dev/lvdN on /mnt/maxpack/<name>` and
     mounted image game idle, with no game running, for three scan passes (`scan_interval_seconds` each, 60 s by
     default: about 3 minutes), then read the log again from that line on.
   - Expected: no line with `released` or `mounted` (`/mnt/maxpack/<name>: released`, `<image>: mounted ...`) for that
-    image in those passes: the console itself does not change the image's date. (If it remounts every pass, note it: the mount's date check would then need a different rule.)
+    image in those passes: the console itself does not change the image's date, size or device (the stamp of a
+    mount holds all three). (If it remounts every pass, note it: the mount's date check would then need a different rule.)
+
+## 15. Receive and verify .exfat images
+
+With a build of this version (Settings > About says 1.2.0), the pairing code (13.2), a PC with MaxPack 1.3.0, which
+sends `.exfat` images, and a game packed as an image with `maxpack pack <dump> --exfat`. For 15.6, optionally, an
+image of another tool. Note the firmware and the drive. In the commands, `<ip>` is the console's IP and `<code>` the
+pairing code. The sheet's lines are on the game's sheet; the log lines are in `/data/maxpack/maxpack.log`.
+
+- [ ] **15.1. Send an image.**
+  - Send an image made by `maxpack pack <dump> --exfat` to the internal drive: `maxpack send "<image>.exfat" <ip>
+    --code <code>` (or the Console tab of MaxPack on the PC).
+  - Expected: the banner "Receiving <name> from the PC ...", then "Checking <name> as it arrived: N %, M MB/s.", then
+    "<name> arrived and checks out: ...". The log has `receive: <name>: checks out (the whole file's SHA-256 is the
+    PC's, N MB hashed on the CPU's SHA instructions; a game of <TID> inside) in S s in all: now <path>`. If it says
+    "with the portable SHA-256 code" instead, note it: the check is then much slower. The game shows up in the library
+    and is mounted and played as in 14.1.
+  - Write down the MB/s of the send and of the check (the check should be at about the speed of the disk).
+- [ ] **15.2. Its sheet.**
+  - Open the sent game's sheet. Expected: "Verified on <date>: the whole file matches the SHA-256 it was sent with."
+  - Press "Verify quickly". Expected: the same line with a newer date, and the log has `<TID>: SHA-256 of <image>:
+    OK in S s (N MB, on the CPU's SHA instructions)`.
+  - After the game has been mounted and played (14.1), with its mount still there, press "Verify quickly" again.
+    Expected: still "the whole file matches the SHA-256 it was sent with", not the file-by-file line: the SHA-256 the
+    PC sent stays with the file through the mount, the scan and a restart of the payload.
+- [ ] **15.3. A resume.**
+  - Send another image. Halfway press "Stop (keep what arrived)" on the console, then send the same image again.
+  - Expected: the PC hashes what is there, goes on where it was (the log has `resuming the file there at N bytes`),
+    and it ends as in 15.1: it checks out.
+- [ ] **15.4. Verify fully on it.**
+  - On the sent game's sheet press "Verify fully".
+  - Expected: the quick phase, then the unpacking, and "Verified on <date>: all N files match". The log has `<TID>:
+    full verify of <image>: OK in S s: a files OK, 0 failed, 0 skipped (not in the .exfat: only a .p5z keeps them)
+    (N MB checked)`.
+- [ ] **15.5. The same image copied another way.**
+  - Copy the image over FTP (binary mode) to a USB drive under another name, and wait for it to show in the library
+    (a game of the same title on another drive is a duplicate: take the other copy out of the scan folders first, as
+    in 14.2). Press "Verify quickly" on it.
+  - Expected: "Verified quickly on <date>: its N volumes and files match.", and no `mounted` line in the log for that
+    check: it reads the file without mounting it. (This copy was not sent, so it has no SHA-256 of its own.)
+- [ ] **15.6. Another tool's image, if there is one.**
+  - Copied over FTP (it was not sent, and has no `maxpack.sums`): both Verify buttons answer "This .exfat cannot be
+    verified: MaxPack did not make it (it has no maxpack.sums) and it was not sent from the PC.", and nothing runs
+    (`POST /api/verify/<TID>` answers 409 `not_verifiable`).
+  - Sent from the PC with `maxpack send`: both buttons check the whole file against the SHA-256 it was sent with.
+- [ ] **15.7. What the console refuses, with `curl.exe` on the PC (no MaxPack needed).**
+  - In an empty folder on the PC, make a 1 MiB file with `fsutil file createnew junk.bin 1048576`, and `certutil
+    -hashfile junk.bin SHA256` for its SHA-256 (lowercase it). Write these three bodies to files, so that PowerShell
+    does not touch their quotes (use 64 zeros, and the SHA-256 of `junk.bin` in lowercase):
+    - `start.json`: `{"name":"Junk [PPSA01234].exfat","size":1048576,"drive":"internal"}`
+    - `zeros.json`: `{"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}`
+    - `right.json`: `{"sha256":"<the lowercase hex of junk.bin>"}`
+  - The commands, as they are typed (the first one answers the `id`):
+    ```
+    curl.exe -s -H "X-MaxPack-Code: <code>" --data-binary "@start.json" http://<ip>:8095/api/receive/start
+    curl.exe -s -X PUT -H "X-MaxPack-Code: <code>" --data-binary "@junk.bin" "http://<ip>:8095/api/receive/data?id=<id>&offset=0"
+    curl.exe -s -X POST -H "X-MaxPack-Code: <code>" "http://<ip>:8095/api/receive/finish?id=<id>"
+    curl.exe -s -H "X-MaxPack-Code: <code>" --data-binary "@zeros.json" "http://<ip>:8095/api/receive/finish?id=<id>"
+    ```
+  - Expected, in this order:
+    - the finish with no body answers 400 `bad_sha256`, and the receive is still there;
+    - the finish with `zeros.json` ends in the banner "Junk [PPSA01234].exfat arrived damaged: the whole file does
+      not match the SHA-256 MaxPack on the PC sent ...", and `/api/state` has `receive.failed_check` `"sha256"`;
+    - start again (`have` is 0: a file that failed its SHA-256 begins from 0), send the PUT again, and finish with
+      `right.json`: the banner "Junk [PPSA01234].exfat arrived whole, but it is not a game image MaxPack can play:
+      not an exFAT image ...", `receive.failed_check` `"image"`, and the file stays as `<name>.maxpack-recv`;
+    - "Delete what arrived" removes the file.
+  - A wrong length (optional, with FTP): start and send the PUT as above, then, before the finish, replace
+    `/data/homebrew/Junk [PPSA01234].exfat.maxpack-recv` over FTP with a file of 1048000 bytes, and finish with
+    `right.json`. Expected: the banner says it arrived but could not be checked, with "the file that arrived is 1048000
+    bytes, not 1048576: it is not what the PC sent"; start again: `have` is 0.
+  - Could not be read back now (optional, with a USB drive that can be lost; never the internal one): send a large
+    image to the USB drive, and unplug the drive when the banner says "Checking <name> as it arrived". Expected: the
+    banner says it arrived whole but could not be read back now, and that sent again it goes on from what arrived and is
+    checked again. Plug the drive back and send it again: the PC resumes (it does not start from 0), the console
+    hashes it again, and it checks out. Then repeat the unplug during the check of the same file twice in a row: the
+    second time the banner says it again could not be read back, and the next send starts from 0.
+  - Delete what is left of these tests.
+- [ ] **15.8. A `.p5z` still arrives as in 13.4,** from MaxPack 1.3.0 for the PC (and from 1.2.0, if it is at hand).
+  - Expected: the same banners, the quick verify on arrival, and "Verified quickly on <date>" on its sheet.
+- [ ] **15.9. An `.exfat` installed from the Install tab.**
+  - Install an `.exfat` from the Install tab.
+  - With ShadowMount+ running: ShadowMount+ plays it, and MaxPack mounts nothing.
+  - With ShadowMount+ not running: MaxPack plays it, as in 14.1.
+- [ ] **15.10. The version.** Settings > About says 1.2.0, and it names ps5upload and LZ4.

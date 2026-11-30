@@ -703,6 +703,23 @@ pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()
 pub fn mounts() -> Vec<(PathBuf, PathBuf)>;               // our mounts by their records: (mount point, image)
 pub fn release_unused(keep: &HashSet<String>, running: &[String]); // after the scan: every mount of ours not kept and not under a running title
 
+// receive.rs (v4: the pure rules are maxpack_logic::receive)
+pub enum RecvKind { P5z, Exfat }                         // kind_of(name): by the extension, any ASCII case; min_size(kind): 96 or 1 MiB
+pub fn parse_finish(body: &[u8], kind: RecvKind) -> Result<Option<String>, Refusal>;  // the finish body's sha256; Refusal::BadSha256 (400 bad_sha256)
+pub fn sha_verdict(name: &str, size: u64, expected: &str, found: &str) -> Result<VerifyProgress, (VerifyProgress, String)>;
+pub fn exfat_arrival(name: &str, size: u64, f: &ExfatFound) -> Arrival;   // ReadGame | ChecksOut | Failed {verify, error, failed_check, from_zero, unread, log} | Stopped
+// verify.rs (maxpack_logic::verify and src/verify.rs)
+pub enum Check { Sha256, Quick, Full }                   // what a verify runs; Check::name() is /api/state verify.phase
+pub enum What { NotFound, Other, P5z, Exfat { sent_sha: bool, sums: bool } }
+pub fn gate(f: &Facts, kind: Kind) -> Result<Check, Refusal>;   // Refusal::NotVerifiable (409 not_verifiable)
+pub struct Record { /* kind, size, mtime, at, ok, counts, bad, */ pub sha256: Option<String> }   // serde default, skipped when None
+pub fn sha_record(sent: &str, ok: bool, name: &str, size: u64, mtime: i64, at: u64) -> Record;   // kind SHA_KIND = "exfat_sha256"
+pub fn sent_sha<'a>(s: &'a Store, path: &str, size: u64, mtime: i64) -> Option<&'a str>;       // while the file is the one it was sent as
+// src/verify.rs: engine_sha256(path, size, progress, cancel, ctx) -> Result<Hashed, String> (ps5/verify.c maxpack_sha256_file); sha_how() -> &'static str
+// src/image.rs: read_game(image: &Path) -> Result<String /* title id */, NoGame>   // read now, never memoized: the receive's check of an .exfat
+//   Probe gains `sums: bool` (the image root has exactly maxpack.sums: images::has_sums)
+// ps5/verify.c shims: maxpack_verify_quick_exfat, maxpack_verify_full_exfat, maxpack_sha256_file, maxpack_sha256_accel (the .p5z ones are unchanged)
+
 // cache.rs
 pub const CACHES: &str = "/data/maxpack/caches";
 pub const AMPR_DIR: &str = "/data/maxpack/ampr";
@@ -988,12 +1005,22 @@ minute):
   409 text while another run is under way. Behind the same Host and Origin checks as every POST.
 - `POST /api/verify/<TID>`, body exactly `quick` or `full` -> 204 and the verify runs (Verify on the console, below); else
   `{code, detail}` (`maxpack_logic::verify::Refusal`): 400 `bad_request`, 404 `not_found` (not a library title), 409
-  `not_p5z`, `install_running`, `verify_running`, `receive_running` or `game_running`. `POST /api/verify/cancel` -> 204,
-  409 when none runs. `/api/state` `verify`: `{state:"running"|"done"|"failed"|"cancelled", cancelling, title_id, path, kind,
-  phase:"quick"|"full", done, total, mbps, elapsed_ms, error}` of this run, or null; each `.p5z` game has `verified`:
-  `{kind, at, ok, files_ok, files_bad, bad:[{what, name}]}` while its file is the one verified, else null.
+  `not_p5z` (any other kind than a `.p5z` or an `.exfat`), `not_verifiable` (an `.exfat` with neither a SHA-256 sent from
+  the PC nor `maxpack.sums`, before any job starts), `install_running`, `verify_running`, `receive_running` or `game_running`.
+  `POST /api/verify/cancel` -> 204,
+  409 when none runs. `/api/state` `verify`: `{state:"running"|"done"|"failed"|"cancelled", cancelling, title_id, path
+  (the image file for an `.exfat`), kind, phase:"quick"|"full"|"sha256", done, total, mbps, elapsed_ms, error}` of this
+  run, or null; each `.p5z` or image game has `verified`:
+  `{kind, at, ok, files_ok, files_bad, bad:[{what, name}]}` (`kind` is `"exfat_sha256"` for a whole-file check) while its
+  file is the one verified, else null.
 - `/api/receive/*`: the PC's routes (Receive from the PC, below), each behind the switch, the pairing code and its lockout,
   answered in JSON (`{error, detail}` on a refusal; the Host and Origin checks above answer 403 `{error:"forbidden"}`).
+  Receive v4 (1.2.0): `start` takes `*.p5z` and `*.exfat` names (400 `bad_size` under 96 bytes for a `.p5z`, under 1048576
+  for an `.exfat`); `finish` takes the body `{"sha256":"<64 lowercase hex>"}`, required for an `.exfat` (else 400
+  `bad_sha256`) and optional for a `.p5z`. A failed `.exfat` has `status` `failed` with `verify` = `{bytes, total, nbad:1,
+  bad:[{path:<name>, why:"sha256", expected, found}]}` and `error` "the whole file's SHA-256 is not the one the PC sent
+  (expected ..., found ...)", or, for an image that is no game, `nbad` 0 and `error` "it is not a game image MaxPack can
+  play: <why>". `/api/state` `receive` gains `failed_check` (`"sha256"`, `"image"` or null).
   `POST /api/pairing`, body exactly `on` or `off` -> 204 (`on` only from loopback, else 403 `{code:"console_only"}`;
   409 text for `off` while a receive is under way); `POST /api/pairing/new` -> 204 (only from loopback, as `on`);
   `POST /api/pairing/stop` -> the receive under way paused, its file kept; `POST /api/pairing/cancel` -> the receive of
@@ -1162,9 +1189,22 @@ verify keeping its file; a receive's PUT ends with the process and its bytes sta
 of that file or drive (409), and eject for a receive writing on that drive.
 
 ## Verify on the console (`src/verify.rs`, `ps5/verify.c`, `maxpack_logic::verify`)
-A library `.p5z`'s sheet has "Verify quickly" and "Verify fully" (`POST /api/verify/<TID>`, body `quick` or `full`). The
-gate (`verify::gate`, in this order): a library title (404), a `.p5z` (409 `not_p5z`), no other job of the engine, no
-game running. The job runs on its own thread, its progress, MB/s (`job::Rate`, over 10 s) and Cancel on the sheet:
+A library `.p5z`'s or `.exfat` game's sheet has "Verify quickly" and "Verify fully" (`POST /api/verify/<TID>`, body `quick`
+or `full`). The gate (`verify::gate`, with `What`, `Facts` and `Check`, in this order): a library title (404), a `.p5z`
+or an `.exfat` (409 `not_p5z` for any other kind), an `.exfat` that can be verified (409 `not_verifiable`), no other job
+of the engine, no game running. The job runs on its own thread, its progress, MB/s (`job::Rate`, over 10 s) and Cancel on
+the sheet. An `.exfat` is never mounted for a verify: the engine reads the file as it is, and a verify and a receive
+exclude each other. **Which check runs** (`verify::Check`, `/api/state` `verify.phase`: `"sha256"`, `"quick"`, `"full"`):
+- a `.p5z`: as below (quick, or full);
+- an `.exfat`, Verify quickly: `sha256` when the PC sent a SHA-256 with it, else `quick` (each stored file against
+  `maxpack.sums`);
+- an `.exfat`, Verify fully: `full` when it has `maxpack.sums`, else `sha256` when a SHA-256 was sent: there is no
+  list of originals to check then, and the whole file is all there is;
+- an `.exfat` with neither (another tool's image copied by FTP): 409 `not_verifiable`, before any job starts, and the
+  page says so ("This .exfat cannot be verified ...").
+Whether an image has `maxpack.sums` comes from the probe memo (`Probe.sums`, `images::has_sums`: its root has exactly
+`maxpack.sums`); an image the probe cannot answer for counts as having it, and the engine's `not_maxpack` answer then ends
+the job as failed. The three checks:
 - **Quick**: the engine's `mp_p5z_verify_quick` (`maxpack verify --quick` on the PC), called through
   `maxpack_verify_quick` in `ps5/verify.c`, which hands Rust its report as JSON with the paths and the engine's message
   hex-encoded, so any bytes in them survive (`verify::parse_quick`). It checks the header, the footer, the index CRC,
@@ -1178,6 +1218,18 @@ game running. The job runs on its own thread, its progress, MB/s (`job::Rate`, o
   gets), through `maxpack_verify_full` with the engine's progress hook and cancel flag (set only while it runs, cleared
   under the job's lock after it). It counts files; its failures go to the engine's stderr only, so the sheet gives
   their number. `/api/state` `verify.phase` says which runs.
+- **`.exfat`, quick and full.** Through their own shims in `ps5/verify.c`: `maxpack_verify_quick_exfat`
+  (`mp_exfat_verify_quick`: the image's layout, then each file `maxpack.sums` lists against its SHA-256, read without
+  mounting it) and `maxpack_verify_full_exfat` (`mp_verify_exfat`: the stored files, then each packed original of the
+  dump decoded from the image's packs). `maxpack_verify_quick` and `maxpack_verify_full` keep their signatures and
+  their engine calls, and nothing dispatches by content, so a `.p5z` that is really an exFAT image is never verified as
+  an image. Full runs the quick check first, as for a `.p5z`. The replaced originals an image does not keep (only a
+  `.p5z` keeps them: the engine's `files_skipped`) are counted and logged, not shown on the page.
+- **`sha256`.** The whole file read with the engine's SHA-256 (`engine_sha256`, `maxpack_sha256_file`, 4 MiB pieces
+  through the file's own 4 MiB stream buffer, whatever the libc, with progress and cancel), compared with the SHA-256
+  the PC sent. The log says `<TID>: SHA-256 of <image>: OK|damaged in <S> s (<N> MB, <how>)`; the full one `<TID>: full
+  verify of <image>: OK|damaged in <S> s: <a> files OK, <b> failed, <k> skipped (not in the .exfat: only a .p5z keeps
+  them) (<N> MB checked)`.
 The result is kept in `/data/maxpack/verified.json` (`verify::Store`, by path, at most 500, the oldest go): kind, date by
 the console's clock, ok, the counts (the quick one counts volumes and files) and what failed by name; it shows on the
 sheet while the file has the size and mtime it had when the verify started (a changed copy is a new copy to verify). The
@@ -1185,10 +1237,20 @@ sheet says "Verified on <date>: all N files match", or "Damaged (...): B of N do
 on the PC with its repair data (PAR2) or copy it again. "Copy report" has `Verified on the console: <kind>, OK|damaged on
 <date> ...` (`verify::report_line`): counts, and only volume names, which are the packs' own (`ampr_zstd-NNN.pak`), never
 a file of the game. A `.p5z` received from the PC is recorded as verified quickly when it arrives.
+An `.exfat` is recorded by the whole-file check as kind `exfat_sha256` (the sheet says "Verified on <date>: the whole file
+matches the SHA-256 it was sent with", or "Damaged (...): the whole file does not match ...", and the report line
+`exfat_sha256, OK on <date> (the whole file)`), at its arrival and by each such verify. The SHA-256 that was sent is
+`Record.sha256` (serde default, omitted when None: 1.1.0's file reads): it stays with the file while its size and mtime
+are what they were, `verify::put` carrying it to a new record of the same size and mtime that has none (so a quick or
+full verify by `maxpack.sums`, a mount and a restart of the payload keep it), and `verify::sent_sha` finds it. A damaged
+result keeps the SHA-256 that was sent, not the one found; a file copied again (another size or mtime) is a new file
+that no longer has it and falls back to `maxpack.sums`. It is not shown in `/api/state`. `/api/state` `games[].verified`
+is set for an image game too (looked up by the image file).
 
 ## Receive from the PC (`src/receive.rs`, `maxpack_logic::receive`)
-MaxPack on the PC sends a `.p5z` with `maxpack send <game.p5z> <ps5-ip> --code <6 digits> [--drive <id>]`. The routes are
-on the page's server (port 8095), as the shared contract of both sides says:
+MaxPack on the PC sends a `.p5z` or an `.exfat` with `maxpack send <game.p5z|game.exfat> <ps5-ip> --code <6 digits> [--drive <id>]`.
+The routes are on the page's server (port 8095), as the shared contract of both sides says (v4 since 1.2.0, which
+adds the `.exfat` names, the finish body and the arrival check of an image; a `.p5z` goes as in v3.1):
 - **The switch and the code.** Settings > "Receive games from the PC" (`receive_from_pc`, off by default) and the pairing
   code (`receive_code`: six digits made when the switch is first turned on, `receive::code_from` evenly over the million
   codes from `/dev/urandom`). `POST /api/pairing` turns the switch on and off at once; "New code", `POST
@@ -1212,9 +1274,11 @@ on the page's server (port 8095), as the shared contract of both sides says:
   `ext0`..`ext1` (`/mnt/<id>`) when mounted and their `homebrew` is listed by the scan (`receive::scanned`: a scan root, or
   one level under a root that is not a drive's own root; not excluded) and is a folder or not there yet, never a link.
 - `POST /api/receive/start`, `{"name","size","drive"}` -> 200 `{"id","have"}` (`receive::start_gate`, in this order):
-  400 `bad_request`; 400 `bad_name` (`receive::valid_name`: 1 to 200 bytes ending in `.p5z`, no `/`, `\`, `..`, control
+  400 `bad_request`; 400 `bad_name` (`receive::valid_name`: 1 to 200 bytes ending in `.p5z` or `.exfat`, in any ASCII case
+  (`receive::kind_of`, `RecvKind`), no `/`, `\`, `..`, control
   or Unicode format character (bidi overrides and isolates, zero-width characters, the soft hyphen, tags), none of
-  `"*:<>?|`, no leading dot); 400 `bad_size` (under 96 bytes); 404 `no_drive`; 400 `fat32` (`fs` `msdosfs` and the like,
+  `"*:<>?|`, no leading dot; no limit on the stem, since other tools' images may be sent too); 400 `bad_size` (under 96
+  bytes for a `.p5z`, under 1 MiB, 1048576 bytes, for an `.exfat`: `receive::min_size`); 404 `no_drive`; 400 `fat32` (`fs` `msdosfs` and the like,
   or a drive where a write failed with EFBIG in this run, and a size of 4 GiB or more); 409 `exists` (anything at
   `<homebrew>/<name>`, or something that is not a file at `<name>.maxpack-recv`); the receive under way of the same name,
   drive and size goes on (its token, its `have`), any other under way is 409 `busy`, as is a job of the engine; 507
@@ -1253,12 +1317,49 @@ on the page's server (port 8095), as the shared contract of both sides says:
   and, when something whole could be hashed, `found`. It answers for a receive that ended too, until another starts or
   the payload restarts.
 - `POST /api/receive/finish?id=` (only with every byte: else 409 `incomplete` with `have`) -> 202 and the status: the file
-  is `fsync`ed, then the engine's quick verify runs on it (state `verifying`, its progress in `verify`). All of it
-  matches: renamed to `<name>` (only onto nothing; the folder `fsync`ed), `done`, recorded as verified quickly, and the
-  scan loop is woken, so the library lists it on that pass. Damaged or unreadable: `failed`, the file stays
-  `.maxpack-recv` and `verify.bad` and `error` say what failed; a start of that name begins again from 0.
+  is `fsync`ed, then it is checked (state `verifying`, its progress in `verify`). A `.p5z` goes through the engine's
+  quick verify. All of it matches: renamed to `<name>` (only onto nothing; the folder `fsync`ed), `done`, recorded as
+  verified quickly, and the scan loop is woken, so the library lists it on that pass. Damaged or unreadable: `failed`,
+  the file stays `.maxpack-recv` and `verify.bad` and `error` say what failed; a start of that name begins again from 0.
+  - **The body (v4).** `{"sha256":"<64 lowercase hex>"}`, the SHA-256 of the whole file the PC sent
+    (`receive::parse_finish`, checked after `finish_check`, so an incomplete receive still answers `incomplete` first).
+    An empty body (ASCII white space only), `{}` and `"sha256": null` carry none; other keys are ignored; a body that
+    is not a JSON object is 400 `bad_request`; a `sha256` that is not a string of exactly 64 characters from `0-9a-f`
+    (uppercase, 63 or 65 digits, a number) is 400 `bad_sha256`. An `.exfat` without one is 400 `bad_sha256` too, before
+    anything is read. A `.p5z` takes none, and one that comes well-formed is logged and not used: the quick verify
+    checks a `.p5z` against its own index.
+  - **The arrival check of an `.exfat`** (`receive::exfat_arrival` decides every outcome; `exfat_received` in
+    `src/receive.rs` runs it on its own thread), in this order: `fsync`; the file's length (it must be exactly the
+    receive's size); the whole file's SHA-256, read back with the engine's SHA (`engine_sha256`, 4 MiB pieces, the
+    progress after each and the cancel asked before each, so the banner shows MB/s) and compared with the one the PC
+    sent (`receive::sha_verdict`); then the game in it, through `image::read_game`: read now and never memoized, the
+    boot sector, the exFAT kind, `game_of`'s rule (a game one folder down is accepted, as it is played) and a
+    `param.json` with a valid title id. Nothing is probed or mounted before the rename.
+  - **How it fails.** A SHA-256 that is not the PC's: `failed`, `verify` = `{bytes, total, nbad:1, bad:[{path:<name>,
+    why:"sha256", expected, found}]}` and `error` "the whole file's SHA-256 is not the one the PC sent (expected ..., found
+    ...)"; `/api/state` `receive.failed_check` is `"sha256"`. Bytes that are the PC's but no game image MaxPack plays:
+    `failed`, `nbad` 0, `error` "it is not a game image MaxPack can play: <why>", `failed_check` `"image"`. A file of
+    another length than the receive's size is a fault of the transfer: `failed` with its own text, no `failed_check`.
+    Each of these leaves the file as `<name>.maxpack-recv` and joins `FAILED`, so the next start of it begins from 0
+    (nothing a resume keeps would change the verdict, and a resume over bytes that are not the PC's, such as another
+    file's of the same name and size or bytes the disk lost, ends here). A read that fails now is no verdict: an OS read
+    error while hashing, or while reading the game, is tried once more (`EXFAT_READS`), as is the engine's refusal of
+    the image, which is believed (and is then "not a game") when it comes back the same, as the scan believes it. One
+    that still cannot be read ends as `failed` with `failed_check` null and "it arrived whole but could not be read back
+    now: ...; sent again, it goes on from what arrived and is checked again": it is not put aside, so the next send
+    resumes and the console only hashes it again. The second such end of the same partial file in this run (`UNREAD`)
+    joins `FAILED`, so a lasting read error cannot end every send: the next send starts from 0 and writes again what
+    could not be read. A stop (Stop, Delete, a quit) during the check wins over anything found.
+  - **The record.** Once it checks out the state is `done`, the file is renamed and the SHA-256 the PC sent is
+    remembered in the verify record (`/data/maxpack/verified.json`, kind `exfat_sha256`, `Record.sha256`, below), with
+    the file's size and mtime, so a later verify of that file has something to compare with.
+  - **The log.** `receive: <name>: checks out (the whole file's SHA-256 is the PC's, <N> MB hashed <how>; a game of <TID>
+    inside) in <S> s in all: now <dest>`, `receive: <name>: damaged: <error>; it stays as <partial>`, `receive: <name>: not
+    a game image MaxPack can play: <why>; it stays as <partial>` (and `could not be checked now`, `could not be
+    verified`); `<how>` is `on the CPU's SHA instructions` or `with the portable SHA-256 code`
+    (`verify::sha_how`, the engine's `mp_sha256_accel`).
 - `POST /api/receive/cancel?id=`: the file deleted, `cancelled`; a verify under way stops first (up to 3 s); a receive that
-  is `done` is 409 `state` (its `.p5z` is the library's). A cancel deletes only the file of the receive it was asked for
+  is `done` is 409 `state` (its `.p5z` or `.exfat` is the library's). A cancel deletes only the file of the receive it was asked for
   (told by its `seq`): a start that comes while it waits for a PUT to end keeps its file. A cancelled receive's `error`
   says only why what arrived is still there (its delete failed; the OS error), null once it is deleted.
 - `POST /api/receive/discard`, `{"name","drive"}` (`drive` as in start, `internal` when missing; the contract's v3)
@@ -1292,7 +1393,8 @@ on the page's server (port 8095), as the shared contract of both sides says:
   stopped it on the console). Every "same file" check (start's resume and unpause, discard, the failed-verify list, the
   leftovers) compares the name without regard to ASCII case. A token this run does not know (after a
   restart, or once another receive took its place) is 404 `unknown_id`, and the PC starts again.
-- **The page.** A receive shows in a banner over every screen: progress and MB/s, the verify, how it ended. While it is
+- **The page.** A receive shows in a banner over every screen (for a failed `.exfat` the page tells the two failures
+  apart by `receive.failed_check`, which the PC's status does not carry): progress and MB/s, the verify, how it ended. While it is
   under way, "Stop (keep what arrived)" (`POST /api/pairing/stop`) pauses it (a verify under way stops first, the file
   kept); "Delete what arrived" (`POST /api/pairing/cancel`, the receive of this run, paused or failed too) asks first; the
   D-pad reaches Stop or Close first, never Delete. A cancel whose delete failed says so in amber, with the error and
@@ -1301,7 +1403,8 @@ on the page's server (port 8095), as the shared contract of both sides says:
   the file of a receive under way, in any ASCII case), each with Delete behind a confirmation (`POST /api/pairing/left`, body
   the path: only a path the list has now, `receive::may_delete_leftover`; it holds the jobs gate, as a start and a discard,
   so a start never resumes a file it deleted meanwhile).
-- Nothing else is written: the bytes go only to `<drive>/homebrew/<name>.maxpack-recv` and its rename.
+- Nothing else is written: the bytes go only to `<drive>/homebrew/<name>.maxpack-recv` and its rename (an `.exfat`'s
+  SHA-256 goes to `verified.json`, which the verify results already use).
 
 ## Library page (`src/ui.html`)
 Over the grid: the type chips (L2/R2), the drive pills and a search box. A drive pill's body is a filter button:

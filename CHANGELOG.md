@@ -16,7 +16,8 @@ What changed in each version of MaxPack for the console. The format follows
 - **Mounts are kept.** A mount left by another copy of MaxPack is reused, and one nothing uses any more is
   released on a later scan, never when MaxPack quits. An image rewritten at the same path (an FTP re-upload) is
   released while it is written, unless its game is running, and mounted again once complete. An image whose
-  drive was unplugged and plugged back, or came back from rest mode, is mounted again too.
+  drive was unplugged and plugged back, or came back from rest mode, is mounted again too, as long as the console
+  gives the drive a new device id (a reused mount is stamped with it; a replug that keeps the same id is not told apart).
 - **Delete, sizes and Eject act on the file.** **Eject** releases the drive's images first.
 - **An image another tool still has mounted is left alone.** ShadowMount+ or Kraken Mount keep it: MaxPack never
   attaches or releases it. The game says which tool has it, Delete refuses it and so does Eject of its drive, until
@@ -25,6 +26,28 @@ What changed in each version of MaxPack for the console. The format follows
   `param.json`, or the mount failed).
 - **`/api/state` gets new keys:** `image` and `held_by` on every game, `kind` `"exfat"` and the image's `size` for
   an image game, and `code` and `detail` on the `images` list. `.pkg`, `.p5z` and folder games behave as before.
+- **Receive `.exfat` images from the PC.** `maxpack send` takes an `.exfat` too (receive protocol v4: names ending
+  in `.exfat`, at least 1 MiB, and a finish that carries the SHA-256 of the whole file; without it the console
+  answers 400 `bad_sha256`). The console reads the file back, hashes it on the CPU's SHA instructions and checks
+  the hash against the PC's, then reads the game inside as the scan does. A copy that checks out is renamed and
+  shows up in the library; a mismatch, a file of another length or an image that is no game stays as
+  `<name>.maxpack-recv` and says which (`receive.failed_check` in `/api/state`), and the next send of it starts from
+  0. A file that could not be read back now is not put aside: the next send resumes. The SHA-256 the PC sent is
+  remembered with the file.
+- **Verify `.exfat` images on the console.** An `.exfat` game's sheet has the same **Verify quickly** and **Verify
+  fully**, without mounting the image. An image sent from the PC is checked whole against the SHA-256 it was sent
+  with (also for **Verify fully**, when it has no `maxpack.sums`); one made by MaxPack is checked file by file
+  against its `maxpack.sums`, and **Verify fully** also unpacks the dump's files (the originals a `.p5z` would
+  replace are not kept in an image and are skipped). An image with neither, such as another tool's image copied by
+  FTP, answers 409 `not_verifiable`. The result is kept like a `.p5z`'s, with the SHA-256 (`exfat_sha256`) surviving
+  later verifies, and the log says how fast it read.
+
+### Changed
+
+- **The engine is `motor-consola-6`** (MaxPack 1.3.0 for the PC), with SHA-256 on the console's SHA instructions,
+  so a verify or the check of a receive reads at the disk's speed, and its lz4 sources come along.
+- **The verify and receive texts name `.exfat` beside `.p5z`** (the refusals, the banner, the eject and install
+  refusals, the page's About).
 
 ## 1.1.0 - 2026-11-27
 
