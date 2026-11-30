@@ -489,8 +489,17 @@ fn run() {
             return;
         }
         // An image the probe could not answer for, which has no maxpack.sums after all (Ruling R14).
+        // A SHA-256 was sent: the whole file is checked against it instead; else there is nothing to check against.
         Ok(QuickOutcome::NotMaxpack) => {
-            let why = Refusal::NotVerifiable.detail();
+            let Err(refusal) = logic::on_not_maxpack(sent.is_some()) else {
+                log!("{tid}: {} has no maxpack.sums: checking the whole file against the SHA-256 sent", path.display());
+                if let Some(j) = job().as_mut() {
+                    (j.check, j.phase, j.done, j.total, j.rate) = (Check::Sha256, Check::Sha256.name(), 0, 0, Rate::default());
+                }
+                whole_file(&tid, &path, sent.as_deref(), before, secs);
+                return;
+            };
+            let why = refusal.detail();
             log!("{tid}: verify failed after {} s: {why}", secs());
             end(Stage::Failed, Some(why.into()));
             return;

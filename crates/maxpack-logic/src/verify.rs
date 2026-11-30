@@ -292,6 +292,13 @@ pub fn gate(f: &Facts, kind: Kind) -> Result<Check, Refusal> {
     Ok(check)
 }
 
+/// What a verify of an `.exfat` does when the engine says `not_maxpack` (the image has no maxpack.sums after all, which
+/// the gate could not know when the probe could not read it, Ruling R14): the whole file against the SHA-256 the PC
+/// sent when there is one, else nothing to check against (`NotVerifiable`).
+pub fn on_not_maxpack(sent_sha: bool) -> Result<Check, Refusal> {
+    if sent_sha { Ok(Check::Sha256) } else { Err(Refusal::NotVerifiable) }
+}
+
 /// Something a verify found damaged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bad {
@@ -532,6 +539,8 @@ mod tests {
         assert_eq!(gate(&Facts { what: ex(false, false), busy: Some(Busy::Install), game_running: true }, Kind::Quick), Err(Refusal::NotVerifiable));
         assert_eq!(gate(&Facts { what: ex(false, true), busy: Some(Busy::Receive), game_running: true }, Kind::Quick), Err(Refusal::Busy(Busy::Receive)));
         assert_eq!(gate(&Facts { what: ex(true, false), busy: None, game_running: true }, Kind::Full), Err(Refusal::GameRunning));
+        // An image the probe could not read, which has no maxpack.sums: the whole-file check when a SHA-256 was sent.
+        assert_eq!([on_not_maxpack(true), on_not_maxpack(false)], [Ok(Check::Sha256), Err(Refusal::NotVerifiable)]);
         assert_eq!([Check::Sha256, Check::Quick, Check::Full].map(|c| c.name()), ["sha256", "quick", "full"]);
         let r = Refusal::NotVerifiable;
         assert_eq!((r.status(), r.code()), (409, "not_verifiable"));

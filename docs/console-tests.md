@@ -937,11 +937,11 @@ Note for each test the size of the `.p5z`, the time and the MB/s the sheet shows
     runs), press "Verify quickly". Expected: "Close the game first."; the log says which game.
   - With an install running in the Install tab, press it. Expected: "The installer is busy: try again when its
     job ends."
-  - While a verify runs: start an install in the Install tab. Expected: "MaxPack is verifying a .p5z or
+  - While a verify runs: start an install in the Install tab. Expected: "MaxPack is verifying a game file or
     receiving a game from the PC: try again when it ends." Delete the game from its sheet. Expected: refused
     ("the game is being verified"). Unmount the USB drive. Expected: refused, and the log says `eject
     /mnt/usbN: refused: a .p5z or an .exfat on it is being verified`.
-  - Open another `.p5z` game's sheet while one verifies. Expected: "Another .p5z is being verified: <path>." and
+  - Open another `.p5z` game's sheet while one verifies. Expected: "Another game file is being verified: <path>." and
     its buttons off.
 
 ## 13. Receive from the PC
@@ -994,7 +994,7 @@ In the commands, `<ip>` is the console's IP and `<code>` the pairing code.
     `need`, and `have` 0: nothing of it is there).
   - While an install runs, or a verify of 12 runs. Expected: busy. While a send runs, a second one from
     another PC (or another window) of another game. Expected: busy.
-  - While a send runs: the Install tab's Install says "MaxPack is verifying a .p5z or receiving a game from
+  - While a send runs: the Install tab's Install says "MaxPack is verifying a game file or receiving a game from
     the PC: ..."; "Verify quickly" on a sheet says "A game is arriving from the PC: ..."; unmounting the target
     drive is refused; turning the switch off says "A game is arriving from the PC: stop it first."
 - [ ] **13.7. A damaged copy.**

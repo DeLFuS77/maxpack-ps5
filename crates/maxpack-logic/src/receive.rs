@@ -952,6 +952,9 @@ pub struct ExfatFound {
     pub sent: Option<String>,
     /// The whole file read back; None when it was not read to its end (a stop cut it short).
     pub hash: Option<Readback>,
+    /// The whole file read back once more, asked for (`Arrival::HashAgain`) when the first hash was not the PC's: a
+    /// read-back fault must not cost a whole transfer. None until that second read is done.
+    pub rehash: Option<Readback>,
     /// The game in it (its title id), read only once the SHA-256 is the PC's.
     pub game: Option<Result<String, NoGame>>,
     /// A stop was asked (Delete, Stop, or the payload quits).
@@ -963,6 +966,8 @@ pub struct ExfatFound {
 /// How the arrival check of an `.exfat` ends, or what it does next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Arrival {
+    /// The first SHA-256 is not the PC's: the file is read back once more (`ExfatFound::rehash`) before it is put aside.
+    HashAgain,
     /// The SHA-256 is the PC's: the game in it is read next.
     ReadGame,
     /// The whole file is the PC's and a game of `tid` is inside: it gets its name, and the SHA-256 sent is remembered.
@@ -1012,8 +1017,15 @@ pub fn exfat_arrival(name: &str, size: u64, f: &ExfatFound) -> Arrival {
             verify: None, log: format!("could not be verified: {error}"), error, failed_check: None, from_zero: false, unread: false,
         };
     };
-    let found = match &f.hash {
+    let hash = match (&f.hash, &f.rehash) {
+        (Some(Readback::Sha256(first)), Some(again)) if first != sent => Some(again),
+        (h, _) => h.as_ref(),
+    };
+    let found = match hash {
         None => return Arrival::Stopped,
+        // Not the PC's: read it back once more. Only a second answer decides (a second mismatch puts it aside, a match
+        // goes on to the game, a read that fails now is no verdict).
+        Some(Readback::Sha256(first)) if first != sent && f.rehash.is_none() => return Arrival::HashAgain,
         Some(Readback::Unreadable(why)) => return unchecked(None, why),
         Some(Readback::Length(n)) => {
             let error = format!("the file that arrived is {n} bytes, not {size}: it is not what the PC sent");
@@ -1895,14 +1907,31 @@ mod tests {
         let good = VerifyProgress { bytes: size, total: size, nbad: 0, bad: vec![] };
         let sha = |s: &str| Some(Readback::Sha256(s.into()));
         let found = |hash: Option<Readback>, game: Option<Result<&str, NoGame>>| ExfatFound {
-            sent: Some(a.clone()), hash, game: game.map(|g| g.map(str::to_string)), stop: false, unread_before: false,
+            sent: Some(a.clone()), hash, game: game.map(|g| g.map(str::to_string)), ..ExfatFound::default()
         };
         let end = |f: &ExfatFound| exfat_arrival(name, size, f);
+        let io = "Input/output error (os error 5)";
         // The PC's bytes: the game is read next, and a game inside checks out.
         assert_eq!(end(&found(sha(&a), None)), Arrival::ReadGame);
         assert_eq!(end(&found(sha(&a), Some(Ok("PPSA01234")))), Arrival::ChecksOut { tid: "PPSA01234".into(), verify: good.clone() });
-        // Not the PC's bytes: the one file, failed_check sha256, and the next start begins from 0. The game is not read.
-        let Arrival::Failed { verify, error, failed_check, from_zero, unread, log } = end(&found(sha(&b), None)) else { panic!("a mismatch") };
+        // Not the PC's bytes the first time: the file is read back once more before anything is decided.
+        assert_eq!(end(&found(sha(&b), None)), Arrival::HashAgain);
+        let again = |first: &str, second: Option<Readback>| ExfatFound { rehash: second, ..found(sha(first), None) };
+        // The second read is the PC's (the first was a read-back fault): on to the game, and a game checks out.
+        assert_eq!(end(&again(&b, sha(&a))), Arrival::ReadGame);
+        assert_eq!(end(&ExfatFound { game: Some(Ok("PPSA01234".into())), ..again(&b, sha(&a)) }),
+            Arrival::ChecksOut { tid: "PPSA01234".into(), verify: good.clone() });
+        // The second read is not the PC's either (the same or another one): the one file, failed_check sha256, from 0,
+        // with what the second read found. The game is not read.
+        let c = "cc".repeat(32);
+        let Arrival::Failed { error: e2, .. } = end(&again(&b, sha(&c))) else { panic!("a second mismatch") };
+        assert_eq!(e2, format!("the whole file's SHA-256 is not the one the PC sent (expected {a}, found {c})"));
+        // The second read could not be had: no verdict, so it is not put aside as damaged.
+        assert!(matches!(end(&again(&b, Some(Readback::Unreadable(io.into())))), Arrival::Failed { failed_check: None, from_zero: false, unread: true, .. }));
+        assert!(matches!(end(&again(&b, Some(Readback::Length(1)))), Arrival::Failed { failed_check: None, from_zero: true, unread: false, .. }));
+        // A stop wins over the second read too.
+        assert_eq!(end(&ExfatFound { stop: true, ..found(sha(&b), None) }), Arrival::Stopped);
+        let Arrival::Failed { verify, error, failed_check, from_zero, unread, log } = end(&again(&b, sha(&b))) else { panic!("a mismatch") };
         assert_eq!((verify.map(|v| (v.nbad, v.bad[0].why.clone())), failed_check, from_zero, unread),
             (Some((1, "sha256".into())), Some("sha256"), true, false));
         assert_eq!(error, format!("the whole file's SHA-256 is not the one the PC sent (expected {a}, found {b})"));
@@ -1921,7 +1950,6 @@ mod tests {
         // Not read now: an OS read error while hashing or while reading the game, or an engine refusal not believed (seen
         // once, or two different ones). No check named, and never from 0: a send again goes on from what arrived, and the
         // console only hashes it again.
-        let io = "Input/output error (os error 5)";
         for (f, verify, why) in [(found(Some(Readback::Unreadable(io.into())), None), None, io),
             (found(sha(&a), Some(Err(NoGame::Unreadable(io.into())))), Some(good.clone()), io),
             (found(sha(&a), Some(Err(NoGame::Engine("bad cluster chain".into())))), Some(good.clone()), "bad cluster chain")] {
@@ -1983,8 +2011,8 @@ mod tests {
                 n.set(n.get() + 1);
                 believed(prev, answers[n.get() - 1].clone().map(str::to_string))
             }, |g| matches!(g, Err(NoGame::Engine(_) | NoGame::Unreadable(_))), || false);
-            let f = ExfatFound { sent: Some(a.clone()), hash: Some(Readback::Sha256(a.clone())), game: Some(game), stop: false,
-                unread_before: false };
+            let f = ExfatFound { sent: Some(a.clone()), hash: Some(Readback::Sha256(a.clone())), game: Some(game),
+                ..ExfatFound::default() };
             exfat_arrival(name, size, &f)
         };
         let checks = |e: Arrival| match e {
@@ -2017,7 +2045,7 @@ mod tests {
         let (name, size, a, io) = ("Copper Vale [PPSA01234].exfat", 5u64 << 20, "aa".repeat(32), "Input/output error (os error 5)");
         let good = VerifyProgress { bytes: size, total: size, nbad: 0, bad: vec![] };
         let ends = |hash: Readback, game: Option<Result<String, NoGame>>, unread_before: bool| exfat_arrival(name, size,
-            &ExfatFound { sent: Some(a.clone()), hash: Some(hash), game, stop: false, unread_before });
+            &ExfatFound { sent: Some(a.clone()), hash: Some(hash), game, unread_before, ..ExfatFound::default() });
         // The first end of a partial that could not be read is not put aside (a send again goes on from it), and is
         // remembered; the second of the same one in this run starts from 0, so that a send again writes what could not
         // be read (a bad sector outside the last PUT is never written by a resume).
@@ -2037,7 +2065,10 @@ mod tests {
             Arrival::ChecksOut { tid: "PPSA01234".into(), verify: good });
         for (hash, game) in [(Readback::Sha256("bb".repeat(32)), None), (Readback::Length(1), None),
             (Readback::Sha256(a.clone()), Some(Err(NoGame::NotAGame("no game folder".into()))))] {
-            let Arrival::Failed { from_zero, unread, .. } = ends(hash, game, true) else { panic!("a verdict") };
+            // A mismatch is a verdict only on the second read (here the same one again).
+            let rehash = matches!(&hash, Readback::Sha256(h) if *h != a).then(|| hash.clone());
+            let f = ExfatFound { sent: Some(a.clone()), hash: Some(hash), rehash, game, unread_before: true, ..ExfatFound::default() };
+            let Arrival::Failed { from_zero, unread, .. } = exfat_arrival(name, size, &f) else { panic!("a verdict") };
             assert_eq!((from_zero, unread), (true, false));
         }
     }

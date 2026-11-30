@@ -707,7 +707,7 @@ pub fn release_unused(keep: &HashSet<String>, running: &[String]); // after the 
 pub enum RecvKind { P5z, Exfat }                         // kind_of(name): by the extension, any ASCII case; min_size(kind): 96 or 1 MiB
 pub fn parse_finish(body: &[u8], kind: RecvKind) -> Result<Option<String>, Refusal>;  // the finish body's sha256; Refusal::BadSha256 (400 bad_sha256)
 pub fn sha_verdict(name: &str, size: u64, expected: &str, found: &str) -> Result<VerifyProgress, (VerifyProgress, String)>;
-pub fn exfat_arrival(name: &str, size: u64, f: &ExfatFound) -> Arrival;   // ReadGame | ChecksOut | Failed {verify, error, failed_check, from_zero, unread, log} | Stopped
+pub fn exfat_arrival(name: &str, size: u64, f: &ExfatFound) -> Arrival;   // HashAgain | ReadGame | ChecksOut | Failed {verify, error, failed_check, from_zero, unread, log} | Stopped
 // verify.rs (maxpack_logic::verify and src/verify.rs)
 pub enum Check { Sha256, Quick, Full }                   // what a verify runs; Check::name() is /api/state verify.phase
 pub enum What { NotFound, Other, P5z, Exfat { sent_sha: bool, sums: bool } }
@@ -1203,8 +1203,8 @@ exclude each other. **Which check runs** (`verify::Check`, `/api/state` `verify.
 - an `.exfat` with neither (another tool's image copied by FTP): 409 `not_verifiable`, before any job starts, and the
   page says so ("This .exfat cannot be verified ...").
 Whether an image has `maxpack.sums` comes from the probe memo (`Probe.sums`, `images::has_sums`: its root has exactly
-`maxpack.sums`); an image the probe cannot answer for counts as having it, and the engine's `not_maxpack` answer then ends
-the job as failed. The three checks:
+`maxpack.sums`); an image the probe cannot answer for counts as having it, and the engine's `not_maxpack` answer then runs the
+whole-file check against the SHA-256 sent when there is one (`verify::on_not_maxpack`), else ends the job as failed. The three checks:
 - **Quick**: the engine's `mp_p5z_verify_quick` (`maxpack verify --quick` on the PC), called through
   `maxpack_verify_quick` in `ps5/verify.c`, which hands Rust its report as JSON with the paths and the engine's message
   hex-encoded, so any bytes in them survive (`verify::parse_quick`). It checks the header, the footer, the index CRC,
@@ -1342,7 +1342,10 @@ adds the `.exfat` names, the finish body and the arrival check of an image; a `.
     another length than the receive's size is a fault of the transfer: `failed` with its own text, no `failed_check`.
     Each of these leaves the file as `<name>.maxpack-recv` and joins `FAILED`, so the next start of it begins from 0
     (nothing a resume keeps would change the verdict, and a resume over bytes that are not the PC's, such as another
-    file's of the same name and size or bytes the disk lost, ends here). A read that fails now is no verdict: an OS read
+    file's of the same name and size or bytes the disk lost, ends here). A SHA-256 that is not the
+    PC's is read back once more first (`Arrival::HashAgain`, `ExfatFound.rehash`): a read-back fault must not cost the
+    transfer; only a second one that is not the PC's either fails the receive, and one that is goes on to the game. A
+    read that fails now is no verdict: an OS read
     error while hashing, or while reading the game, is tried once more (`EXFAT_READS`), as is the engine's refusal of
     the image, which is believed (and is then "not a game") when it comes back the same, as the scan believes it. One
     that still cannot be read ends as `failed` with `failed_check` null and "it arrived whole but could not be read back

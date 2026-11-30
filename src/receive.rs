@@ -799,23 +799,33 @@ fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, be
     let len_now = || fs::metadata(partial).ok().map(|m| m.len());
     let mut found = ExfatFound { sent, unread_before: unread_has(partial, size), ..ExfatFound::default() };
     // Both reads without RECV held. A file of another length than the receive's is a fault of the transfer: not hashed.
+    let hash_it = || {
+        let hashed = logic::read_tries(|prev: Option<&Result<Hashed, String>>| {
+            if let Some(Err(why)) = prev {
+                log!("receive: {name}: could not read it back ({why}): reading it again");
+            }
+            crate::verify::engine_sha256(partial, size, on_verify, verify_stopped, std::ptr::null_mut())
+        }, |h| h.is_err() && logic::wrong_length(len_now(), size).is_none(), stop);
+        match hashed {
+            Ok(Hashed::Sha256(s)) => Some(Readback::Sha256(s)),
+            Ok(Hashed::Cancelled) => None,
+            Err(why) => Some(logic::readback(Err(why), len_now(), size)),
+        }
+    };
     if found.sent.is_some() {
         found.hash = match logic::wrong_length(before.as_ref().map(|m| m.len()), size) {
             Some(n) => Some(Readback::Length(n)),
-            None => {
-                let hashed = logic::read_tries(|prev: Option<&Result<Hashed, String>>| {
-                    if let Some(Err(why)) = prev {
-                        log!("receive: {name}: could not read it back ({why}): reading it again");
-                    }
-                    crate::verify::engine_sha256(partial, size, on_verify, verify_stopped, std::ptr::null_mut())
-                }, |h| h.is_err() && logic::wrong_length(len_now(), size).is_none(), stop);
-                match hashed {
-                    Ok(Hashed::Sha256(s)) => Some(Readback::Sha256(s)),
-                    Ok(Hashed::Cancelled) => None,
-                    Err(why) => Some(logic::readback(Err(why), len_now(), size)),
-                }
-            }
+            None => hash_it(),
         };
+        // Not the PC's: once more before it is put aside, so that a read-back fault does not cost the transfer.
+        found.stop = stop();
+        if logic::exfat_arrival(name, size, &found) == Arrival::HashAgain {
+            log!("receive: {name}: the SHA-256 read back is not the PC's: reading it back once more");
+            found.rehash = hash_it();
+            if found.rehash.is_none() {
+                found.hash = None;
+            }
+        }
     }
     found.stop = stop();
     if logic::exfat_arrival(name, size, &found) == Arrival::ReadGame {
@@ -867,8 +877,8 @@ fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, be
             }
             log!("receive: {name}: {line}; it stays as {}", partial.display());
         }
-        // ReadGame does not come here (the game was read once the SHA-256 was the PC's): as a stop, at worst a pause.
-        Arrival::Stopped | Arrival::ReadGame => stopped(r, partial),
+        // ReadGame and HashAgain do not come here (the game was read once the SHA-256 was the PC's; a mismatch was read twice): as a stop, at worst a pause.
+        Arrival::Stopped | Arrival::ReadGame | Arrival::HashAgain => stopped(r, partial),
     }
 }
 
