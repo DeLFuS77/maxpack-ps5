@@ -5,7 +5,7 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
-## 1.2.0-beta.1 - 2026-12-01
+## 1.2.0-beta.2 - 2026-12-01
 
 A pre-release: the `.exfat` support below has passed its tests on the PC and in CI, and has not been
 tried on a console yet. The self-update offers a pre-release its final version.

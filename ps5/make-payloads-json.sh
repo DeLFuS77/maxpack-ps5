@@ -30,8 +30,9 @@ out=${2:-payloads.json}
 
 version=$(tr -d '\r' < "$root/Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n1)
 [[ -n $version ]] || { echo "make-payloads-json.sh: no version in Cargo.toml" >&2; exit 1; }
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-  { echo "make-payloads-json.sh: version '$version' is not X.Y.Z" >&2; exit 1; }
+# X.Y.Z, or a pre-release (X.Y.Z-beta.1): latest/download never serves a pre-release's copy
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
+  { echo "make-payloads-json.sh: version '$version' is not X.Y.Z or X.Y.Z-pre" >&2; exit 1; }
 [[ -f $elf ]] || { echo "make-payloads-json.sh: $elf is not a file" >&2; exit 1; }
 asset=maxpack.elf
 [[ $(basename "$elf") == "$asset" ]] ||
