@@ -61,6 +61,18 @@ fn plain_version(v: &str) -> Option<(u32, u32, u32)> {
     it.next().is_none().then_some(r)
 }
 
+/// The running version: `X.Y.Z`, or a pre-release of it (`X.Y.Z-beta.1`, true), which comes before
+/// `X.Y.Z`.
+fn running_version(v: &str) -> Option<((u32, u32, u32), bool)> {
+    match v.split_once('-') {
+        None => plain_version(v).map(|n| (n, false)),
+        Some((n, pre)) if !pre.is_empty() && pre.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') => {
+            plain_version(n).map(|n| (n, true))
+        }
+        Some(_) => None,
+    }
+}
+
 /// The asset `name` of release `tag` of `repo`: exactly one, at that repository's download URL for
 /// that tag, not empty and within `max`. Also the ampr-emu-ng update's (`crate::ampr`).
 pub(crate) fn pick(assets: &[serde_json::Value], repo: &str, tag: &str, name: &str, max: usize) -> Result<Asset, String> {
@@ -89,10 +101,11 @@ pub fn latest(body: &[u8], running: &str) -> Latest {
     if j["draft"].as_bool() != Some(false) || j["prerelease"].as_bool() != Some(false) {
         return Latest::Unusable(format!("{tag}: a draft or a pre-release"));
     }
-    let (Some(new), Some(cur)) = (plain_version(tag), plain_version(running)) else {
+    let (Some(new), Some((cur, pre))) = (plain_version(tag), running_version(running)) else {
         return Latest::Unusable(format!("{tag} or the running {running} is not X.Y.Z"));
     };
-    if new <= cur {
+    // a pre-release running is offered its own final version too
+    if new < cur || (new == cur && !pre) {
         return Latest::NotNewer(tag.to_string());
     }
     let assets = j["assets"].as_array().map_or(&[][..], |a| a.as_slice());
@@ -399,6 +412,16 @@ mod tests {
         assert!(unusable(br#"{"message":"Not Found"}"#.to_vec()));
         // A running version that is not X.Y.Z offers nothing either.
         assert!(matches!(latest(&both("v1.0.1"), "dev"), Latest::Unusable(_)));
+    }
+
+    #[test]
+    fn a_pre_release_running_is_offered_its_final_version_and_never_an_older_one() {
+        assert!(matches!(latest(&both("v1.2.0"), "1.2.0-beta.1"), Latest::Newer(o) if o.version == "v1.2.0"));
+        assert!(matches!(latest(&both("v1.2.1"), "1.2.0-beta.2"), Latest::Newer(_)));
+        assert_eq!(latest(&both("v1.1.0"), "1.2.0-beta.1"), Latest::NotNewer("v1.1.0".into()));
+        // A release tag is still X.Y.Z only, and a running name that is not a version offers nothing.
+        assert!(matches!(latest(&both("v1.2.0-beta.2"), "1.2.0-beta.1"), Latest::Unusable(_)));
+        assert!(matches!(latest(&both("v1.2.0"), "1.2.0-"), Latest::Unusable(_)));
     }
 
     #[test]
