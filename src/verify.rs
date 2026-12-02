@@ -1,12 +1,13 @@
-//! "Verify quickly" and "Verify fully" on the game sheet of a library `.p5z` or image (`.exfat` or `.ffpkg`)
+//! "Verify quickly" and "Verify fully" on the game sheet of a library `.p5z` or image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`)
 //! (`POST /api/verify/<TID>`; DESIGN.md "Verify on the console"), on a thread of their own, their progress, speed and
 //! cancel in `/api/state` `verify`. Which check runs is maxpack_logic::verify::gate's (Ruling R13). Quick is the
 //! MaxPack engine's quick verify (ps5/verify.c: mp_p5z_verify_quick, `maxpack verify --quick`): each volume's and
 //! stored file's SHA-256 and each volume's header, at the speed of the disk; of an `.exfat`, mp_exfat_verify_quick,
-//! and of an `.ffpkg`, mp_ffpkg_verify_quick (through the engine's UFS2 reader), check each file stored in it against
-//! its maxpack.sums the same way, without mounting it. Full runs the quick one first, which names what a damaged copy
+//! of an `.ffpkg`, mp_ffpkg_verify_quick (through the engine's UFS2 reader), of an `.ffpfs`, mp_ffpfs_verify_quick,
+//! and of an `.ffpfsc`, mp_ffpfsc_verify_quick, check each file stored in it against its maxpack.sums the same way,
+//! without mounting it. Full runs the quick one first, which names what a damaged copy
 //! has wrong and stops there; if it passes, the engine's own full verify (mp_verify_p5z, what `maxpack verify` runs
-//! on the PC; mp_verify_exfat or mp_verify_ffpkg, which also decode the dump's packed originals from the image's
+//! on the PC; mp_verify_exfat, mp_verify_ffpkg, mp_verify_ffpfs or mp_verify_ffpfsc, which also decode the dump's packed originals from the image's
 //! packs) with THREADS threads. An image sent from the PC is checked quickly by the SHA-256 of the whole file against
 //! the one it was sent with (and fully too when it has no maxpack.sums). One console job at a time (src/jobs.rs), never
 //! started while any game runs. What it found goes to `/data/maxpack/verified.json` (maxpack_logic::verify::Store, by

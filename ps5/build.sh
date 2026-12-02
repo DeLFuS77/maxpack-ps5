@@ -90,7 +90,7 @@ llvm-readelf -h -d "$out/maxpack.elf" > "$out/maxpack.elf.txt"
   echo
   echo "MaxPack engine vendor/maxpack $(cat vendor/maxpack/COMMIT), symbols in maxpack.elf (lld map):"
   # maxpack_image_open is ps5/image.c's own: mp_source_open is in the map from the engine's callers as well.
-  # maxpack_sha256_file is ps5/verify.c's (the receive's SHA-256 of a whole .exfat or .ffpkg): mp_sha256_* are the
+  # maxpack_sha256_file is ps5/verify.c's (the receive's SHA-256 of a whole image): mp_sha256_* are the
   # engine's too.
   for sym in mp_api_call mp_inst_install mp_play_open mp_verify_p5z mp_p5z_verify_quick mp_source_open maxpack_image_open \
     maxpack_sha256_file mp_exfat_verify_quick mp_verify_exfat \

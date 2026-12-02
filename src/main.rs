@@ -927,7 +927,7 @@ pub(crate) fn gone(path: &std::path::Path) -> bool {
 
 /// Built caches (a `.done` stamp) whose stamp source is gone, as title id -> source. Not a title
 /// this scan lists (moved, or still being copied), a running one, one an image of this scan names
-/// (`[TID]`: ShadowMountPlus may serve it from there now) or an image (`.exfat` or `.ffpkg`) of it MaxPack does not play
+/// (`[TID]`: ShadowMountPlus may serve it from there now) or an image of it MaxPack does not play
 /// now (its mount failed, or it is excluded: maxpack_logic::images::images_keep_title; its tile stays,
 /// although its source, our mount, is released), one left to another tool (`spare`: an excluded
 /// image of it is mounted by that tool, or may be), or one with DLC in /user/addcont/<TID>
