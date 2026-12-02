@@ -946,9 +946,10 @@ http.createServer((req, res) => {
       if (!g) return send(res, 404, 'text/plain', 'not found');
       // The shape of maxpack_logic::report::text, with fixed values.
       const kinds = { pkg: ['pkg', 'pkg'], p5z: ['p5z', 'p5z'], plain: ['folder', 'plain folder'], zstd: ['folder (zstd)', 'zstd folder'], lz4: ['folder (lz4)', 'LZ4 folder'],
-        // maxpack_logic::report::kind_text: an .exfat by its game folder's packing.
-        exfat_plain: ['exFAT image', '.exfat'], exfat_zstd: ['exFAT image (zstd)', '.exfat'], exfat_lz4: ['exFAT image (lz4)', '.exfat'] };
-      const [en, format] = kinds[g.kind === 'exfat' ? 'exfat_' + g.packing : g.kind === 'pkg' || g.kind === 'p5z' ? g.kind : g.packing];
+        // maxpack_logic::report::kind_text: an .exfat or .ffpkg by its game folder's packing.
+        exfat_plain: ['exFAT image', '.exfat'], exfat_zstd: ['exFAT image (zstd)', '.exfat'], exfat_lz4: ['exFAT image (lz4)', '.exfat'],
+        ffpkg_plain: ['UFS2 image', '.ffpkg'], ffpkg_zstd: ['UFS2 image (zstd)', '.ffpkg'], ffpkg_lz4: ['UFS2 image (lz4)', '.ffpkg'] };
+      const [en, format] = kinds[g.kind === 'exfat' || g.kind === 'ffpkg' ? g.kind + '_' + g.packing : g.kind === 'pkg' || g.kind === 'p5z' ? g.kind : g.packing];
       // maxpack_logic::report::compat_row: no name, no title id; drive_text and the Fakelib mode in the page's words.
       const drive = { '/data': 'internal SSD', '/mnt/ext1': 'M.2 SSD (console slot)', '/mnt/ext0': 'USB SSD or HDD? (extended storage)' }[g.drive]
         || (/^\/mnt\/usb\d+$/.test(g.drive) ? 'USB SSD or HDD?' : g.drive);
