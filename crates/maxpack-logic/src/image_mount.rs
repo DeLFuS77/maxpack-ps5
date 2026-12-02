@@ -2,7 +2,7 @@
 //! inside it): the mount record, when a mount is reused, released or detached, the LVD profile of an image and the
 //! mounts other tools hold. Pure rules, tested on the PC; the payload does the real mounting on top of them. The bases
 //! of other tools' mounts are read, never written.
-use crate::images::{bracket_title_id, fnv1a32, mount_point, ImageFs, MOUNT_BASE};
+use crate::images::{bracket_title_id, fnv1a32, mount_of, mount_point, outer_mount_point, outer_of, ImageFs, MOUNT_BASE};
 use crate::mounter::display_name;
 use crate::titles::valid_tid;
 use std::collections::{HashMap, HashSet};
@@ -453,6 +453,58 @@ pub fn orphan_containers(outers: &[(String, String)], inners: &[(String, String)
     out.sort();
     out.dedup();
     out
+}
+
+/// The folder holding the record of our mount point `mp`: STATE_DIR for an image's (images::mount_of), STATE_DIR_PFSC
+/// for an `.ffpfsc` container's (images::outer_of); None for any other path, which is never one of ours to release.
+pub fn record_dir(mp: &str) -> Option<&'static str> {
+    if mount_of(mp).as_deref() == Some(mp) {
+        Some(STATE_DIR)
+    } else if outer_of(mp).as_deref() == Some(mp) {
+        Some(STATE_DIR_PFSC)
+    } else {
+        None
+    }
+}
+
+/// The container under our image mount point `mp` whose record names `image`: the `outer_mount_point` of an
+/// `.ffpfsc`, released after `mp`. None for every other image, and for a path that is no image mount point of ours.
+pub fn container_of(mp: &str, image: &str) -> Option<String> {
+    let name = image.rsplit('/').next().unwrap_or(image);
+    (mount_of(mp).as_deref() == Some(mp) && ImageFs::of_name(name) == Some(ImageFs::Pfsc))
+        .then(|| outer_mount_point(image))
+}
+
+/// The image in a mounted container, from its root's entries (name, whether it is a regular file): exactly one
+/// regular file, else why not. `<n>` counts every entry, and a lone entry that is no regular file counts as none.
+pub fn container_file<N: Clone>(entries: &[(N, bool)]) -> Result<N, String> {
+    match entries {
+        [(name, true)] => Ok(name.clone()),
+        [_] => Err("the container holds 0 files".to_string()),
+        _ => Err(format!("the container holds {} files", entries.len())),
+    }
+}
+
+/// Which of our mounts a `mounted_line` is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MountLayer {
+    /// An image file mounted directly (every kind but an `.ffpfsc`).
+    Image,
+    /// An `.ffpfsc`'s container, on `outer_mount_point`.
+    Container,
+    /// The image inside an `.ffpfsc`'s container, on `mount_point`.
+    Inside,
+}
+
+/// The log line of a mount of `image` (`dev` on `mp`, a filesystem of kind `fs` attached with `p`).
+pub fn mounted_line(image: &str, dev: &str, mp: &str, fs: ImageFs, layer: MountLayer, p: &LvdProfile) -> String {
+    let what = match layer {
+        MountLayer::Image => fs.fstype().to_string(),
+        MountLayer::Container => format!("{} container", fs.fstype()),
+        MountLayer::Inside => format!("{} inside the container", fs.fstype()),
+    };
+    format!("{image}: mounted {dev} on {mp} ({what}, read-only, lvd type {} sector {} unit {:#x})",
+        p.image_type, p.sector, p.secondary)
 }
 
 /// Where other tools mount images, and who they are.
@@ -949,5 +1001,53 @@ mod tests {
         want.sort();
         assert_eq!(orphan_containers(&both, &[]), want);
         assert_eq!(STATE_DIR_PFSC, format!("{STATE_DIR}/pfsc"));
+    }
+    #[test] fn record_dirs() {
+        use crate::images::outer_mount_point;
+        let img = "/data/homebrew/Copper Vale [PPSA01234].ffpfsc";
+        assert_eq!(record_dir(&mount_point(img)), Some(STATE_DIR));
+        assert_eq!(record_dir(&outer_mount_point(img)), Some(STATE_DIR_PFSC));
+        // Only the mount points themselves: not the bases, not what lies inside one, not another tool's.
+        for p in [MOUNT_BASE, "/mnt/maxpack/pfsc", "/mnt/maxpack/pfsc/", &format!("{}/x", mount_point(img)),
+                  &format!("{}/x", outer_mount_point(img)), "/mnt/shadowmnt/pfsc/x_00000001", "/mnt/maxpackx/a", ""] {
+            assert_eq!(record_dir(p), None, "{p}");
+        }
+    }
+    #[test] fn container_of_an_inner_mount() {
+        use crate::images::outer_mount_point;
+        let img = "/mnt/usb0/homebrew/Copper Vale [PPSA01234].ffpfsc";
+        assert_eq!(container_of(&mount_point(img), img), Some(outer_mount_point(img)));
+        assert_eq!(container_of(&mount_point(img), &img.replace(".ffpfsc", ".FFPFSC")), Some(outer_mount_point(&img.replace(".ffpfsc", ".FFPFSC"))));
+        // Other kinds have no container; a container has none either.
+        for other in [IMG, "/mnt/usb0/a.ffpkg", "/mnt/usb0/a.ffpfs"] { assert_eq!(container_of(&mount_point(other), other), None, "{other}"); }
+        assert_eq!(container_of(&outer_mount_point(img), img), None);
+        assert_eq!(container_of("/mnt/usb0", img), None);
+    }
+    #[test] fn the_file_in_a_container() {
+        let f = |n: &str, file: bool| (n.to_string(), file);
+        assert_eq!(container_file(&[f("PPSA01234.ffpfs", true)]), Ok("PPSA01234.ffpfs".to_string()));
+        assert_eq!(container_file::<String>(&[]), Err("the container holds 0 files".to_string()));
+        assert_eq!(container_file(&[f("a", true), f("b", true)]), Err("the container holds 2 files".to_string()));
+        assert_eq!(container_file(&[f("a", true), f("d", false)]), Err("the container holds 2 files".to_string()));
+        // A lone folder (or link) is no file.
+        assert_eq!(container_file(&[f("d", false)]), Err("the container holds 0 files".to_string()));
+    }
+    #[test] fn mounted_lines() {
+        use crate::images::outer_mount_point;
+        let img = "/data/homebrew/Copper Vale [PPSA01234].ffpfsc";
+        let (omp, mp) = (outer_mount_point(img), mount_point(img));
+        assert_eq!(mounted_line(img, "/dev/lvd3", &omp, ImageFs::Pfsc, MountLayer::Container, &pfsc_outer_profile()),
+            format!("{img}: mounted /dev/lvd3 on {omp} (pfs container, read-only, lvd type 9 sector 4096 unit 0x1000)"));
+        let inner = format!("{omp}/PPSA01234.ffpfs");
+        assert_eq!(mounted_line(img, "/dev/lvd4", &mp, ImageFs::Pfs, MountLayer::Inside, &pfsc_inner_profile(ImageFs::Pfs, &inner, 0)),
+            format!("{img}: mounted /dev/lvd4 on {mp} (pfs inside the container, read-only, lvd type 8 sector 4096 unit 0x1000)"));
+        assert_eq!(mounted_line(img, "/dev/lvd4", &mp, ImageFs::Exfat, MountLayer::Inside, &pfsc_inner_profile(ImageFs::Exfat, &inner, 0)),
+            format!("{img}: mounted /dev/lvd4 on {mp} (exfatfs inside the container, read-only, lvd type 0 sector 512 unit 0x10000)"));
+        // Every other image: BASE's line.
+        let mp = mount_point(IMG);
+        assert_eq!(mounted_line(IMG, "/dev/lvd2", &mp, ImageFs::Exfat, MountLayer::Image, &exfat_profile(IMG, 0)),
+            format!("{IMG}: mounted /dev/lvd2 on {mp} (exfatfs, read-only, lvd type 0 sector 512 unit 0x10000)"));
+        assert_eq!(mounted_line("/data/a.ffpfs", "/dev/lvd2", "/mnt/maxpack/a_1", ImageFs::Pfs, MountLayer::Image, &pfs_profile("/data/a.ffpfs", 0)),
+            "/data/a.ffpfs: mounted /dev/lvd2 on /mnt/maxpack/a_1 (pfs, read-only, lvd type 5 sector 4096 unit 0x10000)");
     }
 }

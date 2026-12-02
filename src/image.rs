@@ -1,11 +1,13 @@
-//! Game images (DESIGN.md "Images"): an `.exfat` (exfatfs) or an `.ffpkg` (ufs) in a scan root, read first without
-//! attaching it (`probe`), is attached through /dev/lvdctl as /dev/lvdN with its filesystem's LVD profile and mounted
-//! read-only on /mnt/maxpack/<name> with its filesystem's nmount options; the game inside
+//! Game images (DESIGN.md "Images"): an `.exfat` (exfatfs), an `.ffpkg` (ufs) or an `.ffpfs` (pfs) in a scan root, read
+//! first without attaching it (`probe`), is attached through /dev/lvdctl as /dev/lvdN with its filesystem's LVD profile
+//! and mounted read-only on /mnt/maxpack/<name> with its filesystem's nmount options; the game inside
 //! is then an ordinary folder source. /data/maxpack/image-mounts/<mount name> records `<unit>\n<image path>` so a later
 //! copy of the payload (no reboot) finds, reuses or releases its mounts. Nothing is released when the payload quits:
 //! the mounts outlive it on purpose, and the next copy reuses them.
+//! An `.ffpfsc` is two mounts: its PFS container on /mnt/maxpack/pfsc/<name> (recorded in image-mounts/pfsc/), then
+//! the one image in it on /mnt/maxpack/<name> as above; released the image inside first, then the container.
 //! Ported from Kraken Mount v0.4.2 src/image.rs (sakulsol, quer3q), itself a port of ShadowMountPlus sm_image.c / sm_mount_device.c.
-//! The UFS profile and options are ShadowMountPlus's (include/sm_mount_defs.h).
+//! The UFS and PFS profiles and options are ShadowMountPlus's (include/sm_mount_defs.h, sm_image.c).
 mod probe;
 
 pub use probe::{end_probe_pass, probe, read_game, Probe, ProbeError};
@@ -18,10 +20,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use maxpack_logic::image_mount::{
-    backs_a_mount, decide_seen, fs_options, live_of, parse_record, record_text, recordable, release_list, titles_on,
-    unit_to_release, profile, FileStamp, Live, LvdProfile, MountAction, MountFailures, Repeats, Statfs, MNT_NOATIME, STATE_DIR,
+    backs_a_mount, container_file, container_of, decide_seen, fs_options, live_of, mounted_line, orphan_containers,
+    parse_record, pfsc_inner_profile, pfsc_outer_profile, profile, record_dir, record_text, recordable, release_list,
+    titles_on, unit_to_release, FileStamp, Live, LvdProfile, MountAction, MountFailures, MountLayer, Repeats, Statfs,
+    MNT_NOATIME, STATE_DIR, STATE_DIR_PFSC,
 };
-use maxpack_logic::images::{mount_of, mount_point, ImageFs, MOUNT_BASE};
+use maxpack_logic::images::{mount_point, outer_mount_point, ImageFs, MOUNT_BASE, PFSC_BASE};
 
 const LVD_CTRL: &str = "/dev/lvdctl";
 const LVD_IOC_ATTACH_V0: libc::c_ulong = 0xC028_6D00;
@@ -115,8 +119,10 @@ pub fn end_mount_pass() {
     failures().end_pass();
 }
 
+/// The record of our mount point `mp`: in STATE_DIR, or STATE_DIR_PFSC for an `.ffpfsc` container's
+/// (maxpack_logic::image_mount::record_dir).
 fn state_file(mp: &Path) -> PathBuf {
-    Path::new(STATE_DIR).join(mp.file_name().unwrap_or_default())
+    Path::new(record_dir(&mp.to_string_lossy()).unwrap_or(STATE_DIR)).join(mp.file_name().unwrap_or_default())
 }
 
 /// (unit, image path) recorded for the mount point `mp` (maxpack_logic::image_mount::parse_record).
@@ -133,11 +139,11 @@ fn utf8(image: &Path) -> io::Result<&str> {
     image.to_str().ok_or_else(|| Error::new(ErrorKind::InvalidInput, "its path is not UTF-8"))
 }
 
-/// `mp` as text when it is one of our mount points (directly under MOUNT_BASE): what `release` and `release_tree`
-/// act on, and nothing else.
+/// `mp` as text when it is one of our mount points (directly under MOUNT_BASE, or an `.ffpfsc` container's directly
+/// under PFSC_BASE): what `release` and `release_tree` act on, and nothing else.
 fn ours(mp: &Path) -> io::Result<String> {
     let text = mp.to_string_lossy();
-    if mount_of(&text).as_deref() == Some(&*text) {
+    if record_dir(&text).is_some() {
         return Ok(text.into_owned());
     }
     Err(Error::new(ErrorKind::InvalidInput, format!("{text}: not a mount point under {MOUNT_BASE}")))
@@ -211,10 +217,18 @@ fn backing_bsize(image: &Path) -> u64 {
 /// attached now (Ruling R13); reusing a live mount of ours needs no such check. A failure of the attach path the next
 /// pass gives again for the same file (device, size and mtime) is believed: not tried again until the file changes,
 /// its drive is mounted again, its mount point is cleared, or the payload restarts.
-pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Result<Option<PathBuf>> {
+/// An `.ffpfsc` is two mounts (Ruling R4): its container on outer_mount_point, then the one image in it (`inside`, the
+/// kind the engine read there; None for every other kind) on mount_point, each with its record.
+pub fn ensure(image: &Path, game: &str, inside: Option<ImageFs>, may_attach: &dyn Fn() -> bool)
+    -> io::Result<Option<PathBuf>> {
     use std::os::unix::fs::MetadataExt;
     let fs = image.file_name().and_then(|n| n.to_str()).and_then(ImageFs::of_name)
         .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "not an image MaxPack mounts"))?;
+    let inside = match (fs, inside) {
+        (ImageFs::Pfsc, None) => return Err(Error::new(ErrorKind::InvalidInput, "a container without its inside")),
+        (ImageFs::Pfsc, inside) => inside,
+        _ => None,
+    };
     let img = utf8(image)?;
     if !recordable(img) {
         return Err(Error::new(ErrorKind::InvalidInput, "its path cannot be recorded (a line break in it)"));
@@ -226,7 +240,7 @@ pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Re
     if let Some(why) = failures().believed(&key, stamp) {
         return Err(Error::other(why));
     }
-    match attach_or_reuse(image, img, fs, game, stamp, may_attach) {
+    match attach_or_reuse(image, img, fs, inside, game, stamp, may_attach) {
         Ok(dir) => {
             if dir.is_some() {
                 failures().mounted(&key);
@@ -255,56 +269,49 @@ enum Failed {
     Attach(Error),
 }
 
+/// What one of our mounts attaches: `file` (`size` bytes) with `profile`, mounted with the nmount `opts` of `fs`.
+struct Layer<'a> {
+    file: &'a Path,
+    size: u64,
+    fs: ImageFs,
+    profile: LvdProfile,
+    opts: &'static [(&'static str, Option<&'static str>)],
+    what: MountLayer,
+}
+
 /// `ensure` for an image whose failures are not believed: `stamp` is its stamp now.
-fn attach_or_reuse(image: &Path, img: &str, fs: ImageFs, game: &str, stamp: FileStamp, may_attach: &dyn Fn() -> bool)
-    -> Result<Option<PathBuf>, Failed> {
+fn attach_or_reuse(image: &Path, img: &str, fs: ImageFs, inside: Option<ImageFs>, game: &str, stamp: FileStamp,
+    may_attach: &dyn Fn() -> bool) -> Result<Option<PathBuf>, Failed> {
     let mp = PathBuf::from(mount_point(img));
-    let at = what_is_at(&mp).map_err(Failed::Before)?;
-    let seen = stamp_of(&mp);
-    let action = decide_seen(&at.live, recorded(&mp).as_ref(), img, seen, stamp);
-    if action != MountAction::Reuse && !may_attach() {
-        return Ok(None);
-    }
-    let key = format!("at {}", mp.display());
-    match action {
-        MountAction::Reuse => {
-            if let (None, Live::Mounted(from)) = (seen, &at.live) {
-                log!("{img}: reusing {from} on {}", mp.display());
-                remember(&mp, stamp);
+    let omp = inside.map(|_| PathBuf::from(outer_mount_point(img)));
+    let attached = match (inside, &omp) {
+        (Some(inside), Some(omp)) => match attach_or_reuse_pfsc(image, img, inside, stamp, &mp, omp, may_attach)? {
+            Some(attached) => attached,
+            None => return Ok(None),
+        },
+        _ => {
+            let Some(action) = settle(img, stamp, &mp, may_attach, &|| Ok(()))? else { return Ok(None) };
+            let attached = action != MountAction::Reuse;
+            if attached {
+                let layer = Layer { file: image, size: stamp.size, fs, profile: profile(fs, img, backing_bsize(image)),
+                    opts: fs_options(fs), what: MountLayer::Image };
+                if !mount(&layer, img, stamp, &mp, may_attach).map_err(Failed::Attach)? {
+                    return Ok(None);
+                }
             }
+            attached
         }
-        MountAction::ReleaseOther => {
-            if let Live::Mounted(from) = &at.live {
-                log_repeat(&key, &format!("{img}: {} is a mount of {from}, not ours; releasing it", mp.display()));
-            }
-            release(&mp).map_err(Failed::Before)?;
-        }
-        MountAction::ReleaseDead => {
-            let e = at.error.as_ref().map_or_else(String::new, ToString::to_string);
-            log_repeat(&key, &format!("{img}: {}: {e}; releasing the dead mount", mp.display()));
-            release_tree(&mp, &[]).map_err(Failed::Before)?;
-        }
-        MountAction::ReleaseChanged => {
-            // Rewritten at the same path (an FTP re-upload): the mount would serve the old file, or a torn one. Or its
-            // drive was mounted again since (unplugged and plugged back, rest mode): the mount reads through the
-            // drive's old mount, and may still answer statfs while every read of the game fails.
-            log_repeat(&key, &format!("{img}: changed since it was mounted on {}; mounting it again", mp.display()));
-            let table = crate::web::mount_table().map_err(Failed::Before)?;
-            release_tree(&mp, &table).map_err(Failed::Before)?;
-        }
-        MountAction::Mount => {}
-    }
-    let attached = action != MountAction::Reuse;
-    if attached && !mount(image, img, fs, stamp, &mp, may_attach).map_err(Failed::Attach)? {
-        return Ok(None);
-    }
+    };
     let dir = if game.is_empty() { mp.clone() } else { mp.join(game) };
     if dir.join("eboot.bin").is_file() && dir.join("sce_sys/param.json").is_file() {
-        repeat_over(&key);
-        repeat_over(&format!("release {}", mp.display()));
+        for at in std::iter::once(&mp).chain(&omp) {
+            repeat_over(&format!("at {}", at.display()));
+            repeat_over(&format!("release {}", at.display()));
+        }
         return Ok(Some(dir));
     }
-    // The reader and the mounted filesystem disagree: nothing of it is kept.
+    // The reader and the mounted filesystem disagree: nothing of it is kept (an `.ffpfsc`'s container goes after it,
+    // release_tree).
     let e = Error::new(ErrorKind::InvalidData, format!(
         "the reader and the mounted filesystem disagree: no eboot.bin + sce_sys/param.json in {}", dir.display()));
     if let Err(r) = release_tree(&mp, &[]) {
@@ -312,6 +319,115 @@ fn attach_or_reuse(image: &Path, img: &str, fs: ImageFs, game: &str, stamp: File
     }
     // Counted only after a mount this call made: a reused mount that disagrees is mounted afresh next pass.
     Err(if attached { Failed::Attach(e) } else { Failed::Before(e) })
+}
+
+/// What is at our mount point `mp` for `img` (`stamp`, its stamp now) and what is done there
+/// (maxpack_logic::image_mount::decide_seen): a reuse, or anything else after its release, `first` going before any
+/// release or mount (the image inside an `.ffpfsc`'s container, before the container). None: `may_attach` said not
+/// now, and nothing was touched.
+fn settle(img: &str, stamp: FileStamp, mp: &Path, may_attach: &dyn Fn() -> bool, first: &dyn Fn() -> io::Result<()>)
+    -> Result<Option<MountAction>, Failed> {
+    let at = what_is_at(mp).map_err(Failed::Before)?;
+    let seen = stamp_of(mp);
+    let action = decide_seen(&at.live, recorded(mp).as_ref(), img, seen, stamp);
+    if action != MountAction::Reuse && !may_attach() {
+        return Ok(None);
+    }
+    if action != MountAction::Reuse {
+        first().map_err(Failed::Before)?;
+    }
+    let key = format!("at {}", mp.display());
+    match action {
+        MountAction::Reuse => {
+            if let (None, Live::Mounted(from)) = (seen, &at.live) {
+                log!("{img}: reusing {from} on {}", mp.display());
+                remember(mp, stamp);
+            }
+        }
+        MountAction::ReleaseOther => {
+            if let Live::Mounted(from) = &at.live {
+                log_repeat(&key, &format!("{img}: {} is a mount of {from}, not ours; releasing it", mp.display()));
+            }
+            release(mp).map_err(Failed::Before)?;
+        }
+        MountAction::ReleaseDead => {
+            let e = at.error.as_ref().map_or_else(String::new, ToString::to_string);
+            log_repeat(&key, &format!("{img}: {}: {e}; releasing the dead mount", mp.display()));
+            release_titles_and(mp, &[]).map_err(Failed::Before)?;
+        }
+        MountAction::ReleaseChanged => {
+            // Rewritten at the same path (an FTP re-upload): the mount would serve the old file, or a torn one. Or its
+            // drive was mounted again since (unplugged and plugged back, rest mode): the mount reads through the
+            // drive's old mount, and may still answer statfs while every read of the game fails.
+            log_repeat(&key, &format!("{img}: changed since it was mounted on {}; mounting it again", mp.display()));
+            let table = crate::web::mount_table().map_err(Failed::Before)?;
+            release_titles_and(mp, &table).map_err(Failed::Before)?;
+        }
+        MountAction::Mount => {}
+    }
+    Ok(Some(action))
+}
+
+/// The two mounts of an `.ffpfsc` (`img`, holding an image of kind `inside`): its container on `omp`, then the one
+/// regular file in the container's root on `mp`, each with BASE's reuse and release rules. The image inside is always
+/// released before its container. A container this call mounted goes again when the image inside is not mounted now
+/// (`may_attach`, pre-flight F4) or fails; one that does not hold exactly one file goes either way.
+/// Some(whether this call attached either); None: not now.
+fn attach_or_reuse_pfsc(image: &Path, img: &str, inside: ImageFs, stamp: FileStamp, mp: &Path, omp: &Path,
+    may_attach: &dyn Fn() -> bool) -> Result<Option<bool>, Failed> {
+    let Some(action) = settle(img, stamp, omp, may_attach, &|| release_if_any(mp))? else { return Ok(None) };
+    let outer = action != MountAction::Reuse;
+    if outer {
+        let layer = Layer { file: image, size: stamp.size, fs: ImageFs::Pfsc, profile: pfsc_outer_profile(),
+            opts: fs_options(ImageFs::Pfsc), what: MountLayer::Container };
+        if !mount(&layer, img, stamp, omp, may_attach).map_err(Failed::Attach)? {
+            return Ok(None);
+        }
+    }
+    let drop_container = || {
+        if let Err(r) = release(omp) {
+            log!("{img}: release: {r}");
+        }
+    };
+    let file = match container_entries(omp)
+        .and_then(|entries| container_file(&entries).map_err(|why| Error::new(ErrorKind::InvalidData, why))) {
+        Ok(file) => omp.join(file),
+        Err(e) => {
+            drop_container();
+            return Err(if outer { Failed::Attach(e) } else { Failed::Before(e) });
+        }
+    };
+    let inner = settle(img, stamp, mp, may_attach, &|| Ok(())).and_then(|action| match action {
+        None => Ok(None),
+        Some(MountAction::Reuse) => Ok(Some(false)),
+        Some(_) => {
+            let size = fs::metadata(&file)
+                .map_err(|e| Failed::Attach(Error::new(e.kind(), format!("{}: {e}", file.display()))))?.len();
+            let profile = pfsc_inner_profile(inside, &file.to_string_lossy(), backing_bsize(&file));
+            let layer = Layer { file: &file, size, fs: inside, profile, opts: fs_options(inside), what: MountLayer::Inside };
+            Ok(mount(&layer, img, stamp, mp, may_attach).map_err(Failed::Attach)?.then_some(true))
+        }
+    });
+    if outer && !matches!(inner, Ok(Some(_))) {
+        // Not mounted now, or failed: a container alone serves nothing, and nothing attaches while another mounter
+        // runs.
+        drop_container();
+    }
+    // After this call attached the container, any failure is of the attach path (believed on the next pass alike).
+    let inner = inner.map_err(|e| match e {
+        Failed::Before(e) if outer => Failed::Attach(e),
+        e => e,
+    });
+    Ok(inner?.map(|attached| outer || attached))
+}
+
+/// The entries of the root of the container mounted on `omp`: (name, whether it is a regular file).
+fn container_entries(omp: &Path) -> io::Result<Vec<(std::ffi::OsString, bool)>> {
+    let rd = fs::read_dir(omp).map_err(|e| Error::new(e.kind(), format!("{}: {e}", omp.display())))?;
+    rd.map(|e| {
+        let e = e?;
+        Ok((e.file_name(), e.file_type()?.is_file()))
+    }).collect()
 }
 
 fn attach(image: &Path, size: u64, p: &LvdProfile) -> io::Result<i32> {
@@ -361,20 +477,20 @@ fn detach(unit: i32) -> io::Result<()> {
     if rc != 0 { Err(e) } else { Ok(()) }
 }
 
-/// Attaches `image` (`img`, its path as text; `fs`, its kind; `stamp`, its device, size and mtime) and mounts it on `mp`, then records
+/// Attaches `layer` (for the image `img`, whose device, size and mtime are `stamp`) and mounts it on `mp`, then records
 /// it. Ok(false): `may_attach` said not now, and nothing was attached. Every failure after the attach detaches that
 /// unit again (`fail`: it is the one this call attached), once nothing is mounted at `mp` any more.
-fn mount(image: &Path, img: &str, fs: ImageFs, stamp: FileStamp, mp: &Path, may_attach: &dyn Fn() -> bool)
-    -> io::Result<bool> {
+fn mount(layer: &Layer, img: &str, stamp: FileStamp, mp: &Path, may_attach: &dyn Fn() -> bool) -> io::Result<bool> {
+    let record = state_file(mp);
     fs::create_dir_all(mp)?;
-    fs::create_dir_all(STATE_DIR)?;
+    fs::create_dir_all(record.parent().unwrap_or(Path::new(STATE_DIR)))?;
     // Nothing is mounted at `mp` now: a record left there (from before a reboot) never goes with the new unit.
-    let _ = fs::remove_file(state_file(mp));
-    let p = profile(fs, img, backing_bsize(image));
+    let _ = fs::remove_file(&record);
+    let p = &layer.profile;
     if !may_attach() {
         return Ok(false);
     }
-    let unit = attach(image, stamp.size, &p)?;
+    let unit = attach(layer.file, layer.size, p)?;
     let dev = format!("/dev/lvd{unit}");
     // SMP LVD_NODE_WAIT_RETRIES x LVD_NODE_WAIT_US.
     let mut node = false;
@@ -397,10 +513,10 @@ fn mount(image: &Path, img: &str, fs: ImageFs, stamp: FileStamp, mp: &Path, may_
     let fspath = mp.to_string_lossy();
     // SMP perform_image_nmount: from and fspath, then the filesystem's options (without errmsg/force).
     let mut opts: Vec<(&str, Option<&str>)> = vec![("from", Some(&dev)), ("fspath", Some(&fspath))];
-    opts.extend_from_slice(fs_options(fs));
+    opts.extend_from_slice(layer.opts);
     let flags = libc::MNT_RDONLY | if p.noatime { MNT_NOATIME } else { 0 };
     if let Err(e) = crate::sys::nmount_opt(&opts, flags) {
-        return Err(fail(Error::new(e.kind(), format!("nmount {} {dev} -> {fspath}: {e}", fs.fstype()))));
+        return Err(fail(Error::new(e.kind(), format!("nmount {} {dev} -> {fspath}: {e}", layer.fs.fstype()))));
     }
     // A mount that went wrong: the unit is detached only once the unmount worked or found nothing there (EINVAL);
     // otherwise a later pass releases what is left (no record: ReleaseOther, with the live mount's own unit).
@@ -417,17 +533,17 @@ fn mount(image: &Path, img: &str, fs: ImageFs, stamp: FileStamp, mp: &Path, may_
         other => return Err(undo(Error::other(format!("{fspath}: not the expected mount of {dev}: {other:?}")))),
     }
     // A mount of ours always has its record: without one no later pass could prove the unit is ours.
-    if let Err(e) = fs::write(state_file(mp), record_text(unit, img)) {
-        return Err(undo(Error::new(e.kind(), format!("write {}: {e}", state_file(mp).display()))));
+    if let Err(e) = fs::write(&record, record_text(unit, img)) {
+        return Err(undo(Error::new(e.kind(), format!("write {}: {e}", record.display()))));
     }
     remember(mp, stamp);
-    log!("{img}: mounted {dev} on {fspath} ({}, read-only, lvd type {} sector {} unit {:#x})",
-        fs.fstype(), p.image_type, p.sector, p.secondary);
+    log!("{}", mounted_line(img, &dev, &fspath, layer.fs, layer.what, p));
     Ok(true)
 }
 
-/// Unmounts `mp`, one of our mount points (never MNT_FORCE: EBUSY = a title or a running game still uses it), detaches
-/// its LVD unit and forgets it (record and folder removed). The unit is maxpack_logic::image_mount::unit_to_release's:
+/// Unmounts `mp`, one of our mount points (never MNT_FORCE: EBUSY = a title or a running game still uses it, or the
+/// image inside an `.ffpfsc`'s container is still mounted), detaches its LVD unit and forgets it (record and folder
+/// removed). The unit is maxpack_logic::image_mount::unit_to_release's:
 /// the live mount's /dev/lvdN, or for a dead mount the recorded one when the mount table names it too (so attached
 /// this boot); with nothing mounted at `mp` the record may be from before a reboot, its unit now another image's or the
 /// system's: not detached. A unit another mount still uses (backs_a_mount) is never detached either.
@@ -462,19 +578,23 @@ pub fn release(mp: &Path) -> io::Result<()> {
     let _ = fs::remove_dir(mp);
     forget(mp);
     // The mount point is clear now: an image on it whose mount was believed to fail is tried again.
-    failures().forget_if(|image| image.to_str().is_some_and(|i| mount_point(i) == fspath));
+    failures().forget_if(|image| image.to_str().is_some_and(|i| mount_point(i) == fspath || outer_mount_point(i) == fspath));
     repeat_over(&format!("release {fspath}"));
     log!("{fspath}: released");
     Ok(())
 }
 
-/// Our image mounts: (mount point, image path) of every valid record in the state dir, sorted.
-pub fn mounts() -> Vec<(PathBuf, PathBuf)> {
-    let Ok(rd) = fs::read_dir(STATE_DIR) else { return Vec::new() };
+/// The (mount point, image path) of every valid record in `dir` whose mount point (`base`/<record name>) is one of
+/// ours kept there (maxpack_logic::image_mount::record_dir), sorted. Only regular files are records.
+fn records(dir: &'static str, base: &str) -> Vec<(PathBuf, PathBuf)> {
+    let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
     let mut out: Vec<(PathBuf, PathBuf)> = rd.flatten().filter_map(|e| {
-        let mp = format!("{MOUNT_BASE}/{}", e.file_name().to_str()?);
+        if !e.file_type().ok()?.is_file() {
+            return None;
+        }
+        let mp = format!("{base}/{}", e.file_name().to_str()?);
         // Directly under our base only.
-        if mount_of(&mp).as_deref() != Some(mp.as_str()) {
+        if record_dir(&mp) != Some(dir) {
             return None;
         }
         let (_, image) = recorded(Path::new(&mp))?;
@@ -484,10 +604,47 @@ pub fn mounts() -> Vec<(PathBuf, PathBuf)> {
     out
 }
 
+/// Our image mounts: (mount point, image path) of every valid record in the state dir, sorted. The image inside an
+/// `.ffpfsc` is one of them; its container is not (`outer_mounts`).
+pub fn mounts() -> Vec<(PathBuf, PathBuf)> {
+    records(STATE_DIR, MOUNT_BASE)
+}
+
+/// Our `.ffpfsc` containers' mounts: (mount point under PFSC_BASE, image path) of every valid record in
+/// STATE_DIR_PFSC, sorted.
+pub fn outer_mounts() -> Vec<(PathBuf, PathBuf)> {
+    records(STATE_DIR_PFSC, PFSC_BASE)
+}
+
 /// Releases `mp`, one of our mount points (anything else is refused before a title is touched), with everything on
 /// top of it: the titles (/system_ex/app/<TID>) mounted from it (maxpack_logic::image_mount::titles_on), then `mp`
-/// itself. `table` is the mount table (web::mount_table); an empty one unmounts no title.
+/// itself, then, when its record names an `.ffpfsc`, that image's container (maxpack_logic::image_mount::container_of).
+/// An image inside a container that does not unmount (busy) leaves the container mounted. `table` is the mount table
+/// (web::mount_table); an empty one unmounts no title.
 pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()> {
+    let on = ours(mp)?;
+    let container = recorded(mp).and_then(|(_, image)| container_of(&on, &image));
+    release_titles_and(mp, table)?;
+    match container {
+        Some(omp) => release_if_any(Path::new(&omp)),
+        None => Ok(()),
+    }
+}
+
+/// Releases the mount of `image` (a game's, at its mount point) with everything on top of it (`release_tree`), and
+/// then, for an `.ffpfsc`, its container even when the record of the image inside is gone (pre-flight F2): what
+/// /api/delete releases before the file goes.
+pub fn release_image(image: &Path, table: &[(String, String, u64)]) -> io::Result<()> {
+    let mp = mount_point(utf8(image)?);
+    release_tree(Path::new(&mp), table)?;
+    match container_of(&mp, utf8(image)?) {
+        Some(omp) => release_if_any(Path::new(&omp)),
+        None => Ok(()),
+    }
+}
+
+/// `release_tree` without the container: the titles on `mp`, then `mp`.
+fn release_titles_and(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()> {
     let on = ours(mp)?;
     for tid in titles_on(&on, &pairs(table)) {
         crate::register::unmount_title(&tid)?;
@@ -495,16 +652,29 @@ pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()
     release(mp)
 }
 
+/// Releases our mount point `mp` with the titles on it, when anything of it is there: a mount (live or dead) or its
+/// record. The image inside an `.ffpfsc`'s container before the container, and the container after it.
+fn release_if_any(mp: &Path) -> io::Result<()> {
+    let at = what_is_at(mp)?;
+    if at.live == Live::Absent && !state_file(mp).exists() {
+        return Ok(());
+    }
+    let table = crate::web::mount_table()?;
+    release_titles_and(mp, &table)
+}
+
 /// After a scan: releases every mount of ours whose mount point is not in `keep` (its image is gone, moved, excluded,
 /// being written, a duplicate or no longer a game), with the titles on it (maxpack_logic::image_mount::release_list).
 /// A mount under a `running` title is left alone. A failure (busy) is tried again next pass, and logged when its
-/// message changes.
+/// message changes. Then every `.ffpfsc` container left without the image inside it (released just now, or by a copy
+/// of the payload stopped in between) is released (maxpack_logic::image_mount::orphan_containers).
 pub fn release_unused(keep: &HashSet<String>, running: &[String]) {
+    let strings = |v: Vec<(PathBuf, PathBuf)>| -> Vec<(String, String)> {
+        v.into_iter().filter_map(|(mp, image)| Some((mp.to_str()?.to_string(), image.to_str()?.to_string()))).collect()
+    };
     // Only mount points directly under our base (`mounts`).
-    let ours: Vec<(String, String)> = mounts().into_iter()
-        .filter_map(|(mp, image)| Some((mp.to_str()?.to_string(), image.to_str()?.to_string())))
-        .collect();
-    if ours.is_empty() {
+    let ours = strings(mounts());
+    if ours.is_empty() && outer_mounts().is_empty() {
         return;
     }
     let table = match crate::web::mount_table() {
@@ -520,6 +690,15 @@ pub fn release_unused(keep: &HashSet<String>, running: &[String]) {
     for mp in release_list(&ours, keep, &pairs(&table), running) {
         if let Err(e) = release_tree(Path::new(&mp), &table) {
             log_repeat(&format!("release {mp}"), &format!("{mp}: release: {e}"));
+        }
+    }
+    let outers = strings(outer_mounts());
+    if outers.is_empty() {
+        return;
+    }
+    for omp in orphan_containers(&outers, &strings(mounts())) {
+        if let Err(e) = release(Path::new(&omp)) {
+            log_repeat(&format!("release {omp}"), &format!("{omp}: release: {e}"));
         }
     }
 }

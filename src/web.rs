@@ -1459,11 +1459,11 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
         log!("{tid}: unmount {}: {e}", src.origin().display());
         return reply(409, "text/plain", e.to_string());
     }
-    // An image game: its mount goes first (never forced; a busy one keeps the file and the tile).
+    // An image game: its mount goes first (never forced; a busy one keeps the file and the tile), and an .ffpfsc's
+    // container after it.
     if let Some(image) = &src.image {
-        let released = image.to_str().ok_or_else(|| std::io::Error::other("the image path is not UTF-8")).and_then(|i| {
-            mount_table().and_then(|table| crate::image::release_tree(Path::new(&maxpack_logic::images::mount_point(i)), &table))
-        });
+        let released = image.to_str().ok_or_else(|| std::io::Error::other("the image path is not UTF-8"))
+            .and_then(|_| mount_table().and_then(|table| crate::image::release_image(image, &table)));
         if let Err(e) = released {
             log!("{tid}: release {}: {e}", image.display());
             state.wake();
@@ -1651,9 +1651,12 @@ fn eject(state: &State, body: &[u8]) -> Reply {
             return reply(409, "text/plain", e.to_string());
         }
     }
-    // Our image mounts on the drive go before the system's eject (never forced: a busy one refuses it).
+    // Our image mounts on the drive go before the system's eject (never forced: a busy one refuses it). Then the
+    // .ffpfsc containers of images on the drive, read once those are released: the ones whose image inside went
+    // earlier without them (pre-flight F2); one whose image inside is still mounted is busy and refuses the eject.
     let prefix = format!("{path}/");
-    for (mp, image) in crate::image::mounts() {
+    let containers = std::iter::once(()).flat_map(|()| crate::image::outer_mounts());
+    for (mp, image) in crate::image::mounts().into_iter().chain(containers) {
         if !image.to_string_lossy().starts_with(&prefix) {
             continue;
         }

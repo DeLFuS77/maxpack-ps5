@@ -532,7 +532,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                 claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, Some(source));
                 continue;
             }
-            match crate::image::ensure(&path, &probe.game, may_mount) {
+            match crate::image::ensure(&path, &probe.game, None, may_mount) {
                 Ok(Some(dir)) => {
                     let source = source(dir, None);
                     claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, Some(source));
