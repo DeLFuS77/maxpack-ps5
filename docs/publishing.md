@@ -22,9 +22,10 @@ one's README and Corresponding Source links point at the others.
   without squashing or rebasing. Up to 1.0.1 it was `e8de15a` (tag `motor-consola-3`); in 1.0.2 it was
   `5463d75`, the engine of MaxPack 1.0.7 for the PC (tag `motor-consola-4`); in 1.1.0 it was `a896b41` (the
   quick verify; tag `motor-consola-5`); for 1.2.0 it was `8357af6`, the engine of MaxPack 1.3.0 for the PC with its
-  `.exfat` images (tag `motor-consola-6`); for 1.3.0 it is `83d9864`, the engine of MaxPack 1.4.0 for the PC with its
-  `.ffpkg` images (tag `motor-consola-7`, named in `vendor/maxpack/COMMIT.tag`), copied with its zstd, zlib and lz4
-  sources. For the next engine sync, tag its commit `motor-consola-8`, push that tag alone, and run
+  `.exfat` images (tag `motor-consola-6`); for 1.3.0 it was `83d9864`, the engine of MaxPack 1.4.0 for the PC with its
+  `.ffpkg` images (tag `motor-consola-7`); for 1.4.0 it is `25c3efa`, the engine of MaxPack 1.5.0 for the PC with its
+  `.ffpfs` and `.ffpfsc` images (tag `motor-consola-8`, named in `vendor/maxpack/COMMIT.tag`), copied with its zstd,
+  zlib and lz4 sources. For the next engine sync, tag its commit `motor-consola-9`, push that tag alone, and run
   `tools/sync_maxpack.sh` so that `COMMIT.tag` names it.
 - **Tags.** This repository keeps the upstream project's tags locally (`v0.0.1-beta` to `v0.3.2`).
   Never `git push --tags`: it would publish them, and every `v*` tag starts the release job. Push
