@@ -18,7 +18,7 @@
 
 #define ZPK_INDEX "ampr_zstd.index"
 #define DUMP_INDEX "ampr_emu.index"
-#define SUMS "maxpack.sums"         // what a MaxPack .exfat holds of its own at its root (mp_exfat_fmt.h)
+#define SUMS "maxpack.sums"         // what a MaxPack image holds of its own at its root (mp_exfat_fmt.h)
 #define ZPK_INDEX_MAX (512u << 20)  // what ampr-emu-ng takes (AMPR_EMU_PACK_INDEX_MAX_BYTES)
 #define DUMP_INDEX_MAX (512u << 20)
 #define APP0_LEN 6u                 // "/app0/" before each path of ampr_emu.index
@@ -700,7 +700,7 @@ done:
     return rc;
 }
 
-// ---- a MaxPack .exfat without packs ------------------------------------------------------------
+// ---- a MaxPack image without packs ------------------------------------------------------------
 
 // The files of base but entry skip, the maxpack.sums at its root: a source that holds base.
 typedef struct {
@@ -721,10 +721,11 @@ static void sumless_close(mp_source *s) {
 
 static const char *sumless_id(const mp_source *s) { return mp_source_package_id(((const sumless *)s->impl)->base); }
 
-// base itself, or, for a MaxPack .exfat (an exFAT image with maxpack.sums at its root), a source of its files
-// without that one, which holds base. 0, or -1 (out of memory) with base left as it was.
+// base itself, or, for a MaxPack image (an exFAT or UFS2 image with maxpack.sums at its root), a source of its
+// files without that one, which holds base. 0, or -1 (out of memory) with base left as it was.
 static int without_sums(mp_source *base, mp_source **out, mp_err *e) {
-    long k = mp_source_kind_of(base) == MP_SRC_EXFAT ? mp_source_find(base, SUMS) : -1;
+    mp_source_kind kind = mp_source_kind_of(base);
+    long k = kind == MP_SRC_EXFAT || kind == MP_SRC_UFS2 ? mp_source_find(base, SUMS) : -1;
     if (k < 0) {
         *out = base;
         return 0;

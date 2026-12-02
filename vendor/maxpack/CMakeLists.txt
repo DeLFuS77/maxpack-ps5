@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
-project(maxpack VERSION 1.2.0 LANGUAGES C)
+project(maxpack VERSION 1.3.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -193,20 +193,38 @@ if(MAXPACK_BUILD_TESTS)
   mp_add_test(test_source_exfat FIXTURES)
   set_tests_properties(test_source_exfat PROPERTIES TIMEOUT 10)
   mp_add_test(test_exfat_fmt)
+  mp_add_test(test_ufs2_fmt IMAGES)
   mp_add_test(test_sums FIXTURES)
   # the images it writes stay in tmp/exfat_write for the fsck test
   mp_add_test(test_exfat_write)
   set_tests_properties(test_exfat_write PROPERTIES FIXTURES_SETUP exfat_write)
   mp_add_test(test_exfat_verify FIXTURES)
+  # the images it writes stay in tmp/ffpkg_write for the fsck test (big.ffpkg: several groups, a
+  # double-indirect block)
+  mp_add_test(test_ffpkg_write FIXTURES)
+  set_tests_properties(test_ffpkg_write PROPERTIES TIMEOUT 600 FIXTURES_SETUP ffpkg_write)
+  mp_add_test(test_maximg IMAGES)
+  # the quick verify of a .ffpkg and the read-back after writing it (the images of other tools are fixtures)
+  mp_add_test(test_ffpkg_verify IMAGES)
+  # pack into an .ffpkg image, from a dump, with its DLC and packed again (the DLC fixtures are packages)
+  mp_add_test(test_ffpkg_pack FPKG)
+  set_tests_properties(test_ffpkg_pack PROPERTIES TIMEOUT 600)
   # pack into an .exfat image, from a dump, with its DLC and from an image (the DLC fixtures are packages)
   mp_add_test(test_exfat_pack FPKG)
   set_tests_properties(test_exfat_pack PROPERTIES TIMEOUT 600)
   # a .p5z converted into an .exfat image, its packs copied as they are (the DLC fixtures are packages)
   mp_add_test(test_exfat_convert FPKG)
   set_tests_properties(test_exfat_convert PROPERTIES TIMEOUT 600)
+  # a .p5z into an .ffpkg, and a MaxPack .exfat into an .ffpkg and back, nothing compressed again (another tool's
+  # .ffpkg is a fixture of the images)
+  mp_add_test(test_ffpkg_convert FPKG)
+  set_tests_properties(test_ffpkg_convert PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED "exfat;images;fpkg")
   # verify, unpack --original and info of an .exfat image, through its maxpack.sums
   mp_add_test(test_exfat_read FIXTURES)
   set_tests_properties(test_exfat_read PROPERTIES TIMEOUT 600)
+  # verify, unpack --original and info of a MaxPack .ffpkg (the images of other tools are fixtures)
+  mp_add_test(test_ffpkg_read IMAGES)
+  set_tests_properties(test_ffpkg_read PROPERTIES TIMEOUT 600)
   mp_add_test(test_source_images IMAGES)
   set_tests_properties(test_source_images PROPERTIES TIMEOUT 300)
   mp_add_test(test_source_fpkg FPKG)
@@ -305,12 +323,24 @@ if(MAXPACK_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_exfat_cli.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
     ${MP_TEST_TMP}/exfat_cli)
   set_tests_properties(test_exfat_cli PROPERTIES FIXTURES_REQUIRED exfat TIMEOUT 300)
+  # pack --ffpkg from the command line (tests/tools/test_ffpkg_cli.py)
+  add_test(NAME test_ffpkg_cli COMMAND ${Python3_EXECUTABLE} -I
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_ffpkg_cli.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
+    ${MP_TEST_TMP}/ffpkg_cli)
+  set_tests_properties(test_ffpkg_cli PROPERTIES FIXTURES_REQUIRED "exfat;images" TIMEOUT 300)
   # the exFAT images through fsck.exfat -n (Linux) or fsck_exfat -n (macOS), and with MP_MOUNT_EXFAT=1
   # a read-only kernel mount; skipped without the tool unless MP_REQUIRE_FSCK=1 (tests/tools/test_exfat_fsck.py)
   add_test(NAME test_exfat_fsck COMMAND ${Python3_EXECUTABLE} -I
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_exfat_fsck.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
     ${MP_TEST_TMP})
   set_tests_properties(test_exfat_fsck PROPERTIES FIXTURES_REQUIRED "exfat;exfat_write" TIMEOUT 600)
+  # the .ffpkg images made with the CLI, each verified; with fsck_ffs (FreeBSD) also through fsck_ffs -n, a
+  # read-only kernel mount and a newfs geometry compare (tests/tools/ffpkg_freebsd.py); skipped without it
+  # unless MP_REQUIRE_FSCK=1. The CI's linux job keeps them with --keep for its FreeBSD job
+  add_test(NAME test_ffpkg_fsck COMMAND ${Python3_EXECUTABLE} -I
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_ffpkg_fsck.py $<TARGET_FILE:maxpack>
+    $<TARGET_FILE:mp_ufs2geom> ${MP_FIXTURES_DIR} ${MP_TEST_TMP})
+  set_tests_properties(test_ffpkg_fsck PROPERTIES FIXTURES_REQUIRED "exfat;images;ffpkg_write" TIMEOUT 600)
   # maxpack send against a fake MaxPack for the console (tests/tools/test_send.py)
   add_test(NAME test_send COMMAND ${Python3_EXECUTABLE} -I
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_send.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
@@ -329,6 +359,11 @@ if(MAXPACK_BUILD_TESTS)
   add_executable(mp_cat tests/tools/mp_cat.c)
   target_link_libraries(mp_cat PRIVATE maxpack_core)
   mp_warnings(mp_cat)
+
+  # Test tool: the UFS2 geometry the engine gives each size, to compare with FreeBSD's newfs.
+  add_executable(mp_ufs2geom tests/tools/mp_ufs2geom.c)
+  target_link_libraries(mp_ufs2geom PRIVATE maxpack_core)
+  mp_warnings(mp_ufs2geom)
 
   # Test tool for test_import.py: a game's files made into LZ4 packs (tests/mp_lz4pack.h).
   add_executable(mp_lz4pack tests/tools/mp_lz4pack.c)

@@ -4,7 +4,7 @@
 // (ampr_assets.index and its volumes, AMPRPAK4: drakmor's ampr_emu, exFAT2AMPR, Dump Forge's LZ4; see
 // mp_lz4pk.h). The loose files of the source but the AMPR files (the indexes, the packs and their sidecars,
 // ampr_commands.bin and the runtime's logs), the other tool's runtime (fakelib/libSceAmpr.sprx) and the
-// maxpack.sums of a MaxPack .exfat, and the files in its packs, decompressed as they are read, with the size the
+// maxpack.sums of a MaxPack image, and the files in its packs, decompressed as they are read, with the size the
 // packs give and the date ampr_emu.index (zstd) or the manifest (LZ4) gives. The packs are read from the source
 // itself, so a folder, an image or a package with packs in it all work; nothing is ever written to it.
 #ifndef MP_IMPORT_H
@@ -32,7 +32,7 @@ typedef struct {
 
 // Opens path as mp_source_open_as does (what: MP_OPEN_GAME, MP_OPEN_DLC or MP_OPEN_ANY) and, when it is a
 // packed game, gives the source of its original files instead (info->packed). A source that is not packed
-// is given as it is, but for a MaxPack .exfat (an exFAT image with maxpack.sums at its root), whose
+// is given as it is, but for a MaxPack image (an .exfat or .ffpkg with maxpack.sums at its root), whose
 // maxpack.sums is left out. Refused, with e and info->code set: LZ4 packs it does not read, a pack volume without its
 // index, packs or indexes that are damaged or disagree with each other (no ampr_emu.index, a packed file it
 // does not list or lists with another size), a path both loose and packed whose loose copy is of another size
@@ -65,7 +65,7 @@ int mp_import_take(void *s, uint64_t chunk, void *buf, size_t cap, uint32_t *len
 // The bytes read from the volumes of its packs so far (0 for another source).
 uint64_t mp_import_volume_bytes(mp_source *s);
 // 1 for a file of a packed game that mp_import_open leaves out (the AMPR files, the runtime and the maxpack.sums
-// of a MaxPack .exfat, at the root, ASCII case aside).
+// of a MaxPack image, at the root, ASCII case aside).
 int mp_import_left_out(const char *path);
 // 1 for what LZ4 packs are at the root (ampr_assets.index, its sidecars, its packs, an ampr_assets folder),
 // ASCII case aside.

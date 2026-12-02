@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Sending a .p5z or an .exfat to MaxPack for the console over the network, verified when it arrives. The console's side
-// (its page's server, port 8095) is documented in docs/guide.md: every request carries the pairing code
-// the console shows (X-MaxPack-Code), the bytes go in PUTs from what the console already has, and finishing
-// makes the console run the quick verify (mp_verify_quick.h) before it gives the file its .p5z name. A receive
-// the console pauses (idle, a write error, or stopped on its page) keeps what arrived. An .exfat (contract v4)
-// is verified against its SHA-256, which this PC computes while it sends (going on from what the console has,
-// first over those bytes) and gives in finish's body.
+// Sending a .p5z, an .exfat or an .ffpkg to MaxPack for the console over the network, verified when it arrives.
+// The console's side (its page's server, port 8095) is documented in docs/guide.md: every request carries the
+// pairing code the console shows (X-MaxPack-Code), the bytes go in PUTs from what the console already has, and
+// finishing makes the console run the quick verify (mp_verify_quick.h) before it gives the file its .p5z name. A
+// receive the console pauses (idle, a write error, or stopped on its page) keeps what arrived. An .exfat or an
+// .ffpkg (contract v4) is verified against its SHA-256, which this PC computes while it sends (going on from what
+// the console has, first over those bytes) and gives in finish's body.
 #ifndef MP_SEND_H
 #define MP_SEND_H
 
@@ -15,7 +15,8 @@
 #include "mp_err.h"
 
 #define MP_SEND_PORT 8095
-#define MP_SEND_EXFAT_MIN (1u << 20)    // the least an .exfat sent is (the CLI refuses a smaller one)
+#define MP_SEND_IMAGE_MIN (1u << 20)    // the least an .exfat or .ffpkg sent is (the CLI refuses a smaller one)
+#define MP_SEND_EXFAT_MIN MP_SEND_IMAGE_MIN
 #define MP_SEND_CHUNK (32u << 20)       // bytes per PUT
 #define MP_SEND_MAX_CHUNK (64u << 20)   // what the console takes in one
 #define MP_SEND_MIN_CHUNK (64u << 10)
@@ -45,7 +46,7 @@ void mp_send_opts_default(mp_send_opts *o);
 int mp_send_parse_address(const char *s, mp_send_opts *o);
 // 0 if code is 6 digits (and goes into o->code).
 int mp_send_set_code(mp_send_opts *o, const char *code);
-// 0 if name is what the console takes as a file name: a plain *.p5z or *.exfat name, the
+// 1 if name is what the console takes as a file name: a plain *.p5z, *.exfat or *.ffpkg name, the
 // extension in any case (no '/', '\', "..", control
 // characters), at most 200 bytes.
 int mp_send_name_ok(const char *name);
@@ -65,7 +66,7 @@ typedef struct {
     void *ctx;
     // mp_send_discard: the console is letting go of the receive, and asks to wait that long before it is asked again
     void (*waiting)(void *ctx, unsigned seconds);
-    // an .exfat: this PC hashes bytes the console already has (going on from them, or its offset went back):
+    // an .exfat or .ffpkg: this PC hashes bytes the console already has (going on from them, or its offset went back):
     // done of total (the file's size) so far
     void (*hashing)(void *ctx, uint64_t done, uint64_t total);
 } mp_send_hooks;
@@ -81,8 +82,10 @@ typedef struct {
     // NULL when it arrived and the console verified it; else why, as a code: the console's refusals
     // ("receive_off", "bad_code", "locked", "exists", "busy", "no_space", "fat32", "bad_name", "no_drive"),
     // "exfat_unsupported" (the console answered bad_name to an .exfat name: a MaxPack for the console that takes no
-    // images; mp_send_discard says it too),
-    // "verify_failed" (it arrived damaged: the console keeps it with its .maxpack-recv name), "console_cancelled"
+    // images; mp_send_discard says it too), "ffpkg_unsupported" (so, to an .ffpkg name: one before 1.3.0),
+    // "verify_failed" (it arrived damaged, or an image the console's check refused with nothing listed, which
+    // detail says why: not a game it can play, not the length sent, or not read back now; the console keeps it with
+    // its .maxpack-recv name), "console_cancelled"
     // (cancelled on the console), "console_stopped" (stopped on the console's page: it keeps what arrived),
     // "write_error" (the console could not write it, again and again), "stalled" (nothing moved for
     // opts.stall_ms, or this PC slept that long: kept), "unreachable" (no answer after the tries), "cancelled"
@@ -91,7 +94,8 @@ typedef struct {
     // such request), "console_error" (an answer this client does not know, or one that does not move forward),
     // "io" (reading the .p5z here)
     const char *code;
-    char detail[512];       // what the console said with it, if anything (control characters replaced)
+    char detail[512];       // what the console said with it, if anything (control characters replaced); for an
+                            // image that failed the console's check, its error
     char name[256], drive[64];
     uint64_t size, resumed_from, sent;   // the file's size, what the console had already, what went this time
     uint64_t have;          // what the console has of it at the end
@@ -102,8 +106,9 @@ typedef struct {
     uint64_t need;          // "no_space": how many more bytes the drive would need, when the console says it
     int deleted;            // mp_send_discard: 1 when there was something to delete (have says how much)
     unsigned retries;       // broken connections it went past
-    char sha256[65];        // an .exfat mp_send returned 0 for: its SHA-256 (64 lowercase hex), as finish carried
-                            // it; "" for a .p5z and after any failure (cleared, even once it was hashed)
+    char sha256[65];        // an .exfat or .ffpkg mp_send returned 0 for: its SHA-256 (64 lowercase hex), as
+                            // finish carried it; "" for a .p5z and after any failure (cleared, even once it was
+                            // hashed)
     size_t nbad;            // verify_failed: how many the console listed (at most MP_SEND_MAX_BAD)
     mp_send_bad *bad;       // malloc'd (mp_send_result_free)
 } mp_send_result;

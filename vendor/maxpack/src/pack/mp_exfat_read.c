@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A MaxPack .exfat read through its maxpack.sums (see mp_exfat.h): the full verify, the original dump rebuilt
-// from the image, and what info says of it. The PC's only: it runs threads (mp_parallel_run) and stops on a
-// cancel as pack and verify do (mp_cancel_check); the quick verify it begins with is the console's too.
+// A MaxPack image, .exfat or .ffpkg, read through its maxpack.sums (see mp_exfat.h and mp_ffpkg.h): the full
+// verify, the original dump rebuilt from the image, and what info says of it. Each is one core for both kinds,
+// which opens the image with mp_maximg_open, runs mp_maximg_verify_quick and names it by mp_maximg_ext. The
+// PC's only: it runs threads (mp_parallel_run) and stops on a cancel as pack and verify do (mp_cancel_check);
+// the quick verify it begins with is the console's too.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,7 +11,9 @@
 #include "mp_describe.h"
 #include "mp_exfat.h"
 #include "mp_exfat_fmt.h"
+#include "mp_ffpkg.h"
 #include "mp_hash.h"
+#include "mp_maximg.h"
 #include "mp_parallel.h"
 #include "mp_platform.h"
 #include "mp_source_impl.h"
@@ -20,7 +24,6 @@
 #define MAX_LISTED 20                // FAILED lines, as mp_verify_p5z gives them
 #define ZPK_INDEX "ampr_zstd.index"
 #define ZPK_INDEX_MAX (512u << 20)   // what ampr-emu-ng takes (AMPR_EMU_PACK_INDEX_MAX_BYTES)
-#define NOT_STORED "not in the .exfat (only a .p5z keeps it)"
 
 const char *mp_exfat_why_text(const char *why) {
     if (!strcmp(why, "sha256")) return "the SHA-256 does not match maxpack.sums";
@@ -59,11 +62,11 @@ static void ximg_close(ximg *x) {
     memset(x, 0, sizeof *x);
 }
 
-// The image at path and its maxpack.sums: 0, MP_VERIFY_NOT_MAXPACK (it has none) or MP_VERIFY_INVALID (the image
-// or its maxpack.sums cannot be read), with e set as the quick verify sets it.
-static int ximg_open(const char *path, ximg *x, mp_err *e) {
+// The image at path, of the given kind, and its maxpack.sums: 0, MP_VERIFY_NOT_MAXPACK (it has none) or
+// MP_VERIFY_INVALID (the image or its maxpack.sums cannot be read), with e set as the quick verify sets it.
+static int ximg_open(const char *path, int kind, ximg *x, mp_err *e) {
     memset(x, 0, sizeof *x);
-    if (mp_exfat_open(path, &x->src, e) != 0) return MP_VERIFY_INVALID;
+    if (mp_maximg_open(path, kind, &x->src, e) != 0) return MP_VERIFY_INVALID;
     mp_err se = {{0}};
     int r = mp_sums_read(x->src, &x->sums, &se);
     if (r == 0) return 0;
@@ -200,10 +203,11 @@ static void failed(size_t *listed, const char *path, const char *why) {
     if ((*listed)++ < MAX_LISTED) fprintf(stderr, "FAILED: %s: %s\n", path, why);
 }
 
-int mp_verify_exfat(const char *path, unsigned threads, int progress, mp_verify_result *r, mp_err *e) {
+static int verify_image(const char *path, int kind, unsigned threads, int progress, mp_verify_result *r,
+                        mp_err *e) {
     memset(r, 0, sizeof *r);
     ximg x;
-    int rc = ximg_open(path, &x, e);
+    int rc = ximg_open(path, kind, &x, e);
     if (rc != 0) return rc;
     const mp_sums *s = &x.sums;
     uint64_t total = 0, packed_bytes = 0;
@@ -233,7 +237,7 @@ int mp_verify_exfat(const char *path, unsigned threads, int progress, mp_verify_
     mp_qv_progress qpr = {quick_progress, &qp};
     mp_qv_cancel qca = {quick_cancel, NULL};
     mp_qv_report q;
-    int qr = mp_exfat_verify_quick(path, &qpr, &qca, &q, e);
+    int qr = mp_maximg_verify_quick(path, &qpr, &qca, &q, e);
     int invalid = qr == MP_QV_ERROR;   // its layout or maxpack.sums did not check, or it could not be read
     if (qr == MP_QV_CHECKED) {
         if (qp.last < q.total) mp_progress_add(&prog, q.total - qp.last);
@@ -292,7 +296,8 @@ int mp_verify_exfat(const char *path, unsigned threads, int progress, mp_verify_
             if (listed > MAX_LISTED) fprintf(stderr, "... and %zu more failures\n", listed - MAX_LISTED);
             for (size_t i = 0; i < s->man.n; i++)
                 if (s->man.v[i].flags & MP_MANIFEST_REPLACED)
-                    fprintf(stderr, "skipped: %s: %s\n", s->man.v[i].path, NOT_STORED);
+                    fprintf(stderr, "skipped: %s: not in the %s (only a .p5z keeps it)\n", s->man.v[i].path,
+                            mp_maximg_ext(kind));
         }
     }
     if (qr == MP_QV_CANCELLED) mp_err_set(e, "cancelled");
@@ -303,6 +308,14 @@ int mp_verify_exfat(const char *path, unsigned threads, int progress, mp_verify_
     if (qr == MP_QV_CHECKED) return 0;
     memset(r, 0, sizeof *r);
     return qr == MP_QV_NOT_MAXPACK ? MP_VERIFY_NOT_MAXPACK : invalid ? MP_VERIFY_INVALID : -1;
+}
+
+int mp_verify_exfat(const char *path, unsigned threads, int progress, mp_verify_result *r, mp_err *e) {
+    return verify_image(path, MP_MAXIMG_EXFAT, threads, progress, r, e);
+}
+
+int mp_verify_ffpkg(const char *path, unsigned threads, int progress, mp_verify_result *r, mp_err *e) {
+    return verify_image(path, MP_MAXIMG_FFPKG, threads, progress, r, e);
 }
 
 // ---- the original dump ------------------------------------------------------------------------------
@@ -417,12 +430,12 @@ static int unpack_work(void *ctx, size_t i, unsigned tid) {
     return -1;   // nothing more is handed out
 }
 
-int mp_unpack_original_exfat(const char *path, const char *out_dir, unsigned threads, int progress,
-                             mp_path_list *not_stored, mp_err *e) {
+static int unpack_original_image(const char *path, int kind, const char *out_dir, unsigned threads, int progress,
+                                 mp_path_list *not_stored, mp_err *e) {
     memset(not_stored, 0, sizeof *not_stored);
     if (!threads) threads = 1;
     ximg x;
-    int rc = ximg_open(path, &x, e);
+    int rc = ximg_open(path, kind, &x, e);
     if (rc != 0) return rc;
     const mp_sums *s = &x.sums;
     size_t n = 0, nrep = 0;
@@ -508,6 +521,16 @@ int mp_unpack_original_exfat(const char *path, const char *out_dir, unsigned thr
     return rc;
 }
 
+int mp_unpack_original_exfat(const char *path, const char *out_dir, unsigned threads, int progress,
+                             mp_path_list *not_stored, mp_err *e) {
+    return unpack_original_image(path, MP_MAXIMG_EXFAT, out_dir, threads, progress, not_stored, e);
+}
+
+int mp_unpack_original_ffpkg(const char *path, const char *out_dir, unsigned threads, int progress,
+                             mp_path_list *not_stored, mp_err *e) {
+    return unpack_original_image(path, MP_MAXIMG_FFPKG, out_dir, threads, progress, not_stored, e);
+}
+
 // ---- info -------------------------------------------------------------------------------------------
 
 static void size_text(uint64_t b, char out[32]) {
@@ -526,18 +549,19 @@ static void size_text(uint64_t b, char out[32]) {
     snprintf(out, 32, "%.2f %s", v, u);
 }
 
-int mp_exfat_info(const char *path, FILE *out, mp_err *e) {
+static int info_image(const char *path, int kind, FILE *out, mp_err *e) {
     mp_describe d;
     if (mp_describe_path(path, &d, e) != 0) return -1;
     uint64_t img = 0;
     mp_stat(path, &img, NULL);
     char a[32], b[32], c[32], z[32];
+    const char *ext = mp_maximg_ext(kind);   // ".exfat" or ".ffpkg": its label as wide as "Title:"
     size_text(img, z);
     fprintf(out, "Title:      %s\n", d.name[0] ? d.name : "(no name)");
     fprintf(out, "ID:         %s   version %s\n", d.title_id[0] ? d.title_id : "?", d.version[0] ? d.version : "?");
     ximg x;
     mp_err xe = {{0}};
-    int r = ximg_open(path, &x, &xe);
+    int r = ximg_open(path, kind, &x, &xe);
     if (r == 0) {
         // what maxpack.sums says of the dump it was made of, and of the volumes it keeps
         const mp_sums *s = &x.sums;
@@ -567,7 +591,7 @@ int mp_exfat_info(const char *path, FILE *out, mp_err *e) {
                     (unsigned long long)vols);
         else
             fprintf(out, "Packs:      none\n");
-        fprintf(out, ".exfat:     %s, made by MaxPack (maxpack.sums %d)\n", z, MP_SUMS_VERSION);
+        fprintf(out, "%s:     %s, made by MaxPack (maxpack.sums %d)\n", ext, z, MP_SUMS_VERSION);
         if (nrep) {
             fprintf(out, "Not stored:");
             for (size_t i = 0, k = 0; i < s->man.n; i++)
@@ -583,10 +607,10 @@ int mp_exfat_info(const char *path, FILE *out, mp_err *e) {
             fprintf(out, "Packs:      %s, %llu files in %llu volumes\n", d.packs, (unsigned long long)d.packed_files,
                     (unsigned long long)d.volumes);
         if (r == MP_VERIFY_NOT_MAXPACK)
-            fprintf(out, ".exfat:     %s, not made by MaxPack (it has no %s): it cannot be verified\n", z,
+            fprintf(out, "%s:     %s, not made by MaxPack (it has no %s): it cannot be verified\n", ext, z,
                     MP_EXFAT_SUMS);
         else
-            fprintf(out, ".exfat:     %s, it cannot be verified: %s\n", z, xe.msg);
+            fprintf(out, "%s:     %s, it cannot be verified: %s\n", ext, z, xe.msg);
     }
     if (ferror(out)) {
         mp_err_set(e, "cannot write the information");
@@ -594,3 +618,7 @@ int mp_exfat_info(const char *path, FILE *out, mp_err *e) {
     }
     return 0;
 }
+
+int mp_exfat_info(const char *path, FILE *out, mp_err *e) { return info_image(path, MP_MAXIMG_EXFAT, out, e); }
+
+int mp_ffpkg_info(const char *path, FILE *out, mp_err *e) { return info_image(path, MP_MAXIMG_FFPKG, out, e); }

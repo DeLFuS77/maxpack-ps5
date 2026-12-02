@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "mp_exfat_fmt.h"
+#include "mp_maximg.h"
 #include "mp_platform.h"
 
 #define SECTOR 512u
@@ -39,28 +40,7 @@ void mp_exfat_geometry(uint64_t clusters, mp_exfat_geom *g) {
     g->heap_sector = FAT_OFFSET + (uint32_t)sectors;
 }
 
-static int ends_with(const char *s, size_t n, const char *suffix, int fold) {
-    size_t k = strlen(suffix);
-    if (n < k) return 0;
-    for (size_t i = 0; i < k; i++) {
-        int a = (unsigned char)s[n - k + i], b = (unsigned char)suffix[i];
-        if (fold && a >= 'A' && a <= 'Z') a += 32;
-        if (a != b) return 0;
-    }
-    return 1;
-}
-
-int mp_exfat_image_name_ok(const char *path) {
-    if (!path) return 0;
-    const char *base = path;
-    for (const char *p = path; *p; p++)
-        if (*p == '/' || *p == '\\') base = p + 1;
-    size_t n = strlen(base);
-    if (ends_with(base, n, ".maxpack-tmp", 0)) n -= strlen(".maxpack-tmp");   // the window's temporary name
-    if (!ends_with(base, n, ".exfat", 1)) return 0;
-    n -= strlen(".exfat");
-    return n >= 1 && n <= MP_EXFAT_STEM_MAX;
-}
+int mp_exfat_image_name_ok(const char *path) { return mp_maximg_name_ok(path, ".exfat", MP_EXFAT_STEM_MAX); }
 
 static int bad(mp_err *e, const char *path, const char *why) {
     mp_err_set(e, "%s: invalid exFAT layout (%s)", path, why);

@@ -87,8 +87,8 @@ int mp_exfat_verify_quick(const char *path, const mp_qv_progress *progress, cons
 // verify --quick says that (invalid).
 #define MP_VERIFY_INVALID (-3)
 
-// What a report's why ("sha256", "header", "read", "missing", "size", "extra") says of a file of an .exfat, in
-// words for its FAILED line; another why, as it is.
+// What a report's why ("sha256", "header", "read", "missing", "size", "extra") says of a file of an .exfat or an
+// .ffpkg, in words for its FAILED line; another why, as it is.
 const char *mp_exfat_why_text(const char *why);
 
 // The full verify of a MaxPack .exfat: the quick verify (mp_exfat_verify_quick: the layout, each stored file

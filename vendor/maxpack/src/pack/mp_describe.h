@@ -41,10 +41,10 @@ typedef struct {
     char packs[8];
     int packed_level;
     uint64_t unpacked_size;
-    // an .exfat MaxPack made, whose maxpack.sums reads (one whose maxpack.sums is damaged is described as any
-    // image, and verify says so): title_id, version, name, original_size, files and packed_files are those of
-    // the dump that maxpack.sums lists, and packed_level its level; not_stored, the files of the dump it does not
-    // keep (replaced by MaxPack's own: only a .p5z keeps them)
+    // an .exfat or .ffpkg MaxPack made, whose maxpack.sums reads (one whose maxpack.sums is damaged is described
+    // as any image, and verify says so): title_id, version, name, original_size, files and packed_files are those
+    // of the dump that maxpack.sums lists, and packed_level its level; not_stored, the files of the dump it does
+    // not keep (replaced by MaxPack's own: only a .p5z keeps them)
     int maxpack_image;
     uint64_t not_stored;
 } mp_describe;
