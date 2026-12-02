@@ -3,6 +3,25 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
+## Unreleased
+
+Not tried on a console yet: the `.ffpfs` and `.ffpfsc` support below has passed its tests on the PC, and its pass through the console checklist (section 17) is still to do.
+
+### Added
+
+- **Play `.ffpfs` and `.ffpfsc` images.** MaxPack plays the `.ffpfs` (PFS) and `.ffpfsc` (PFS container) images of any tool: MaxPack for the PC's `Convert > To .ffpfs` and `To .ffpfsc`, and MkPFS's, for example. Each one is read first, without mounting it (its PFS header, then the engine's reader, so a renamed `.pkg`, `.exfat` or `.ffpkg`, or a signed or encrypted PFS image, is never mounted), and then mounted read-only with ShadowMountPlus's PFS profiles and played as a folder. An `.ffpfsc` is mounted in two steps, its container on `/mnt/maxpack/pfsc/<name>` and then the exFAT, UFS2 or PFS image inside it, and released the other way round. An `.ffpfsc` MaxPack does not play (a container inside a container, or one that does not hold one image) is listed under "Images MaxPack does not play" with why, and never mounted. The games have FFPFS and FFPFSC badges and chips. The log lines say `(pfs, read-only, lvd type 5 sector <S> unit <0x10000|S>)`, and for an `.ffpfsc` `(pfs container, read-only, lvd type 9 sector 4096 unit 0x1000)` then `(<fstype> inside the container, read-only, ...)`.
+- **Receive `.ffpfs` and `.ffpfsc` images from the PC.** `maxpack send` takes them as it takes an `.exfat`: the same receive protocol v4 (at least 1 MiB, and a finish that carries the SHA-256 of the whole file), the same check of the whole file and of the game inside (of an `.ffpfsc`, also of what its container holds). A console before this version answers `bad_name`.
+- **Verify `.ffpfs` and `.ffpfsc` images on the console.** The game's sheet has **Verify quickly** and **Verify fully** as an `.exfat`'s does, without mounting the image, through the engine's PFS reader.
+- **`/api/state` names the new kinds:** a game's `kind` is `"ffpfs"` or `"ffpfsc"`, and the `images` list has the codes `not_pfs` (an `.ffpfs` that is not a PFS image MaxPack plays) and `not_pfsc` (an `.ffpfsc` that is not a container MaxPack plays, with why).
+
+### Changed
+
+- **The engine is `motor-consola-8`** (MaxPack 1.5.0 for the PC), with its `.ffpfs` and `.ffpfsc` reader and verify.
+- **The verify refusal text names images:** `not_p5z` says `only a .p5z or an image (.exfat, .ffpkg, .ffpfs, .ffpfsc) is verified on the console`. The code is the same.
+- **The receive's `bad_sha256` text** says `an image's finish carries {"sha256":"<64 lowercase hex>"}, the SHA-256 of the whole file`. The code is the same.
+- **Copy report** says `PFS image` for an `.ffpfs` game and `PFS container image` for an `.ffpfsc` one, and its fakelib line follows the folder inside, as an `.exfat`'s does.
+- **The page's list of images** no longer says the other kinds are played with ShadowMountPlus: every image kind is played by MaxPack, and the list shows only the ones it does not play, with why, and the ones still being copied.
+
 ## 1.3.0-beta.1 - 2026-12-02
 
 A pre-release, not tried on a console yet: the `.ffpkg` support below has passed its tests on the PC, and its pass through the

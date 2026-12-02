@@ -31,11 +31,13 @@
   black screen or stalls while checking add-ons ([more](#fakelib-per-game)).
 - **Recommended settings**, new in 1.0.2: a game known to need a Fakelib mode gets it by itself, and a game
   that takes minutes on a black screen says so when it starts ([more](#recommended-settings)).
-- **Games sent from the PC**, new in 1.1.0 (the `.exfat` images too, new in 1.2.0, the `.ffpkg` images new in 1.3.0):
-  MaxPack for the PC sends a `.p5z`, an `.exfat` or an `.ffpkg` straight to a drive of the console, which checks it
+- **Games sent from the PC**, new in 1.1.0 (the `.exfat` images too, new in 1.2.0, the `.ffpkg` images new in 1.3.0,
+  the `.ffpfs` and `.ffpfsc` images new in 1.4.0): MaxPack for the PC sends a `.p5z` or an image (`.exfat`, `.ffpkg`,
+  `.ffpfs`, `.ffpfsc`) straight to a drive of the console, which checks it
   as it arrives ([more](#send-games-from-the-pc-checked-when-they-arrive)).
-- **Verify on the console**, new in 1.1.0 (the `.exfat` images too, new in 1.2.0, the `.ffpkg` images new in 1.3.0): a
-  `.p5z`, an `.exfat` or an `.ffpkg` game's sheet checks the file ([more](#check-a-p5z-an-exfat-or-an-ffpkg-on-the-console)).
+- **Verify on the console**, new in 1.1.0 (the `.exfat` images too, new in 1.2.0, the `.ffpkg` images new in 1.3.0,
+  the `.ffpfs` and `.ffpfsc` images new in 1.4.0): a `.p5z` or an image game's sheet checks the file
+  ([more](#check-a-p5z-or-an-image-on-the-console)).
 
 > [!NOTE]
 > **Status: early release, help us test.** MaxPack 1.1.0 is the current release (1.0.0 was the first public one). It has
@@ -293,8 +295,12 @@ The whole flow, from packing on the PC:
   read-only with ShadowMountPlus's UFS2 profile and plays it like a folder, with an FFPKG badge and chip. An `.ffpkg`
   it cannot play (a renamed `.pkg`, a UFS1 image, one with no game) is listed with the reason, and never mounted. This
   has not been tried on a console yet.
-- The other ShadowMountPlus images (`.ffpfs`, `.ffpfsc`) are listed apart, so you know they are there;
-  ShadowMountPlus plays them.
+- **`.ffpfs` and `.ffpfsc` images are played too**, new in 1.4.0: PFS images and PFS containers of any tool
+  (MaxPack's own `Convert > To .ffpfs` and `To .ffpfsc`, and MkPFS's, for example). MaxPack checks the file's PFS
+  header and reads it first, mounts it read-only with ShadowMountPlus's PFS profiles (an `.ffpfsc` in two steps: its
+  container, then the exFAT, UFS2 or PFS image inside it) and plays it like a folder, with an FFPFS or FFPFSC badge
+  and chip. One it cannot play (a renamed `.pkg`, a signed PFS, a container inside a container) is listed with the
+  reason, and never mounted. This has not been tried on a console yet.
 
 ### A sheet for every game
 
@@ -341,11 +347,12 @@ The whole flow, from packing on the PC:
   by default, and another device on the network can only turn it off.
 - **Send** with `maxpack send "<game>.p5z" <PS5 IP> --code <code> [--drive usb0]` on the PC. The `.p5z` goes to
   `homebrew/` on the drive you pick, and a banner on the console shows its progress and speed.
-- **An `.exfat` image too**, new in 1.2.0, **and an `.ffpkg`**, new in 1.3.0: the same command takes an image made
-  by MaxPack for the PC (`maxpack pack --exfat`, `Convert > To .ffpkg`) or by another tool; at least 1 MiB. The PC sends the SHA-256 of the
+- **An `.exfat` image too**, new in 1.2.0, **an `.ffpkg`**, new in 1.3.0, **and an `.ffpfs` or an `.ffpfsc`**, new in
+  1.4.0: the same command takes an image made by MaxPack for the PC (`maxpack pack --exfat`, `Convert > To .ffpkg`,
+  `To .ffpfs`, `To .ffpfsc`) or by another tool; at least 1 MiB. The PC sends the SHA-256 of the
   whole file with its finish.
 - **Checked on arrival:** the console reads what arrived and checks each volume and loose file against the SHA-256
-  the `.p5z` was written with. An image (`.exfat` or `.ffpkg`) is read back whole and hashed on the console's SHA
+  the `.p5z` was written with. An image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`) is read back whole and hashed on the console's SHA
   instructions: it must match the SHA-256 the PC sent, and hold a game MaxPack can play. A copy that checks out shows up in the library;
   one that does not stays aside as `<name>.maxpack-recv`, and the banner says what does not match (a damaged file
   is sent again from the start).
@@ -355,9 +362,9 @@ The whole flow, from packing on the PC:
   first) removes it, and Settings lists what sends left behind. MaxPack on the PC can delete what a send left too
   (`maxpack send --discard`), also when the drive is full.
 - **Safe by default:** without the code nothing is written; wrong codes lock the sender out for a minute; only a plain
-  `.p5z`, `.exfat` or `.ffpkg` name is taken, and only into a drive's `homebrew/`.
+  `.p5z`, `.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc` name is taken, and only into a drive's `homebrew/`.
 
-### Check a `.p5z`, an `.exfat` or an `.ffpkg` on the console
+### Check a `.p5z` or an image on the console
 
 - On a `.p5z` game's sheet, **Verify quickly** reads the file at the speed of the drive and checks each volume and
   loose file against its SHA-256: it finds a copy that was cut short or damaged. **Verify fully** also unpacks every
@@ -365,10 +372,11 @@ The whole flow, from packing on the PC:
 - The sheet keeps the result with its date. If something is damaged it says what, and to repair the file on the PC
   with its repair data (PAR2) or copy it again. **Copy report** includes the result without naming any file of the
   game. A verify waits while a game runs, an install runs or a game arrives from the PC.
-- **An `.exfat` game** (new in 1.2.0) **or an `.ffpkg` game** (new in 1.3.0) is checked without mounting it. An image
+- **An `.exfat` game** (new in 1.2.0), **an `.ffpkg` game** (new in 1.3.0) **or an `.ffpfs` or `.ffpfsc` game** (new
+  in 1.4.0) is checked without mounting it. An image
   that was sent from the PC is checked whole against the SHA-256 it was sent with, which stays with the file. One made
   by MaxPack is checked file by file against its `maxpack.sums`, and **Verify fully** also unpacks the dump's files.
-  An image from another tool that was copied by hand (an `.ffpkg` from `mkufs2.sh`, say) has neither, so it cannot be
+  An image from another tool that was copied by hand (an `.ffpkg` from `mkufs2.sh` or an `.ffpfsc` from MkPFS, say) has neither, so it cannot be
   verified.
 
 ### Settings, with secure self-update
@@ -597,9 +605,8 @@ other websites. Press **Stop MaxPack** when you are not using it. See [SECURITY.
 <summary><b>What does it mount, exactly?</b></summary>
 
 Debug FPKGs (`.pkg`), game folders (unpacked, or packed with zstd or LZ4) and MaxPack `.p5z` files.
-`.exfat` and `.ffpkg` images, read-only, as a folder. ShadowMountPlus images of the other kinds (`.ffpfs`,
-`.ffpfsc`) are listed and can be installed, but MaxPack does not mount them: only those are left to
-ShadowMountPlus.
+`.exfat`, `.ffpkg`, `.ffpfs` and `.ffpfsc` images, read-only, as a folder (an `.ffpfsc` holding one exFAT, UFS2 or
+PFS image, one level deep).
 </details>
 
 ## Status
@@ -616,6 +623,7 @@ is where it stands:
 | Recommended settings | Done and tested on the PC (the list's checks and the precedence in `cargo test`, the page in the mock); its pass through the console checklist (section 10) is still to do. |
 | Receiving and verifying `.exfat` images | Done; to be tested on a PS5 (13.60) with the console checklist, section 15. |
 | Playing, receiving and verifying `.ffpkg` images | Done; to be tested on a PS5 (13.60) with the console checklist, section 16. |
+| Playing, receiving and verifying `.ffpfs` and `.ffpfsc` images | Done; to be tested on a PS5 (13.60) with the console checklist, section 17. |
 | Receiving a `.p5z` from the PC | **Tested on a real PS5** (firmware 13.60): two `.p5z` of 7.5 GB and 35.5 GB arrived over the console's Wi-Fi at about 24 MB/s, checked out in 42 s and 3 min 36 s and showed up in the library; the one whose game runs on that firmware started from it. A send by cable is still to measure. |
 | Verify on the console | **Tested on a real PS5**: **Verify quickly** read a 35.5 GB `.p5z` from the internal SSD in about 3 minutes (about 180 MB/s). |
 | The library, Play, hide, Copy report, installer, excluded paths, living with ShadowMountPlus and Kraken Mount, the tile, the self-update | Done and tested on the PC; their pass through the console checklist is still under way. |

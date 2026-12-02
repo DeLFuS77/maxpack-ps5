@@ -54,8 +54,8 @@ printf '%s\n' "${engine_libs[@]}" > "$eng/libs.txt"
 # engine's SHA (mp_sha256_*).
 "$cc" -O2 -Wall -Wextra -Werror -Ivendor/maxpack/src/core -Ivendor/maxpack/src/analyze -Ivendor/maxpack/src/pack \
   -Ivendor/maxpack/third_party/zstd/lib -c ps5/verify.c -o "$out/shim/verify.o"
-# src/image/probe.rs's side of an image (.exfat or .ffpkg) read without mounting it: the engine's exFAT or UFS2 reader
-# (mp_source_open).
+# src/image/probe.rs's side of an image (.exfat, .ffpkg, .ffpfs or .ffpfsc) read without mounting it: the engine's
+# exFAT, UFS2 or PFS reader (mp_source_open; of a container, mp_source_levels and mp_source_inner_name too).
 "$cc" -O2 -Wall -Wextra -Werror -Ivendor/maxpack/src/core -c ps5/image.c -o "$out/shim/image.o"
 # The mtime the installer gives the runtime it writes (installer::runtime_mtime): the file's, as
 # the engine's CMake takes it for -DMAXPACK_RUNTIME.
