@@ -366,7 +366,7 @@ The PFS profiles (`image_mount::pfs_profile`, `pfsc_outer_profile`, `pfsc_inner_
 | `.ffpfs` elsewhere | 5 | as above | the sector | 0x1c | `MNT_RDONLY` | `/mnt/maxpack/<name>` |
 | `.ffpfsc` outer | 9 | 4096 | 4096 | 0x1c | `MNT_RDONLY` | `/mnt/maxpack/pfsc/<name>` |
 | its inner PFS | 8 | 4096 | 4096 | 0x1c | `MNT_RDONLY` | `/mnt/maxpack/<name>` |
-| its inner exFAT / UFS2 | the existing `exfat_profile` / `ufs2_profile` of the inner path (legacy: type 0 / 7) | | | | | `/mnt/maxpack/<name>` |
+| its inner exFAT / UFS2 | `exfat_profile` / `ufs2_profile` of the inner path (legacy: type 0 / 7) | 512 / 4096 (or the backing fs's block size, as in the first table) | 0x10000 / the sector | 0x1c / 0x1e | `MNT_RDONLY` (UFS2: and `MNT_NOATIME`) | `/mnt/maxpack/<name>` |
 
 The PFS nmount options after `from` and `fspath` (`image_mount::fs_options`), the same for an `.ffpfs`, an `.ffpfsc`'s
 container and a PFS image inside it: `fstype=pfs`, `sigverify=0`, `mkeymode=AC`, `budgetid=game`, `playgo=0`,
@@ -545,9 +545,9 @@ the next pass.
   reboot: its number alone cannot tell.
 - Shutting down or rebinding the port can end the process in the middle of a mount.
 - An image inside an excluded folder or root is never seen, so purge may act on its title.
-- The engine's installer still hands an installed image (`.exfat` or `.ffpkg`) to ShadowMountPlus (`smp_pending`),
-  and probes an `.ffpkg` by its `[TID]` name as it does an `.exfat`, so such an image may show as held by ShadowMount+
-  until that hand-off is decided.
+- The engine's installer still hands an installed image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`) to ShadowMountPlus
+  (`smp_pending`), and probes an `.ffpkg`, an `.ffpfs` and an `.ffpfsc` by its `[TID]` name as it does an `.exfat`, so
+  such an image, of any of the four kinds, may show as held by ShadowMount+ until that hand-off is decided.
 
 ## Flow (`src/main.rs`)
 Start: `umask(0)` first, so every dir/file the payload creates is 0777/0666 (as SMP, which mkdirs

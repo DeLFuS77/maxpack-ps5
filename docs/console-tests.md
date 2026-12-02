@@ -1296,33 +1296,49 @@ Nothing in this section has been tried on a console yet: it is the first pass. W
 
 ## 17. Play, receive and verify .ffpfs and .ffpfsc images
 
-Nothing in this section has been tried on a console yet: it is the first pass. With a build of this version (Settings > About says 1.4.0 or a pre-release of it), the pairing code (13.2), MaxPack for the PC 1.5.0 with `Convert > To .ffpfs`, `Convert > To .ffpfsc` and the Console tab, a test dump of a game that has a folder of more than 2,000 files, and, for 17.5, the fixture `tests/data/mkpfs_exfat.ffpfsc.gz` of the MaxPack for the PC repository. Files are copied over FTP in binary mode. The examples use "Copper Vale" and the ids `PPSA01234` and `TEST00001`; use your own test game. Note the firmware (13.60) and each drive. The sheet's lines are on the game's sheet; the log lines are in `/data/maxpack/maxpack.log`; the state is `http://<console-ip>:8095/api/state` (`kind == "ffpfs"` or `"ffpfsc"`, and `code` `not_pfs` or `not_pfsc` in `images`).
+Nothing in this section has been tried on a console yet: it is the first pass.
+
+What you need:
+- a build of this version on the console (Settings > About says 1.4.0 or a pre-release of it), and its pairing code (13.2);
+- MaxPack for the PC 1.5.0, with `Convert > To .ffpfs`, `Convert > To .ffpfsc` and the Console tab;
+- a test dump of a game that has one folder with thousands of files (more than 2,000) in it;
+- for 17.5, the file `tests/data/mkpfs_exfat.ffpfsc.gz` of the MaxPack for the PC repository;
+- an FTP client set to binary mode, for every copy to the console.
+
+Where to look:
+- the sheet's lines are on the game's sheet (press the game's card);
+- the log lines are in `/data/maxpack/maxpack.log` (also on the page, at the bottom);
+- the state is `http://<console-ip>:8095/api/state`, opened in a browser: find the game by its `title_id` and read its `kind` (`"ffpfs"` or `"ffpfsc"`); a file MaxPack does not play is under `images`, with its `code` (`not_pfs` or `not_pfsc`).
+
+Two words used below. The **scan folders** are the folders MaxPack looks for games in (the `homebrew/` folder of each drive, and those in Settings); a file moved anywhere else, such as `/data/maxpack-test/` (make it over FTP), is no longer seen. Two copies of one game in the scan folders are **duplicates**: only one of them plays, and the other shows as "Duplicate" on the page. The examples use "Copper Vale" and the ids `PPSA01234` and `TEST00001`; use your own test game. Note the firmware (13.60) and each drive.
 
 - [ ] **17.1. An `.ffpfs` from MaxPack, copied by FTP.**
-  - With MaxPack for the PC, `Convert > To .ffpfs` of the test dump that has a folder of more than 2,000 files; copy `Copper Vale [PPSA01234].ffpfs` to `/data/homebrew/` over FTP (binary mode).
-  - Expected: a card with the FFPFS badge (and under the FFPFS chip), Ready. The log has `<image>: mounted /dev/lvdN on /mnt/maxpack/CopperValePPSA01234_<hash> (pfs, read-only, lvd type 5 sector 4096 unit 0x10000)`. `/api/state` has `kind "ffpfs"`, `image` the file and `held_by null`. The game starts and plays, and its big folder is read (a folder whose entries cross a 64 KiB block: D3 of the PC's PFS design).
+  - With MaxPack for the PC, `Convert > To .ffpfs` of the test dump; copy `Copper Vale [PPSA01234].ffpfs` to `/data/homebrew/` over FTP (binary mode).
+  - Expected: a card with the FFPFS badge (and under the FFPFS chip), Ready. The log has `<image>: mounted /dev/lvdN on /mnt/maxpack/CopperValePPSA01234_<hash> (pfs, read-only, lvd type 5 sector 4096 unit 0x10000)`. In `/api/state` the game has `kind "ffpfs"`, `image` the file and `held_by null`. The game starts and plays, and the files of its folder with thousands of files are read (the game does not stop on them).
 - [ ] **17.2. An `.ffpfsc`, sent from the PC.**
-  - `Convert > To .ffpfsc` of the same dump; send `Copper Vale [PPSA01234].ffpfsc` from the PC's Console tab to the internal drive (or `maxpack send "Copper Vale [PPSA01234].ffpfsc" <ip> --code <code>`). First move the `.ffpfs` of 17.1 out of the scan folders (to `/data/maxpack-test/`, say, over FTP): two copies of one game are duplicates, and only one of them plays.
+  - Quit the game of 17.1 first. Then move its `.ffpfs` out of the scan folders (to `/data/maxpack-test/` over FTP), or the two copies are duplicates.
+  - With MaxPack for the PC, `Convert > To .ffpfsc` of the same dump; send `Copper Vale [PPSA01234].ffpfsc` from the PC's Console tab to the internal drive (or `maxpack send "Copper Vale [PPSA01234].ffpfsc" <ip> --code <code>`).
   - Expected: the console's log says it checks out (`receive: <name>: checks out (the whole file's SHA-256 is the PC's ...)`), then `<image>: mounted /dev/lvdN on /mnt/maxpack/pfsc/CopperValePPSA01234_<hash> (pfs container, read-only, lvd type 9 sector 4096 unit 0x1000)` and `<image>: mounted /dev/lvdM on /mnt/maxpack/CopperValePPSA01234_<hash> (pfs inside the container, read-only, lvd type 8 sector 4096 unit 0x1000)`. The card has the FFPFSC badge, and the game plays.
-  - Write down the MB/s of the send and of the check.
+  - Write down the MB/s of the send (on the PC's Console tab, and in the console's banner "Receiving <name> from the PC ...: N %, M MB/s") and of the check (the banner "Checking <name> as it arrived: N %, M MB/s").
 - [ ] **17.3. A restart of the payload.**
   - Send `maxpack.elf` again, with no reboot.
   - Expected: both mounts are reused (the log has `reusing /dev/lvdN on ...` twice: the container's and the image's inside it), with no new attach (no new `mounted` line); the game still starts.
 - [ ] **17.4. Verify, quickly and fully, each of the two.**
-  - On the `.ffpfsc` game's sheet press "Verify quickly", then "Verify fully". Then move the `.ffpfsc` to `/data/maxpack-test/` and the `.ffpfs` back to `/data/homebrew/`, and do the same on the `.ffpfs` game's sheet.
+  - On the `.ffpfsc` game's sheet press "Verify quickly", then "Verify fully".
+  - Then, over FTP, move the `.ffpfsc` to `/data/maxpack-test/` and the `.ffpfs` back to `/data/homebrew/`; once its card is Ready, do the same on the `.ffpfs` game's sheet.
   - Expected: quick is the `sha256` check for the sent `.ffpfsc` ("Verified ... the whole file matches the SHA-256 it was sent with") and the `maxpack.sums` check for the copied `.ffpfs` (each stored file against it); full is OK with its file counts for each. No `mounted` line for any check: the image is read as it is.
 - [ ] **17.5. A container of another tool, with an exFAT image inside.**
   - Gunzip `tests/data/mkpfs_exfat.ffpfsc.gz` of the MaxPack for the PC repository (MkPFS's container holding an exFAT image of the made-up game `BREW00000`) and copy `mkpfs_exfat.ffpfsc` to `/data/homebrew/`.
   - Expected: the log has `(pfs container, read-only, lvd type 9 sector 4096 unit 0x1000)`, then `(exfatfs inside the container, read-only, lvd type 0 sector 512 unit 0x10000)`; it is listed as `BREW00000`. Do not launch it: it is not a real game. "Verify quickly" answers that it cannot be verified (`POST /api/verify/BREW00000` is 409 `not_verifiable`: no `maxpack.sums`, and it was not sent), and nothing runs.
 - [ ] **17.6. An `.ffpfs` on a USB drive.**
-  - Copy the `.ffpfs` of 17.1 to `homebrew/` of a USB drive. If the internal copy is still there, take it out of the scan folders first: two copies of one game are duplicates, and the internal one would win.
+  - Copy the `.ffpfs` to `homebrew/` of a USB drive, then move the internal copy out of the scan folders (to `/data/maxpack-test/`): two copies of one game are duplicates, and the internal one would win.
   - Expected: the log has `(pfs, read-only, lvd type 5 sector 4096 unit 0x1000)` (when the drive's block size is 1 to 4095 bytes, the sector and the unit are that block size instead: `sector <bsize> unit <bsize>`, which is not a failure); it plays. The pill's Unmount (Eject) releases the image's mount first, and the drive goes.
 - [ ] **17.7. Delete an `.ffpfsc` game.**
-  - Move the `.ffpfs` out of the scan folders (from the USB drive too) and the `.ffpfsc` of 17.2 back to `/data/homebrew/`; once it plays, delete the game from its sheet (the image goes).
-  - Expected: the log shows the mount of the image inside released first (`/mnt/maxpack/CopperValePPSA01234_<hash>: released`), then the container's (`/mnt/maxpack/pfsc/CopperValePPSA01234_<hash>: released`); `/mnt/maxpack/pfsc` and `/data/maxpack/image-mounts/pfsc` hold nothing of it any more.
+  - Over FTP, take the `.ffpfs` out of the scan folders (from the USB drive too, or leave that drive unplugged) and move the `.ffpfsc` of 17.2 back to `/data/homebrew/`; once its card is Ready, delete the game from its sheet (the image goes).
+  - Expected: the log shows the mount of the image inside released first (`/mnt/maxpack/CopperValePPSA01234_<hash>: released`), then the container's (`/mnt/maxpack/pfsc/CopperValePPSA01234_<hash>: released`). Over FTP, the folders `/mnt/maxpack/pfsc/` and `/data/maxpack/image-mounts/pfsc/` have no `CopperValePPSA01234_...` entry any more.
 - [ ] **17.8. Files named `.ffpfs` and `.ffpfsc` that are not one.**
   - Rename a `.pkg` to `Renamed [TEST00001].ffpfs` and an `.ffpkg` to `Renamed [TEST00001].ffpfsc` in `/data/homebrew/`.
-  - Expected: they are listed under "Images MaxPack does not play" as "Not a PFS image" and "Not a container MaxPack plays", `/api/state` has `code "not_pfs"` and `code "not_pfsc"` for them, and the log never says they were mounted.
+  - Expected: they are listed under "Images MaxPack does not play" as "Not a PFS image" and "Not a container MaxPack plays", `/api/state` has `code "not_pfs"` and `code "not_pfsc"` for them under `images`, and the log never says they were mounted.
 - [ ] **17.9. Optional, only if you agree: ShadowMountPlus with the `.ffpfsc`.**
   - Stop MaxPack, and start ShadowMountPlus instead with the `.ffpfsc` of 17.2.
   - Expected: note whether ShadowMountPlus mounts it (MaxPack's `.ffpfsc` is made to be mounted by ShadowMountPlus; this step only records what happens, whichever way). Then restart the console before using MaxPack again, since MaxPack leaves another tool's mounts alone (the game shows as held until then).
