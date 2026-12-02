@@ -3,9 +3,9 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
-## Unreleased
+## 1.3.0-beta.1 - 2026-12-02
 
-Not tried on a console yet: the `.ffpkg` support below has passed its tests on the PC, and its pass through the
+A pre-release, not tried on a console yet: the `.ffpkg` support below has passed its tests on the PC, and its pass through the
 console checklist (section 16) is still to do.
 
 ### Added
