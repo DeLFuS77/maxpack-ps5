@@ -1,8 +1,8 @@
-//! Receive a `.p5z`, or an image (`.exfat` or `.ffpkg`), from MaxPack on the PC (`maxpack send`; DESIGN.md "Receive from the PC", the
+//! Receive a `.p5z`, or an image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`), from MaxPack on the PC (`maxpack send`; DESIGN.md "Receive from the PC", the
 //! shared contract, v4): the `/api/receive/*` routes of the page's server, each behind the switch (Settings >
 //! "Receive games from the PC", `receive_from_pc`), the pairing code (`X-MaxPack-Code`, `receive_code`) and its
 //! lockout (maxpack_logic::receive::Lockout), besides the page's own Host and Origin checks. The bytes go only to
-//! `<drive>/homebrew/<name>.maxpack-recv` (a plain `.p5z`, `.exfat` or `.ffpkg` name, a drive the scan lists, never through a
+//! `<drive>/homebrew/<name>.maxpack-recv` (a plain `.p5z` or image name, a drive the scan lists, never through a
 //! link), pwrite'd at the offset the receive has and flushed before each answer. `finish` checks what arrived on a
 //! thread of its own: a `.p5z` with the engine's quick verify (src/verify.rs `engine_quick`), against its own index;
 //! an image by the SHA-256 of the whole file, read back with the engine's SHA (`engine_sha256`) and compared with
@@ -65,10 +65,10 @@ struct Recv {
     stage: Stage,
     verify: Option<VerifyProgress>,
     error: Option<String>,
-    /// The SHA-256 of the whole file that the PC sent with its finish: an image's (`.exfat` or `.ffpkg`; a `.p5z` is
+    /// The SHA-256 of the whole file that the PC sent with its finish: an image's (a `.p5z` is
     /// checked against its own index).
     sha256: Option<String>,
-    /// Which check of an image (`.exfat` or `.ffpkg`) failed, for the page (`/api/state` `receive.failed_check`):
+    /// Which check of an image failed, for the page (`/api/state` `receive.failed_check`):
     /// "sha256" or "image".
     failed_check: Option<&'static str>,
     /// A stop of its verify: Some(true) deletes the file (a cancel), Some(false) keeps it (Stop, or the payload
@@ -110,7 +110,7 @@ fn failed_forget(p: &Path) {
     FAILED.lock().unwrap_or_else(|e| e.into_inner()).retain(|f| !same_path(f, p));
 }
 
-/// The `.maxpack-recv` files of an image (`.exfat` or `.ffpkg`) whose check ended unreadable in this run, with their
+/// The `.maxpack-recv` files of an image whose check ended unreadable in this run, with their
 /// receive's size: the second such end of the same one starts from 0 (maxpack_logic::receive::exfat_arrival).
 /// Forgotten once the file is put aside (FAILED), received or deleted.
 static UNREAD: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
@@ -631,7 +631,7 @@ pub fn finish(query: &str, body: &[u8]) -> Answer {
     if let Err(e) = logic::finish_check(r.stage, r.have, r.size) {
         return e.into();
     }
-    // Start takes only .p5z, .exfat and .ffpkg names; anything else would be checked as a .p5z, as before the v4.
+    // Start takes only .p5z and image (.exfat, .ffpkg, .ffpfs, .ffpfsc) names; anything else would be checked as a .p5z, as before the v4.
     let kind = logic::kind_of(&r.name).unwrap_or(RecvKind::P5z);
     let sha = match logic::parse_finish(body, kind) {
         Ok(s) => s,
@@ -785,10 +785,10 @@ fn stopped(r: &mut Recv, partial: &Path) {
     }
 }
 
-/// The check of an image (`.exfat` or `.ffpkg`) that arrived (Rulings R10 and R11; its outcomes are
+/// The check of an image that arrived (Rulings R10 and R11; its outcomes are
 /// maxpack_logic::receive::exfat_arrival's), once it is on the disk: its length, then the SHA-256 of the whole file,
 /// read back with the engine's SHA (it must be exactly the receive's size), against the one the PC sent with the
-/// finish; then the game in it, read now with the engine's exFAT or UFS2 reader, by the file's kind (src/image.rs
+/// finish; then the game in it, read now with the engine's reader of the file's kind (and, for an `.ffpfsc`, of the image inside it) (src/image.rs
 /// `read_game`: the rule the scan plays it by). An OS read error is tried once more (EXFAT_READS), and so is the
 /// engine's refusal, which is believed when it comes back the same. What does not match fails the receive and says
 /// what (`failed_check` for the page): the file stays as `<name>.maxpack-recv`, and the next start of it begins from 0
@@ -1123,7 +1123,7 @@ pub fn json() -> Value {
         // What stopped it (paused), what failed (failed), or why what arrived is still there (cancelled: the delete
         // failed); null for a cancel that deleted it.
         "error": r.error,
-        // Which check of an image (.exfat or .ffpkg) failed (failed): "sha256" or "image"; null otherwise. The PC's
+        // Which check of an image failed (failed): "sha256" or "image"; null otherwise. The PC's
         // status has no such key.
         "failed_check": if r.stage == Stage::Failed { r.failed_check } else { None },
         "elapsed_ms": r.ended_ms.unwrap_or(now).saturating_sub(r.started_ms),

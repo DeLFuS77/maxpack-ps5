@@ -1135,7 +1135,7 @@ fn main() {
         sys::LOG_FILE.store(s.log, Ordering::Relaxed);
         state.busy.store(true, Ordering::SeqCst);
         let roots = usable_roots(if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() });
-        // An image (.exfat or .ffpkg) is attached only while MaxPack mounts now, asked right before each attach (another mounter may
+        // An image is attached only while MaxPack mounts now, asked right before each attach (another mounter may
         // start, or a game, during the pass).
         let r = scan::scan(&roots, &s.exclude, s.backports, s.stability_wait_secs, &|| state.mounts() && !state.paused());
         let scan_ms = pass.elapsed().as_millis();
