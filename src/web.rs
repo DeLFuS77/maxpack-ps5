@@ -52,7 +52,8 @@ pub struct State {
     /// Whether MaxPack mounts now (main::refresh_mounter: every 2 s and at each scan loop turn):
     /// /api/state `waiting`, and launch::watch overlays nothing new unless Ready.
     pub mounter: Arc<Mutex<MounterState>>,
-    /// ShadowMountPlus images of the last scan: listed for the UI, not mounted.
+    /// The images of the last scan (.exfat, .ffpkg, .ffpfs or .ffpfsc), with why MaxPack does not play one: listed for
+    /// the UI.
     pub images: Mutex<Vec<Image>>,
     /// .p5z files of the last scan that cannot be played (damaged, too many volumes): listed for the UI.
     pub unplayable: Mutex<Vec<(PathBuf, maxpack_logic::p5z::Unplayable)>>,
@@ -164,11 +165,11 @@ fn game_json(g: &Game, x: &GameExtra) -> serde_json::Value {
         "title_name": g.src.title_name,
         "version": g.src.version,
         "path": g.src.path.to_string_lossy(),
-        // An image game's ImageFs::ext ("exfat" or "ffpkg") here only (Rulings R9, R5): inside the payload it stays a
-        // folder's kind.
+        // An image game's ImageFs::ext ("exfat", "ffpkg", "ffpfs" or "ffpfsc") here only (Rulings R9, R5): inside the
+        // payload it stays a folder's kind.
         "kind": image_fs(&g.src).map_or(kind, ImageFs::ext),
         "packing": packing,
-        // The image (.exfat or .ffpkg) holding the game folder `path` (or, for a duplicate, `path` itself), else null.
+        // The image holding the game folder `path` (or, for a duplicate, `path` itself), else null.
         "image": g.src.image.as_ref().map(|i| i.to_string_lossy()),
         // The tool that has that image mounted (main::process: error_code "image_held"), else null.
         "held_by": g.src.held_by,
@@ -520,7 +521,7 @@ fn receive_route(state: &State, head: &str, method: &str, path: &str, query: &st
         ("GET", "/api/receive/drives") => rx::drives(state),
         ("POST", "/api/receive/start") => rx::start(state, body),
         ("GET", "/api/receive/status") => rx::status(query),
-        // The contract's v4: the body carries the SHA-256 of the whole file (required for an .exfat or an .ffpkg).
+        // The contract's v4: the body carries the SHA-256 of the whole file (required for an image).
         ("POST", "/api/receive/finish") => rx::finish(query, body),
         ("POST", "/api/receive/cancel") => match maxpack_logic::receive::query_param(query, "id") {
             Some(id) if maxpack_logic::receive::valid_token(id) => rx::cancel(Some(id)),
@@ -1100,7 +1101,7 @@ fn api_state(state: &State, loopback: bool) -> Vec<u8> {
     let mut running: Vec<String> = state.running.lock().unwrap().iter().cloned().collect();
     running.sort();
     // {path, kind, title_id?, code?, detail?}: no title_id key when neither the image's param.json nor its file name
-    // gave one; code and detail only on an image (.exfat or .ffpkg) MaxPack does not play (why, in English).
+    // gave one; code and detail only on an image MaxPack does not play (why, in English).
     let images: Vec<_> = state.images.lock().unwrap().iter().map(|i| {
         let mut o = serde_json::json!({"path": i.path.to_string_lossy(), "kind": i.kind});
         if let Some(t) = &i.title_id {
@@ -1389,7 +1390,7 @@ fn safe_delete_source(src: &Source, roots: &[String]) -> Result<(), &'static str
     let meta = fs::symlink_metadata(path).map_err(|_| "source path is missing or inaccessible")?;
     if src.image.is_some() {
         let named = path.file_name().and_then(|n| n.to_str()).is_some_and(maxpack_logic::images::is_played_image_name);
-        return if meta.is_file() && named { Ok(()) } else { Err("source is not an .exfat or .ffpkg file") };
+        return if meta.is_file() && named { Ok(()) } else { Err("source is not an image file (.exfat, .ffpkg, .ffpfs or .ffpfsc)") };
     }
     match src.kind {
         Kind::Pkg if meta.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pkg")) => Ok(()),

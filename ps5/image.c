@@ -1,7 +1,8 @@
-/* The console's read of an .exfat or .ffpkg game image for src/image/probe.rs, without mounting it: the MaxPack
- * engine's exFAT or UFS2 reader (mp_source_open, vendor/maxpack src/core/mp_source.h) lists the image's files
- * and reads one of them, so the scan learns the game folder, its param.json and how it is packed before anything
- * is attached. C does the calls so Rust never mirrors the layout of mp_err or mp_entry. Each function is one call
+/* The console's read of a game image for src/image/probe.rs, without mounting it, of the four kinds MaxPack plays:
+ * an .exfat (exFAT), an .ffpkg (UFS2), an .ffpfs (PFS) and an .ffpfsc (a PFS container holding one exFAT, UFS2 or
+ * PFS image). The MaxPack engine's reader (mp_source_open, vendor/maxpack src/core/mp_source.h) lists the image's
+ * files (for a container, those of the image inside it) and reads one of them, so the scan learns the game folder,
+ * its param.json and how it is packed before anything is attached. C does the calls so Rust never mirrors the layout of mp_err or mp_entry. Each function is one call
  * of the engine's public reader; there is no global state, and a handle is used by one thread at a time. */
 #include <stddef.h>
 #include <stdint.h>
@@ -17,10 +18,11 @@ static void set_err(char *err, size_t errlen, const char *msg) {
 }
 
 /* Opens the image at path (mp_source_open: its kind by its signature, then its whole file list: the engine's exFAT
- * reader for an .exfat, its UFS2 reader for an .ffpkg), or NULL with the engine's reason in err. The caller has
- * checked the image first, an .exfat's boot sector (maxpack_logic::images::boot_check) or an .ffpkg's UFS2
- * superblock (maxpack_logic::images::ufs2_check), so a renamed package is never decrypted and a huge FAT never
- * loaded. */
+ * reader for an .exfat, its UFS2 reader for an .ffpkg, its PFS reader for an .ffpfs, and for an .ffpfsc its PFS
+ * reader, then the reader of the image inside), or NULL with the engine's reason in err. The caller has checked the
+ * image first, an .exfat's boot sector (maxpack_logic::images::boot_check), an .ffpkg's UFS2 superblock
+ * (maxpack_logic::images::ufs2_check) or the PFS header of an .ffpfs or .ffpfsc (maxpack_logic::images::pfs_check),
+ * so a renamed package is never decrypted and a huge FAT never loaded. */
 maxpack_image *maxpack_image_open(const char *path, char *err, size_t errlen) {
     mp_source *s = NULL;
     mp_err e = {{0}};
@@ -31,8 +33,20 @@ maxpack_image *maxpack_image_open(const char *path, char *err, size_t errlen) {
     return s;
 }
 
-/* What the engine read it as (mp_source_kind_name): "exfat" for an exFAT image, "ufs2" for a UFS2 one. */
+/* What the engine read it as (mp_source_kind_name): "exfat" for an exFAT image, "ufs2" for a UFS2 one, "pfs" for a
+ * PFS one and "pfsc" for a PFS container holding another image. */
 const char *maxpack_image_kind(const maxpack_image *im) { return mp_source_kind_name(im); }
+
+/* For a container ("pfsc"), the kind of the image inside it that holds the files (mp_source_inner_name: "exfat",
+ * "ufs2" or "pfs", the innermost when they nest); "" for any other image. */
+const char *maxpack_image_inner(const maxpack_image *im) {
+    const char *inner = mp_source_inner_name(im);
+    return inner ? inner : "";
+}
+
+/* How many PFS containers wrap the image whose files these are (mp_source_levels): 0 for an image that is not a
+ * container, else 1 or more. */
+int maxpack_image_levels(const maxpack_image *im) { return mp_source_levels(im); }
 
 /* The number of files (folders are not entries). */
 size_t maxpack_image_count(const maxpack_image *im) { return mp_source_count(im); }

@@ -58,6 +58,12 @@ pub fn kind_text(kind: &str, packing: Option<&str>) -> (&'static str, &'static s
         ("ffpkg", Some("zstd")) => ("UFS2 image (zstd)", ".ffpkg"),
         ("ffpkg", Some("lz4")) => ("UFS2 image (lz4)", ".ffpkg"),
         ("ffpkg", _) => ("UFS2 image", ".ffpkg"),
+        ("ffpfs", Some("zstd")) => ("PFS image (zstd)", ".ffpfs"),
+        ("ffpfs", Some("lz4")) => ("PFS image (lz4)", ".ffpfs"),
+        ("ffpfs", _) => ("PFS image", ".ffpfs"),
+        ("ffpfsc", Some("zstd")) => ("PFS container image (zstd)", ".ffpfsc"),
+        ("ffpfsc", Some("lz4")) => ("PFS container image (lz4)", ".ffpfsc"),
+        ("ffpfsc", _) => ("PFS container image", ".ffpfsc"),
         (_, Some("zstd")) => ("folder (zstd)", "zstd folder"),
         (_, Some("lz4")) => ("folder (lz4)", "LZ4 folder"),
         _ => ("folder", "plain folder"),
@@ -65,9 +71,9 @@ pub fn kind_text(kind: &str, packing: Option<&str>) -> (&'static str, &'static s
 }
 
 /// The kind the launch rules (overlay, fakelib) know a source by: an image game is played as the game folder inside
-/// it, so it is a folder of its packing there (an .exfat or an .ffpkg alike).
+/// it, so it is a folder of its packing there (an .exfat, an .ffpkg, an .ffpfs or an .ffpfsc alike).
 fn launch_kind(kind: &str) -> &str {
-    if kind == "exfat" || kind == "ffpkg" { "folder" } else { kind }
+    if matches!(kind, "exfat" | "ffpkg" | "ffpfs" | "ffpfsc") { "folder" } else { kind }
 }
 
 /// A compatibility-row cell: empty is `?`, a `|` is escaped and a control character (a line break or a
@@ -296,8 +302,9 @@ mod tests {
         // The same as a folder of each packing.
         for packing in ["plain", "zstd", "lz4"] {
             let off = |kind| Report { kind, packing: Some(packing), fakelib: Mode::Off, ..starfall("", None) };
-            assert_eq!(line(&off("exfat")), line(&off("folder")), "{packing}");
-            assert_eq!(line(&off("ffpkg")), line(&off("folder")), "{packing}");
+            for kind in ["exfat", "ffpkg", "ffpfs", "ffpfsc"] {
+                assert_eq!(line(&off(kind)), line(&off("folder")), "{kind} {packing}");
+            }
         }
     }
 
@@ -309,6 +316,12 @@ mod tests {
         assert_eq!(kind_text("ffpkg", Some("zstd")), ("UFS2 image (zstd)", ".ffpkg"));
         assert_eq!(kind_text("ffpkg", Some("lz4")), ("UFS2 image (lz4)", ".ffpkg"));
         assert_eq!(kind_text("ffpkg", Some("plain")), ("UFS2 image", ".ffpkg"));
+        assert_eq!(kind_text("ffpfs", Some("zstd")), ("PFS image (zstd)", ".ffpfs"));
+        assert_eq!(kind_text("ffpfs", Some("lz4")), ("PFS image (lz4)", ".ffpfs"));
+        assert_eq!(kind_text("ffpfs", Some("plain")), ("PFS image", ".ffpfs"));
+        assert_eq!(kind_text("ffpfsc", Some("zstd")), ("PFS container image (zstd)", ".ffpfsc"));
+        assert_eq!(kind_text("ffpfsc", Some("lz4")), ("PFS container image (lz4)", ".ffpfsc"));
+        assert_eq!(kind_text("ffpfsc", Some("plain")), ("PFS container image", ".ffpfsc"));
         assert_eq!(kind_text("folder", Some("zstd")), ("folder (zstd)", "zstd folder"));
     }
 
