@@ -16,9 +16,11 @@ static void set_err(char *err, size_t errlen, const char *msg) {
     if (err && errlen) snprintf(err, errlen, "%s", msg && msg[0] ? msg : "the engine gave no reason");
 }
 
-/* Opens the image at path (mp_source_open: its kind by its signature, then its whole file list), or NULL with
- * the engine's reason in err. The caller has checked the boot sector first (maxpack_logic::images::boot_check),
- * so a renamed package is never decrypted and a huge FAT never loaded. */
+/* Opens the image at path (mp_source_open: its kind by its signature, then its whole file list: the engine's exFAT
+ * reader for an .exfat, its UFS2 reader for an .ffpkg), or NULL with the engine's reason in err. The caller has
+ * checked the image first, an .exfat's boot sector (maxpack_logic::images::boot_check) or an .ffpkg's UFS2
+ * superblock (maxpack_logic::images::ufs2_check), so a renamed package is never decrypted and a huge FAT never
+ * loaded. */
 maxpack_image *maxpack_image_open(const char *path, char *err, size_t errlen) {
     mp_source *s = NULL;
     mp_err e = {{0}};
@@ -29,7 +31,7 @@ maxpack_image *maxpack_image_open(const char *path, char *err, size_t errlen) {
     return s;
 }
 
-/* What the engine read it as (mp_source_kind_name): "exfat" for an exFAT image. */
+/* What the engine read it as (mp_source_kind_name): "exfat" for an exFAT image, "ufs2" for a UFS2 one. */
 const char *maxpack_image_kind(const maxpack_image *im) { return mp_source_kind_name(im); }
 
 /* The number of files (folders are not entries). */

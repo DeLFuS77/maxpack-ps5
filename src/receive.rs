@@ -65,10 +65,11 @@ struct Recv {
     stage: Stage,
     verify: Option<VerifyProgress>,
     error: Option<String>,
-    /// The SHA-256 of the whole file that the PC sent with its finish: an `.exfat`'s (a `.p5z` is checked against its
-    /// own index).
+    /// The SHA-256 of the whole file that the PC sent with its finish: an image's (`.exfat` or `.ffpkg`; a `.p5z` is
+    /// checked against its own index).
     sha256: Option<String>,
-    /// Which check of an `.exfat` failed, for the page (`/api/state` `receive.failed_check`): "sha256" or "image".
+    /// Which check of an image (`.exfat` or `.ffpkg`) failed, for the page (`/api/state` `receive.failed_check`):
+    /// "sha256" or "image".
     failed_check: Option<&'static str>,
     /// A stop of its verify: Some(true) deletes the file (a cancel), Some(false) keeps it (Stop, or the payload
     /// quits: the receive pauses).
@@ -109,9 +110,9 @@ fn failed_forget(p: &Path) {
     FAILED.lock().unwrap_or_else(|e| e.into_inner()).retain(|f| !same_path(f, p));
 }
 
-/// The `.maxpack-recv` files of an `.exfat` whose check ended unreadable in this run, with their receive's size: the
-/// second such end of the same one starts from 0 (maxpack_logic::receive::exfat_arrival). Forgotten once the file is
-/// put aside (FAILED), received or deleted.
+/// The `.maxpack-recv` files of an image (`.exfat` or `.ffpkg`) whose check ended unreadable in this run, with their
+/// receive's size: the second such end of the same one starts from 0 (maxpack_logic::receive::exfat_arrival).
+/// Forgotten once the file is put aside (FAILED), received or deleted.
 static UNREAD: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
 
 fn unread_has(p: &Path, size: u64) -> bool {
@@ -784,15 +785,16 @@ fn stopped(r: &mut Recv, partial: &Path) {
     }
 }
 
-/// The check of an `.exfat` that arrived (Rulings R10 and R11; its outcomes are maxpack_logic::receive::exfat_arrival's),
-/// once it is on the disk: its length, then the SHA-256 of the whole file, read back with the engine's SHA (it must be
-/// exactly the receive's size), against the one the PC sent with the finish; then the game in it, read now with the
-/// engine's exFAT reader (src/image.rs `read_game`: the rule the scan plays it by). An OS read error is tried once more
-/// (EXFAT_READS), and so is the engine's refusal, which is believed when it comes back the same. What does not match
-/// fails the receive and says what (`failed_check` for the page): the file stays as `<name>.maxpack-recv`, and the next
-/// start of it begins from 0 (FAILED). One that still could not be read is not put aside: a send of it again goes on
-/// from what arrived, and the console only hashes it again; but the second such end of the same file in this run
-/// (UNREAD) is put aside, so that the next send writes it whole again.
+/// The check of an image (`.exfat` or `.ffpkg`) that arrived (Rulings R10 and R11; its outcomes are
+/// maxpack_logic::receive::exfat_arrival's), once it is on the disk: its length, then the SHA-256 of the whole file,
+/// read back with the engine's SHA (it must be exactly the receive's size), against the one the PC sent with the
+/// finish; then the game in it, read now with the engine's exFAT or UFS2 reader, by the file's kind (src/image.rs
+/// `read_game`: the rule the scan plays it by). An OS read error is tried once more (EXFAT_READS), and so is the
+/// engine's refusal, which is believed when it comes back the same. What does not match fails the receive and says
+/// what (`failed_check` for the page): the file stays as `<name>.maxpack-recv`, and the next start of it begins from 0
+/// (FAILED). One that still could not be read is not put aside: a send of it again goes on from what arrived, and the
+/// console only hashes it again; but the second such end of the same file in this run (UNREAD) is put aside, so that
+/// the next send writes it whole again.
 fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, before: Option<fs::Metadata>) {
     let Some((size, sent)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.size, r.sha256.clone())) else { return };
     let stop = || verify_stopped(std::ptr::null_mut()) != 0;
@@ -1121,7 +1123,8 @@ pub fn json() -> Value {
         // What stopped it (paused), what failed (failed), or why what arrived is still there (cancelled: the delete
         // failed); null for a cancel that deleted it.
         "error": r.error,
-        // Which check of an .exfat failed (failed): "sha256" or "image"; null otherwise. The PC's status has no such key.
+        // Which check of an image (.exfat or .ffpkg) failed (failed): "sha256" or "image"; null otherwise. The PC's
+        // status has no such key.
         "failed_check": if r.stage == Stage::Failed { r.failed_check } else { None },
         "elapsed_ms": r.ended_ms.unwrap_or(now).saturating_sub(r.started_ms),
     })
