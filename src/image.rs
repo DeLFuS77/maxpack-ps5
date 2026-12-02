@@ -333,6 +333,7 @@ fn settle(img: &str, stamp: FileStamp, mp: &Path, may_attach: &dyn Fn() -> bool,
     if action != MountAction::Reuse && !may_attach() {
         return Ok(None);
     }
+    // For a container, `first` has cleared the image inside it, so the arms below never release a container with something on it.
     if action != MountAction::Reuse {
         first().map_err(Failed::Before)?;
     }
@@ -628,8 +629,8 @@ pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()
     if record_dir(&on) == Some(STATE_DIR_PFSC) {
         // ponytail: a container without its record cannot name its image's mount point; released as BASE releases.
         return match image {
-            Some(image) => release_container(&image, &HashSet::new()),
-            None => release_titles_and(mp, table),
+            Some(image) if outer_mount_point(&image) == on => release_container(&image, &HashSet::new()),
+            _ => release_titles_and(mp, table),
         };
     }
     release_titles_and(mp, table)?;
