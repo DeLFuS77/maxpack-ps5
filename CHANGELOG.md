@@ -5,7 +5,9 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
-Not tried on a console yet: the `.ffpfs` and `.ffpfsc` support below has passed its tests on the PC, and its pass through the console checklist (section 17) is still to do.
+## 1.4.0-beta.1 - 2026-12-02
+
+A pre-release, not tried on a console yet: the `.ffpfs` and `.ffpfsc` support below has passed its tests on the PC, and its pass through the console checklist (section 17) is still to do.
 
 ### Added
 
