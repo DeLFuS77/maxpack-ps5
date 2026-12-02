@@ -1115,8 +1115,8 @@ stage 1. The pushed stage 2 saves stage 1 to `/data/maxpack/maxpack.elf` at star
 ## Installer (`src/installer.rs`, `ps5/installer.c`, `vendor/maxpack`)
 The phase-2 installer is the MaxPack engine in C: `vendor/maxpack` is a copy of its sources at one commit
 (`vendor/maxpack/COMMIT`, written by `tools/sync_maxpack.sh <maxpack checkout> <commit>`, and the tag that keeps it
-there in `vendor/maxpack/COMMIT.tag`; now 8357af6 (`motor-consola-6`), the engine of MaxPack 1.3.0 for the PC with its
-`.exfat` images; before it `motor-consola-5`, a896b41, the engine with the quick verify (`mp_p5z_verify_quick`),
+there in `vendor/maxpack/COMMIT.tag`; now 83d9864 (`motor-consola-7`), the engine of MaxPack 1.4.0 for the PC with its
+`.ffpkg` images (UFS2); before it `motor-consola-6`, 8357af6, the engine with the `.exfat` images, `motor-consola-5`, a896b41, the engine with the quick verify (`mp_p5z_verify_quick`),
 `motor-consola-4`, 5463d75, the engine of MaxPack 1.0.7 for the PC, and `motor-consola-3`, e8de15a), with the zstd,
 zlib and lz4 its submodules pin. Since then the engine reads a `.p5z` that grew (Supported sources), and its installer refuses
 one (`grown_p5z`: its packs are laid out as only ampr-emu-ng's p5z mode reads them; play it from the `.p5z`, or make a
