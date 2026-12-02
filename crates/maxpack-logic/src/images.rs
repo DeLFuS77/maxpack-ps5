@@ -106,6 +106,19 @@ pub fn ufs2_check(sb: &[u8]) -> Result<u32, String> {
     Ok(bsize)
 }
 
+/// The package magics the engine tests at offset 0 before any UFS2 superblock (`mp_image_probe`: "FIH", "CNT",
+/// "LIH").
+pub const PKG_MAGICS: [&[u8; 4]; 3] = [b"FIH", b"CNT", b"LIH"];
+
+/// Refuses an `.ffpkg` that starts as a PS5/PS4 package, so the engine never opens (and decrypts) a crafted file whose
+/// UFS2 superblock at 64 KiB would pass `ufs2_check`. `head` is the first bytes of the file.
+pub fn ufs2_head_check(head: &[u8]) -> Result<(), String> {
+    if head.len() >= 4 && PKG_MAGICS.iter().any(|m| head[..4] == m[..]) {
+        return Err("not a UFS2 image (it starts as a package)".to_string());
+    }
+    Ok(())
+}
+
 /// Whether the engine reads the file as the kind its extension names (`mp_source_kind_name`); else the refusal text.
 pub fn kind_matches(fs: ImageFs, engine_kind: &str) -> Result<(), String> {
     if engine_kind == fs.engine_kind() {
@@ -583,6 +596,15 @@ mod tests {
         assert_eq!(ufs2_check(&sb(0x1954_0119, 8192, 65536)).unwrap_err(), "not a UFS2 image (its superblock says it is at 8192)");
         for b in [0, 2048, 3000, 131072] { assert!(ufs2_check(&sb(0x1954_0119, 65536, b)).is_err(), "{b}"); }
         assert_eq!(ufs2_check(&sb(0x1954_0119, 65536, 65536)[..1375]).unwrap_err(), "not a UFS2 image (shorter than its superblock)");
+    }
+    #[test] fn ufs2_head_is_not_a_package() {
+        for magic in [b"FIH", b"CNT", b"LIH"] {
+            let mut h = magic.to_vec(); h.extend_from_slice(&[0u8; 12]);
+            assert_eq!(ufs2_head_check(&h).unwrap_err(), "not a UFS2 image (it starts as a package)");
+        }
+        assert_eq!(ufs2_head_check(&[0u8; 16]), Ok(()));
+        assert_eq!(ufs2_head_check(b"CN"), Ok(()));
+        assert_eq!(ufs2_head_check(b""), Ok(()));
     }
     #[test] fn engine_kind_must_match() {
         assert_eq!(kind_matches(ImageFs::Ufs2, "ufs2"), Ok(()));

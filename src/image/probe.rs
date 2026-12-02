@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use maxpack_logic::images::{
-    boot_check, game_of, has_sums, kind_matches, packing_of, param_path, ufs2_check, without_path, ImageFs, ProbeMemo,
+    boot_check, game_of, has_sums, kind_matches, packing_of, param_path, ufs2_check, ufs2_head_check, without_path, ImageFs, ProbeMemo,
     Probed, MAX_PARAM_BYTES, UFS2_SBLOCK, UFS2_SB_BYTES,
 };
 use maxpack_logic::receive::NoGame;
@@ -152,6 +152,18 @@ fn read(image: &Path) -> Result<Probed<Probe>, Error> {
             }
         }
         ImageFs::Ufs2 => {
+            // The engine tests a package's magic at offset 0 before a superblock: a crafted file must not reach it.
+            let mut head = [0u8; 4];
+            match File::open(image).and_then(|mut f| f.read_exact(&mut head)) {
+                Ok(()) => {
+                    if let Err(why) = ufs2_head_check(&head) {
+                        return Ok(Probed::Refused("not_ufs2", why));
+                    }
+                }
+                // Shorter than 4 bytes: the superblock read below says so.
+                Err(e) if e.kind() == ErrorKind::UnexpectedEof => {}
+                Err(e) => return Err(e),
+            }
             let mut sb = vec![0u8; UFS2_SB_BYTES];
             let read_sb = File::open(image)
                 .and_then(|mut f| f.seek(SeekFrom::Start(UFS2_SBLOCK)).and_then(|_| f.read_exact(&mut sb)));
