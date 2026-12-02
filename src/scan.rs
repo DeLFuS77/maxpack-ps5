@@ -8,6 +8,7 @@ use std::time::SystemTime;
 
 use maxpack_logic::dups::{claim, RANK_FOLDER, RANK_P5Z, RANK_PKG};
 use maxpack_logic::image_mount::Hold;
+use maxpack_logic::images::ImageFs;
 use maxpack_logic::p5z::{refusal, Refusal, Unplayable};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -49,10 +50,11 @@ pub struct Source {
     /// .pkg, .p5z or image file size; 0 for folders.
     pub size: u64,
     pub backport: Option<PathBuf>,
-    /// The `.exfat` that holds the game folder `path` (mounted under maxpack_logic::images::MOUNT_BASE, crate::image);
-    /// for a duplicate or a held image, `path` is this file too (it is never mounted).
+    /// The image (`.exfat` or `.ffpkg`) that holds the game folder `path` (mounted under
+    /// maxpack_logic::images::MOUNT_BASE, crate::image); for a duplicate or a held image, `path` is this file too (it
+    /// is never mounted).
     pub image: Option<PathBuf>,
-    /// The tool that has this `.exfat` mounted (maxpack_logic::image_mount::foreign_mount, Ruling R6): `path` is the
+    /// The tool that has this image mounted (maxpack_logic::image_mount::foreign_mount, Ruling R6): `path` is the
     /// image file then, and the loop never builds, registers or mounts this source. None for every other source.
     pub held_by: Option<&'static str>,
 }
@@ -64,27 +66,33 @@ impl Source {
     }
 }
 
+/// The kind of an image game's image (`.exfat` or `.ffpkg`), by `src.image`'s file name; None for every other source.
+pub fn image_fs(src: &Source) -> Option<ImageFs> {
+    ImageFs::of_name(&src.image.as_ref()?.file_name()?.to_string_lossy())
+}
+
 pub struct ScanResult {
     pub games: Vec<Source>,
     pub duplicates: Vec<Source>,
     pub errors: Vec<(PathBuf, String)>,
-    /// Sources still being copied (stability_wait_seconds), and the `.exfat` files in `retry_images`: path and title
+    /// Sources still being copied (stability_wait_seconds), and the images in `retry_images`: path and title
     /// id when known. Skipped this pass, but not gone: the caller keeps their entry, registration and cache.
     pub unstable: Vec<(PathBuf, Option<String>)>,
     /// Disk images where a source could be: the ShadowMountPlus kinds, listed and never mounted (design stage 3),
-    /// and each `.exfat`, read without mounting it, with its title id or why MaxPack does not play it.
+    /// and each image (.exfat or .ffpkg), read without mounting it, with its title id or why MaxPack does not play it.
     pub images: Vec<Image>,
     /// .p5z files the engine refuses (cut short, damaged, too many volumes): not games.
     pub unplayable: Vec<(PathBuf, Unplayable)>,
-    /// `.exfat` files tried again next pass as they are (MaxPack does not mount now, or they or the mount table could
-    /// not be read now): in `unstable` too, so their title is held and their entry and registration kept as for a
-    /// source still being copied; unlike one being copied, their mount, if any, is kept (main.rs, Ruling R7).
+    /// Images (.exfat or .ffpkg) tried again next pass as they are (MaxPack does not mount now, or they or the mount
+    /// table could not be read now): in `unstable` too, so their title is held and their entry and registration kept as
+    /// for a source still being copied; unlike one being copied, their mount, if any, is kept (main.rs, Ruling R7).
     pub retry_images: Vec<PathBuf>,
-    /// Excluded `.exfat` files (never opened) another tool has mounted, or may have (the mount table could not be
-    /// read), with the titles MaxPack may know each by (maxpack_logic::image_mount::{hold, image_titles}). Not games:
-    /// main.rs only keeps their titles out of purge and auto-remove, and a held one's launch gets no overlay of ours.
+    /// Excluded images (.exfat or .ffpkg, never opened) another tool has mounted, or may have (the mount table could
+    /// not be read), with the titles MaxPack may know each by (maxpack_logic::image_mount::{hold, image_titles}). Not
+    /// games: main.rs only keeps their titles out of purge and auto-remove, and a held one's launch gets no overlay of
+    /// ours.
     pub excluded_held: Vec<(PathBuf, Hold, Vec<String>)>,
-    /// The titles MaxPack may know each excluded `.exfat` by, held or not (maxpack_logic::image_mount::image_titles):
+    /// The titles MaxPack may know each excluded image by, held or not (maxpack_logic::image_mount::image_titles):
     /// auto-remove leaves them alone, so an excluded image's tile stays although our mount of it is released.
     pub excluded_titles: Vec<String>,
 }
@@ -101,11 +109,11 @@ fn cached_image_title(cached: &HashMap<PathBuf, String>, image: &Path) -> Option
 pub struct Image {
     pub path: PathBuf,
     pub kind: &'static str,
-    /// From an `.exfat`'s own param.json once it was read, else from a `[PPSA01234]` in the file name; None
-    /// without one.
+    /// From an image's (.exfat or .ffpkg) own param.json once it was read, else from a `[PPSA01234]` in the file name;
+    /// None without one.
     pub title_id: Option<String>,
-    /// Why MaxPack does not play this `.exfat`: "not_exfat", "unreadable", "no_game", "bad_param" or
-    /// "mount_failed". None for one it plays and for every other format.
+    /// Why MaxPack does not play this image (.exfat or .ffpkg): "not_exfat", "not_ufs2", "unreadable", "no_game",
+    /// "bad_param" or "mount_failed". None for one it plays and for every other format.
     pub code: Option<&'static str>,
     /// The English reason of `code`.
     pub detail: Option<String>,
@@ -268,11 +276,13 @@ fn scan_error(result: &mut ScanResult, path: PathBuf, error: impl std::fmt::Disp
     result.errors.push((path, message));
 }
 
-/// An `.exfat` MaxPack does not play: in `images` with `code` and `detail` (the page and the PC learn why there,
-/// not from `errors`), with `title_id` (its param.json's once read, else its file name's), and logged once.
-fn image_refused(result: &mut ScanResult, path: PathBuf, title_id: Option<String>, code: &'static str, why: String) {
+/// An image (.exfat or .ffpkg) MaxPack does not play, of `kind` (its ImageFs::ext): in `images` with `code` and
+/// `detail` (the page and the PC learn why there, not from `errors`), with `title_id` (its param.json's once read, else
+/// its file name's), and logged once.
+fn image_refused(result: &mut ScanResult, path: PathBuf, kind: &'static str, title_id: Option<String>,
+    code: &'static str, why: String) {
     log_once(&path, &format!("cannot be played ({code}): {why}"));
-    result.images.push(Image { path, kind: "exfat", title_id, code: Some(code), detail: Some(why) });
+    result.images.push(Image { path, kind, title_id, code: Some(code), detail: Some(why) });
 }
 
 /// Logs only new or changed messages per path: a bad entry would otherwise log every scan.
@@ -320,8 +330,8 @@ fn is_backports(path: &Path) -> bool {
 /// entries, sorted, of each subfolder that is not a game folder, not `backports` and not itself a
 /// root (SMP scan_depth=2). A path already in `listed` (this pass) is left out, and so is an `exclude`d
 /// one (`excluded`), which is never opened: an excluded root is not listed, an excluded folder not
-/// descended into. An excluded entry named as an `.exfat` goes to `skipped` (the scan only asks whether another
-/// tool has it mounted).
+/// descended into. An excluded entry named as an image (.exfat or .ffpkg) goes to `skipped` (the scan only asks
+/// whether another tool has it mounted).
 /// ponytail: one level below a root only (SMP's default depth), and none below a drive root
 /// (/mnt/usbN, /mnt/extN): its homebrew and etaHEN/games are roots of their own, and walking
 /// every top folder of a drive (Movies/...) each pass costs too much on USB. A game two folders
@@ -335,7 +345,7 @@ fn candidates(root: &Path, roots: &[String], exclude: &[String], listed: &mut Ha
     }
     // By its name only: nothing excluded is opened, nor stat'ed.
     let mut skip = |path: PathBuf| {
-        if path.file_name().is_some_and(|n| maxpack_logic::images::is_exfat_name(&n.to_string_lossy())) {
+        if path.file_name().is_some_and(|n| maxpack_logic::images::is_played_image_name(&n.to_string_lossy())) {
             skipped.push(path);
         }
     };
@@ -379,9 +389,9 @@ pub fn excluded(path: &Path, exclude: &[String]) -> bool {
     !exclude.is_empty() && maxpack_logic::exclude::excluded(&path.to_string_lossy(), exclude)
 }
 
-/// Finds the sources under `roots`: the .pkg, .p5z and .exfat files and game folders (eboot.bin and
+/// Finds the sources under `roots`: the .pkg, .p5z and image (.exfat or .ffpkg) files and game folders (eboot.bin and
 /// sce_sys/param.json) directly in a root, and those one folder below it (see `candidates`).
-/// A source in `exclude` (see `excluded`) is skipped before it can claim its title id. An .exfat
+/// A source in `exclude` (see `excluded`) is skipped before it can claim its title id. An image (.exfat or .ffpkg)
 /// that wins its title is mounted (crate::image::ensure) while `may_mount` says MaxPack mounts now,
 /// unless another tool has it mounted: then it is a game held by that tool (`Source::held_by`), never attached.
 pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wait: u64, may_mount: &dyn Fn() -> bool)
@@ -398,8 +408,8 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
     let pending_lock = || P5Z_PENDING.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
     let last = std::mem::take(&mut *pending_lock());
     let mut pending = P5zPending::new();
-    // The mount table (`foreign_table`): read once per pass, at the first .exfat that wins its title or is excluded, to
-    // see whether another tool has it mounted.
+    // The mount table (`foreign_table`): read once per pass, at the first image (.exfat or .ffpkg) that wins its title
+    // or is excluded, to see whether another tool has it mounted.
     let mut mounts: Option<Result<Vec<(String, String)>, String>> = None;
     // Every root's own entries first, in root order, then the nested ones: a nested copy never
     // beats a source found directly in a root (claim).
@@ -426,10 +436,10 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
             }
         };
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        // An .exfat, before the other images: read without mounting it (crate::image::probe), then mounted and played
-        // as a folder game (crate::image::ensure), held by the tool that has it mounted, or listed with why MaxPack
-        // does not play it.
-        if metadata.is_file() && maxpack_logic::images::is_exfat_name(&name) {
+        // An image (.exfat or .ffpkg), before the other images: read without mounting it (crate::image::probe), then
+        // mounted and played as a folder game (crate::image::ensure), held by the tool that has it mounted, or listed
+        // with why MaxPack does not play it.
+        if let Some(kind) = metadata.is_file().then(|| ImageFs::of_name(&name).map(ImageFs::ext)).flatten() {
             use crate::image::{Probe, ProbeError};
             use std::os::unix::fs::MetadataExt;
             let bracket = || maxpack_logic::images::bracket_title_id(&name).map(str::to_string);
@@ -439,7 +449,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
             // Its mount, if any, is released meanwhile (main.rs): it would serve a file being rewritten.
             if let Some(age) = still_written(std::slice::from_ref(&path), stability_wait) {
                 let title_id = bracket();
-                result.images.push(Image { path: path.clone(), kind: "exfat", title_id, code: None, detail: None });
+                result.images.push(Image { path: path.clone(), kind, title_id, code: None, detail: None });
                 let tid = cached_image_title(&cached, &path);
                 if let Some(t) = &tid {
                     claim(&mut seen, &mut games, &mut result.duplicates, t, RANK_FOLDER, nested, None);
@@ -450,7 +460,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
             let probe: Probe = match crate::image::probe(&path, metadata.len(), metadata.mtime()) {
                 Ok(probe) => probe,
                 Err(ProbeError::Refused { code, why }) => {
-                    image_refused(&mut result, path, bracket(), code, why);
+                    image_refused(&mut result, path, kind, bracket(), code, why);
                     continue;
                 }
                 // Tried again next pass (a USB drive waking up, or a first refusal of the engine): unstable for this
@@ -463,14 +473,14 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                     }
                     result.unstable.push((path.clone(), tid));
                     result.retry_images.push(path.clone());
-                    image_refused(&mut result, path, bracket(), "unreadable", e.to_string());
+                    image_refused(&mut result, path, kind, bracket(), "unreadable", e.to_string());
                     continue;
                 }
             };
             let (title_id, title_name, version) = match parse_param(&probe.param) {
                 Ok(param) => param,
                 Err(e) => {
-                    image_refused(&mut result, path, bracket(), "bad_param", e.to_string());
+                    image_refused(&mut result, path, kind, bracket(), "bad_param", e.to_string());
                     continue;
                 }
             };
@@ -486,7 +496,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
             let img = match img {
                 Ok(img) => img,
                 Err(why) => {
-                    image_refused(&mut result, path, Some(title_id), "mount_failed", why.to_string());
+                    image_refused(&mut result, path, kind, Some(title_id), "mount_failed", why.to_string());
                     continue;
                 }
             };
@@ -511,7 +521,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                     claim(&mut seen, &mut games, &mut result.duplicates, &title_id, RANK_FOLDER, nested, None);
                     result.unstable.push((path.clone(), Some(title_id.clone())));
                     result.retry_images.push(path.clone());
-                    image_refused(&mut result, path, Some(title_id), "mount_failed", why);
+                    image_refused(&mut result, path, kind, Some(title_id), "mount_failed", why);
                     continue;
                 }
             };
@@ -536,7 +546,7 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
                     scan_error(&mut result, path, "MaxPack does not mount now; tried again next pass");
                 }
                 // Believed once the next pass fails again for the same file (crate::image::ensure).
-                Err(e) => image_refused(&mut result, path, Some(title_id), "mount_failed", e.to_string()),
+                Err(e) => image_refused(&mut result, path, kind, Some(title_id), "mount_failed", e.to_string()),
             }
             continue;
         }
@@ -662,9 +672,9 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
         claim(&mut seen, &mut games, &mut result.duplicates, &tid, rank, nested, Some(source));
     }
     *pending_lock() = pending;
-    // An excluded .exfat is never opened. The titles MaxPack may know it by (its file name's, those of the caches built
-    // from its mount) keep its tile from auto-remove; when another tool may have it mounted, they are left to that
-    // tool, as a held game's are (main.rs).
+    // An excluded image (.exfat or .ffpkg) is never opened. The titles MaxPack may know it by (its file name's, those
+    // of the caches built from its mount) keep its tile from auto-remove; when another tool may have it mounted, they
+    // are left to that tool, as a held game's are (main.rs).
     skipped.sort();
     skipped.dedup();
     let cached_text: Vec<(String, String)> = if skipped.is_empty() {
@@ -683,8 +693,8 @@ pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wai
     }
     result.excluded_titles.sort();
     result.excluded_titles.dedup();
-    // The .exfat files this pass did not probe are read again when they are back, and those it did not try to mount
-    // are tried again.
+    // The images (.exfat or .ffpkg) this pass did not probe are read again when they are back, and those it did not try
+    // to mount are tried again.
     crate::image::end_probe_pass();
     crate::image::end_mount_pass();
     result.games = games.into_iter().flatten().collect();

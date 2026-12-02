@@ -1,8 +1,9 @@
 //! Tiny HTTP/1.1 server for the web UI opened in the PS5 browser (Connection: close, no keep-alive).
 //! Routes: DESIGN.md "Web API".
 use crate::config::{self, Settings};
-use crate::scan::{kind_names, Image, Kind, Source};
+use crate::scan::{image_fs, kind_names, Image, Kind, Source};
 use crate::{cache, register, storage, sys};
+use maxpack_logic::images::ImageFs;
 use maxpack_logic::mounter::MounterState;
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -163,12 +164,13 @@ fn game_json(g: &Game, x: &GameExtra) -> serde_json::Value {
         "title_name": g.src.title_name,
         "version": g.src.version,
         "path": g.src.path.to_string_lossy(),
-        // "exfat" for an image game here only (Ruling R9): inside the payload it stays a folder's kind.
-        "kind": if g.src.image.is_some() { "exfat" } else { kind },
+        // An image game's ImageFs::ext ("exfat" or "ffpkg") here only (Rulings R9, R5): inside the payload it stays a
+        // folder's kind.
+        "kind": image_fs(&g.src).map_or(kind, ImageFs::ext),
         "packing": packing,
-        // The .exfat holding the game folder `path` (or, for a duplicate, `path` itself), else null.
+        // The image (.exfat or .ffpkg) holding the game folder `path` (or, for a duplicate, `path` itself), else null.
         "image": g.src.image.as_ref().map(|i| i.to_string_lossy()),
-        // The tool that has that .exfat mounted (main::process: error_code "image_held"), else null.
+        // The tool that has that image mounted (main::process: error_code "image_held"), else null.
         "held_by": g.src.held_by,
         "drive": g.src.drive,
         "size": g.src.size,
@@ -201,7 +203,7 @@ fn game_json(g: &Game, x: &GameExtra) -> serde_json::Value {
         "recommended": recommended,
         // The list's notice for the game ("long_first_boot"), or null.
         "notice": eff.notice.map(|n| n.name()),
-        // A .p5z's or an image game's last verify on the console (by its .exfat), while the file is the one verified
+        // A .p5z's or an image game's last verify on the console (by its image), while the file is the one verified
         // (src/verify.rs), else null. ponytail: one stat per .p5z or image game on every state poll.
         "verified": if g.src.kind == Kind::P5z || g.src.image.is_some() {
             crate::verify::last(g.src.origin()).map(|r| crate::verify::record_json(&r))
@@ -642,7 +644,7 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
         ("POST", p) if p.starts_with("/api/delete/") => delete(state, &p["/api/delete/".len()..], body),
         ("POST", p) if p.starts_with("/api/launch/") => launch(state, &p["/api/launch/".len()..]),
         ("POST", "/api/eject") => eject(state, body),
-        // "Verify quickly" and "Verify fully" on a .p5z or an .exfat game's sheet (src/verify.rs): cancel.
+        // "Verify quickly" and "Verify fully" on a .p5z or an image game's sheet (src/verify.rs): cancel.
         ("POST", "/api/verify/cancel") => {
             if crate::verify::cancel() { no_content() } else { reply(409, "text/plain", "no verify is running") }
         }
@@ -708,7 +710,7 @@ fn installer(state: &State, head: &str, method: &str, target: &str, body: &[u8],
         let Some(g) = crate::jobs::hold_off() else {
             log!("installer: {path} refused: a verify or a receive from the PC runs on the console");
             let body = serde_json::json!({"ok": false, "code": "console_busy",
-                "detail": "a .p5z or an .exfat is being verified or a game is arriving from the PC"}).to_string();
+                "detail": "a .p5z or an image is being verified or a game is arriving from the PC"}).to_string();
             return reply(409, "application/json", body);
         };
         Some(g)
@@ -1098,7 +1100,7 @@ fn api_state(state: &State, loopback: bool) -> Vec<u8> {
     let mut running: Vec<String> = state.running.lock().unwrap().iter().cloned().collect();
     running.sort();
     // {path, kind, title_id?, code?, detail?}: no title_id key when neither the image's param.json nor its file name
-    // gave one; code and detail only on an .exfat MaxPack does not play (why, in English).
+    // gave one; code and detail only on an image (.exfat or .ffpkg) MaxPack does not play (why, in English).
     let images: Vec<_> = state.images.lock().unwrap().iter().map(|i| {
         let mut o = serde_json::json!({"path": i.path.to_string_lossy(), "kind": i.kind});
         if let Some(t) = &i.title_id {
@@ -1289,7 +1291,7 @@ fn report(state: &State, tid: &str) -> Reply {
     let log = log_tail();
     let log = String::from_utf8_lossy(&log);
     let (kind, packing) = kind_names(g.src.kind);
-    let kind = if g.src.image.is_some() { "exfat" } else { kind };
+    let kind = image_fs(&g.src).map_or(kind, ImageFs::ext);
     let (path, backport) = (g.src.origin().to_string_lossy(), g.src.backport.as_ref().map(|b| b.to_string_lossy()));
     // A .p5z's or an image game's last verify on the console, in words that name no file of the game.
     let verified = (g.src.kind == Kind::P5z || g.src.image.is_some())
@@ -1386,8 +1388,8 @@ fn safe_delete_source(src: &Source, roots: &[String]) -> Result<(), &'static str
     }
     let meta = fs::symlink_metadata(path).map_err(|_| "source path is missing or inaccessible")?;
     if src.image.is_some() {
-        let named = path.file_name().and_then(|n| n.to_str()).is_some_and(maxpack_logic::images::is_exfat_name);
-        return if meta.is_file() && named { Ok(()) } else { Err("source is not an .exfat file") };
+        let named = path.file_name().and_then(|n| n.to_str()).is_some_and(maxpack_logic::images::is_played_image_name);
+        return if meta.is_file() && named { Ok(()) } else { Err("source is not an .exfat or .ffpkg file") };
     }
     match src.kind {
         Kind::Pkg if meta.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pkg")) => Ok(()),
@@ -1586,8 +1588,8 @@ fn eject(state: &State, body: &[u8]) -> Reply {
         return reply(409, "text/plain", "a game is running");
     }
     if crate::verify::uses(Path::new(&path)) {
-        log!("eject {path}: refused: a .p5z or an .exfat on it is being verified");
-        return reply(409, "text/plain", "a .p5z or an .exfat on this drive is being verified");
+        log!("eject {path}: refused: a .p5z or an image on it is being verified");
+        return reply(409, "text/plain", "a .p5z or an image on this drive is being verified");
     }
     if crate::receive::uses(Path::new(&path)) {
         log!("eject {path}: refused: a game from the PC is arriving on it");

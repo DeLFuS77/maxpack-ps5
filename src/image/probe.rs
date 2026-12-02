@@ -1,18 +1,20 @@
-//! An `.exfat` read without mounting it, through the MaxPack engine's exFAT reader (ps5/image.c over vendor/maxpack
-//! src/core/mp_source.h, linked by ps5/build.sh): its boot sector checked first (maxpack_logic::images::boot_check),
-//! then its file list, the game folder in it (`game_of`), that folder's param.json and how it is packed. Each result
-//! is kept pass by pass while the file's size and mtime stay (maxpack_logic::images::ProbeMemo): a refusal of the
-//! engine only once the next pass gives it again, and never an I/O error, which is tried again next pass. The receive's
-//! check of an `.exfat` that arrived (`read_game`) reads it the same way, now, and keeps nothing.
+//! An `.exfat` or `.ffpkg` read without mounting it, through the MaxPack engine's exFAT or UFS2 reader (ps5/image.c
+//! over vendor/maxpack src/core/mp_source.h, linked by ps5/build.sh): its boot sector or UFS2 superblock checked first
+//! (maxpack_logic::images::{boot_check, ufs2_check}), then its file list, the game folder in it (`game_of`), that
+//! folder's param.json and how it is packed. Each result is kept pass by pass while the file's size and mtime stay
+//! (maxpack_logic::images::ProbeMemo): a refusal of the engine only once the next pass gives it again, and never an I/O
+//! error, which is tried again next pass. The receive's check of an image that arrived (`read_game`) reads it the same
+//! way, now, and keeps nothing.
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fs::File;
-use std::io::{Error, ErrorKind, Read};
+use std::io::{Error, ErrorKind, Read, Seek, SeekFrom};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use maxpack_logic::images::{
-    boot_check, game_of, has_sums, packing_of, param_path, without_path, ProbeMemo, Probed, MAX_PARAM_BYTES,
+    boot_check, game_of, has_sums, kind_matches, packing_of, param_path, ufs2_check, without_path, ImageFs, ProbeMemo,
+    Probed, MAX_PARAM_BYTES, UFS2_SBLOCK, UFS2_SB_BYTES,
 };
 use maxpack_logic::receive::NoGame;
 
@@ -52,7 +54,7 @@ impl Drop for Handle {
     }
 }
 
-/// What the probe of an `.exfat` learns of the game in it.
+/// What the probe of an image (`.exfat` or `.ffpkg`) learns of the game in it.
 #[derive(Clone, Debug)]
 pub struct Probe {
     /// The game folder (maxpack_logic::images::game_of): "" for the image root.
@@ -71,7 +73,7 @@ pub enum ProbeError {
     /// error looks the same): tried again next pass.
     Io(Error),
     /// Not an image MaxPack plays, and the same for as long as the file stays as it is: `code` is "not_exfat",
-    /// "unreadable" or "no_game", and `why` says it in English.
+    /// "not_ufs2", "unreadable" or "no_game", and `why` says it in English.
     Refused { code: &'static str, why: String },
 }
 
@@ -82,8 +84,8 @@ fn memo() -> MutexGuard<'static, ProbeMemo<PathBuf, Probe>> {
     MEMO.get_or_init(|| Mutex::new(ProbeMemo::new())).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The probe of the `.exfat` at `image`, whose size and mtime (Unix seconds) the scan has just read: the kept one
-/// while they stay, else a new read.
+/// The probe of the image (`.exfat` or `.ffpkg`) at `image`, whose size and mtime (Unix seconds) the scan has just
+/// read: the kept one while they stay, else a new read.
 pub fn probe(image: &Path, size: u64, mtime: i64) -> Result<Probe, ProbeError> {
     let key = image.to_path_buf();
     if let Some(kept) = memo().get(&key, size, mtime) {
@@ -100,12 +102,12 @@ pub fn end_probe_pass() {
     memo().end_pass();
 }
 
-/// The title id of the game in the `.exfat` at `image`, read now and never from the memo (the receive's check of what
-/// arrived, Ruling R10): its boot sector, the engine's reader, the game folder by the rule the scan plays it by
-/// (`game_of`, one folder down too) and a param.json with a valid title id. Err says what does not match (the
-/// probe's refusal, or the param.json's), gives the engine's refusal, which the scan does not believe at once either
-/// (a read error inside the engine looks the same: maxpack_logic::receive::believed), or says it could not be read
-/// now (Rust's I/O error).
+/// The title id of the game in the image (`.exfat` or `.ffpkg`) at `image`, read now and never from the memo (the
+/// receive's check of what arrived, Ruling R10): its boot sector or UFS2 superblock, the engine's reader, the game
+/// folder by the rule the scan plays it by (`game_of`, one folder down too) and a param.json with a valid title id. Err
+/// says what does not match (the probe's refusal, or the param.json's), gives the engine's refusal, which the scan does
+/// not believe at once either (a read error inside the engine looks the same: maxpack_logic::receive::believed), or
+/// says it could not be read now (Rust's I/O error).
 pub fn read_game(image: &Path) -> Result<String, NoGame> {
     match read(image) {
         Ok(Probed::Game(p)) => crate::scan::parse_param(&p.param).map(|(tid, _, _)| tid).map_err(|e| NoGame::NotAGame(e.to_string())),
@@ -124,20 +126,46 @@ fn verdict(probed: Probed<Probe>) -> Result<Probe, ProbeError> {
     }
 }
 
-/// One probe of `image`; Err only for an I/O error of Rust's own read. Rust reads the boot sector before the engine
-/// opens anything, so a renamed package is never decrypted and a huge FAT never loaded; the engine must then read it
-/// as an exFAT image too. The engine's reasons come without their leading "<image>: ".
+/// One probe of `image`, of the kind its file name says (maxpack_logic::images::ImageFs::of_read_name); Err only for an
+/// I/O error of Rust's own read. Rust reads the boot sector (`.exfat`) or the UFS2 superblock (`.ffpkg`) before the
+/// engine opens anything, so a renamed package is never decrypted and a huge FAT never loaded; the engine must then
+/// read it as an image of that kind too. The engine's reasons come without their leading "<image>: ".
 fn read(image: &Path) -> Result<Probed<Probe>, Error> {
-    let mut sector = [0u8; 512];
-    match File::open(image).and_then(|mut f| f.read_exact(&mut sector)) {
-        Ok(()) => {}
-        Err(e) if e.kind() == ErrorKind::UnexpectedEof => {
-            return Ok(Probed::Refused("not_exfat", "not an exFAT image (shorter than one sector)".into()));
+    let file_name = image.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    // By the name it is played under: the receive's check reads `<name>.maxpack-recv`. Never None from the scan or the
+    // receive, which read only the names ImageFs knows.
+    let Some(fs) = ImageFs::of_read_name(&file_name) else {
+        return Ok(Probed::Refused("not_exfat", "not an image MaxPack plays (named neither .exfat nor .ffpkg)".into()));
+    };
+    match fs {
+        ImageFs::Exfat => {
+            let mut sector = [0u8; 512];
+            match File::open(image).and_then(|mut f| f.read_exact(&mut sector)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::UnexpectedEof => {
+                    return Ok(Probed::Refused("not_exfat", "not an exFAT image (shorter than one sector)".into()));
+                }
+                Err(e) => return Err(e),
+            }
+            if let Err(why) = boot_check(&sector) {
+                return Ok(Probed::Refused("not_exfat", why));
+            }
         }
-        Err(e) => return Err(e),
-    }
-    if let Err(why) = boot_check(&sector) {
-        return Ok(Probed::Refused("not_exfat", why));
+        ImageFs::Ufs2 => {
+            let mut sb = vec![0u8; UFS2_SB_BYTES];
+            let read_sb = File::open(image)
+                .and_then(|mut f| f.seek(SeekFrom::Start(UFS2_SBLOCK)).and_then(|_| f.read_exact(&mut sb)));
+            match read_sb {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::UnexpectedEof => {
+                    return Ok(Probed::Refused("not_ufs2", "not a UFS2 image (shorter than its superblock)".into()));
+                }
+                Err(e) => return Err(e),
+            }
+            if let Err(why) = ufs2_check(&sb) {
+                return Ok(Probed::Refused("not_ufs2", why));
+            }
+        }
     }
     let c = CString::new(image.as_os_str().as_bytes()).map_err(|_| Error::new(ErrorKind::InvalidInput, "NUL in path"))?;
     let name = image.to_string_lossy();
@@ -151,8 +179,8 @@ fn read(image: &Path) -> Result<Probed<Probe>, Error> {
     let handle = Handle(ptr);
     // SAFETY: an open handle; the name is a static NUL-terminated string.
     let kind = unsafe { CStr::from_ptr(maxpack_image_kind(handle.0)) }.to_string_lossy().into_owned();
-    if kind != "exfat" {
-        return Ok(Probed::Refused("not_exfat", format!("not an exFAT image (the engine reads it as {kind})")));
+    if let Err(why) = kind_matches(fs, &kind) {
+        return Ok(Probed::Refused(fs.not_code(), why));
     }
     // SAFETY: an open handle.
     let count = unsafe { maxpack_image_count(handle.0) };

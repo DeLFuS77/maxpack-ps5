@@ -34,6 +34,12 @@ impl ImageFs {
         }
     }
 
+    /// The kind an image is read as: that of its name, or of the name it will take when it is a file being received
+    /// (`<name>.maxpack-recv`, crate::receive::PARTIAL_SUFFIX), whose arrival check reads it before the rename.
+    pub fn of_read_name(file_name: &str) -> Option<ImageFs> {
+        ImageFs::of_name(file_name.strip_suffix(crate::receive::PARTIAL_SUFFIX).unwrap_or(file_name))
+    }
+
     /// The extension, as `smp_image_kind` names the kind.
     pub fn ext(self) -> &'static str {
         match self {
@@ -557,6 +563,14 @@ mod tests {
         assert_ne!(mount_point("/data/homebrew/Copper Vale [PPSA01234].exfat"), mount_point("/data/homebrew/Copper Vale [PPSA01234].ffpkg"));
         assert!(mount_point(&format!("/mnt/usb0/{}.ffpkg", "x".repeat(300))).len() < 88);
         assert!(is_exfat_name("a.exfat") && !is_exfat_name("a.ffpkg"));   // unchanged
+    }
+    #[test] fn image_read_kind() {
+        for (n, fs) in [("a.exfat", ImageFs::Exfat), ("a.FFPKG", ImageFs::Ufs2), ("a.exfat.maxpack-recv", ImageFs::Exfat),
+                        ("Copper Vale [PPSA01234].ffpkg.maxpack-recv", ImageFs::Ufs2)] {
+            assert_eq!(ImageFs::of_read_name(n), Some(fs), "{n}"); }
+        for n in ["a.ffpfs.maxpack-recv", "a.p5z.maxpack-recv", ".exfat.maxpack-recv", "a.maxpack-recv",
+                  "a.exfat.maxpack-recv.maxpack-recv", "a.pkg"] {
+            assert_eq!(ImageFs::of_read_name(n), None, "{n}"); }
     }
     #[test] fn ufs2_superblock_check() {
         let sb = |magic: u32, loc: i64, bsize: u32| { let mut b = vec![0u8; UFS2_SB_BYTES];

@@ -1,8 +1,8 @@
-/* The console's read of an .exfat game image for src/image/probe.rs, without mounting it: the MaxPack engine's
- * exFAT reader (mp_source_open, vendor/maxpack src/core/mp_source.h) lists the image's files and reads one of
- * them, so the scan learns the game folder, its param.json and how it is packed before anything is attached.
- * C does the calls so Rust never mirrors the layout of mp_err or mp_entry. Each function is one call of the
- * engine's public reader; there is no global state, and a handle is used by one thread at a time. */
+/* The console's read of an .exfat or .ffpkg game image for src/image/probe.rs, without mounting it: the MaxPack
+ * engine's exFAT or UFS2 reader (mp_source_open, vendor/maxpack src/core/mp_source.h) lists the image's files
+ * and reads one of them, so the scan learns the game folder, its param.json and how it is packed before anything
+ * is attached. C does the calls so Rust never mirrors the layout of mp_err or mp_entry. Each function is one call
+ * of the engine's public reader; there is no global state, and a handle is used by one thread at a time. */
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
