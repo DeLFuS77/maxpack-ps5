@@ -1,4 +1,4 @@
-//! A `.p5z` or an `.exfat` image received from MaxPack on the PC (src/receive.rs; DESIGN.md "Receive from the PC"): every decision of
+//! A `.p5z`, or an image (`.exfat` or `.ffpkg`), received from MaxPack on the PC (src/receive.rs; DESIGN.md "Receive from the PC"): every decision of
 //! the `/api/receive/*` routes that needs no console. The pairing code and the lockout of wrong codes, the file
 //! name, the drive, where the bytes go and where a resume starts, the order of the refusals, and the answers.
 use crate::job::Busy;
@@ -19,7 +19,8 @@ pub const MAX_PUT: u64 = 64 << 20;
 pub const FAT32_LIMIT: u64 = 4 << 30;
 /// The smallest .p5z: its 64-byte header and 32-byte footer.
 pub const MIN_SIZE: u64 = 96;
-/// The least an `.exfat` can be: 1 MiB (a boot region and a bitmap are already larger).
+/// The least any image (`.exfat` or `.ffpkg`) can be: 1 MiB (a boot region and a bitmap, or a UFS2 superblock
+/// at 64 KiB, are already larger). The name stays from when an `.exfat` was the only image.
 pub const MIN_SIZE_EXFAT: u64 = 1 << 20;
 /// Wrong codes in a row from one address before it is locked out, and for how long.
 pub const MAX_WRONG: u32 = 5;
@@ -104,7 +105,7 @@ pub enum Refusal {
     BadRequest(String),
     BadName,
     BadSize,
-    /// The finish body's `sha256` is missing (for an `.exfat`) or is not 64 lowercase hex digits.
+    /// The finish body's `sha256` is missing (for an image) or is not 64 lowercase hex digits.
     BadSha256,
     NoDrive,
     Fat32,
@@ -184,9 +185,9 @@ impl Refusal {
             Refusal::Locked(ms) => format!("too many wrong codes: try again in {} s", ms.div_ceil(1000)),
             Refusal::BadRequest(why) => why.clone(),
             Refusal::BadName => format!(
-                "not a plain .p5z or .exfat file name: no /, \\, .., control characters or \"*:<>?|, no leading dot, at most {MAX_NAME} bytes"),
-            Refusal::BadSize => format!("a .p5z is at least {MIN_SIZE} bytes and an .exfat at least 1 MiB ({MIN_SIZE_EXFAT} bytes)"),
-            Refusal::BadSha256 => "an .exfat's finish carries {\"sha256\":\"<64 lowercase hex>\"}, the SHA-256 of the whole file".into(),
+                "not a plain .p5z, .exfat or .ffpkg file name: no /, \\, .., control characters or \"*:<>?|, no leading dot, at most {MAX_NAME} bytes"),
+            Refusal::BadSize => format!("a .p5z is at least {MIN_SIZE} bytes, and an .exfat or an .ffpkg at least 1 MiB ({MIN_SIZE_EXFAT} bytes)"),
+            Refusal::BadSha256 => "an .exfat's or an .ffpkg's finish carries {\"sha256\":\"<64 lowercase hex>\"}, the SHA-256 of the whole file".into(),
             Refusal::NoDrive => "no such drive on the console, or MaxPack does not list the games of its homebrew folder".into(),
             Refusal::Fat32 => "the drive is FAT32, which keeps no file of 4 GiB or more".into(),
             Refusal::Exists => "a file of that name is already there".into(),
@@ -256,16 +257,29 @@ pub fn pairing_allowed(p: Pairing, loopback: bool) -> bool {
 pub enum RecvKind {
     P5z,
     Exfat,
+    Ffpkg,
+}
+
+impl RecvKind {
+    /// The filesystem of an image kind; None for a `.p5z`.
+    pub fn image(self) -> Option<crate::images::ImageFs> {
+        match self {
+            RecvKind::P5z => None,
+            RecvKind::Exfat => Some(crate::images::ImageFs::Exfat),
+            RecvKind::Ffpkg => Some(crate::images::ImageFs::Ufs2),
+        }
+    }
 }
 
 /// The kind of a file name by its extension (any case), else None. The rest of the name is `valid_name`'s.
 pub fn kind_of(name: &str) -> Option<RecvKind> {
     if crate::p5z::is_p5z_name(name) {
         Some(RecvKind::P5z)
-    } else if crate::images::is_exfat_name(name) {
-        Some(RecvKind::Exfat)
     } else {
-        None
+        match crate::images::ImageFs::of_name(name)? {
+            crate::images::ImageFs::Exfat => Some(RecvKind::Exfat),
+            crate::images::ImageFs::Ufs2 => Some(RecvKind::Ffpkg),
+        }
     }
 }
 
@@ -273,11 +287,11 @@ pub fn kind_of(name: &str) -> Option<RecvKind> {
 pub fn min_size(kind: RecvKind) -> u64 {
     match kind {
         RecvKind::P5z => MIN_SIZE,
-        RecvKind::Exfat => MIN_SIZE_EXFAT,
+        RecvKind::Exfat | RecvKind::Ffpkg => MIN_SIZE_EXFAT,
     }
 }
 
-/// A plain `.p5z` or `.exfat` file name, as it will be in `<drive>/homebrew/`: 1 to MAX_NAME bytes ending in `.p5z` or `.exfat` (any case)
+/// A plain `.p5z`, `.exfat` or `.ffpkg` file name, as it will be in `<drive>/homebrew/`: 1 to MAX_NAME bytes ending in one of them (any case)
 /// after a name, no `/`, `\`, `..` or control character, none of `"*:<>?|` (which exFAT and FAT32 do not
 /// store), and no leading `.` (the scan does not list a hidden file).
 pub fn valid_name(name: &str) -> bool {
@@ -294,7 +308,7 @@ fn format_char(c: char) -> bool {
         | 0x13430..=0x1343f | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a | 0xe0001 | 0xe0020..=0xe007f)
 }
 
-/// The `.p5z` or `.exfat` name of a file a receive left (`<name>.maxpack-recv`, `name` a plain one by `valid_name`), else None.
+/// The `.p5z`, `.exfat` or `.ffpkg` name of a file a receive left (`<name>.maxpack-recv`, `name` a plain one by `valid_name`), else None.
 pub fn leftover_name(file_name: &str) -> Option<&str> {
     file_name.strip_suffix(PARTIAL_SUFFIX).filter(|n| valid_name(n))
 }
@@ -856,7 +870,7 @@ pub fn failed_text(q: &crate::verify::Quick) -> String {
 }
 
 /// The body of `POST /api/receive/finish`: the SHA-256 of the whole file the PC sent, if any. An empty body (white space
-/// only), `{}` and `"sha256": null` carry none, which an `.exfat` refuses (`bad_sha256`) and a `.p5z` does not need.
+/// only), `{}` and `"sha256": null` carry none, which an image refuses (`bad_sha256`) and a `.p5z` does not need.
 /// A `sha256` must be 64 lowercase hex digits; other keys are ignored; a body that is not a JSON object is a bad request.
 pub fn parse_finish(body: &[u8], kind: RecvKind) -> Result<Option<String>, Refusal> {
     let sha = if body.iter().all(u8::is_ascii_whitespace) {
@@ -874,7 +888,7 @@ pub fn parse_finish(body: &[u8], kind: RecvKind) -> Result<Option<String>, Refus
         }
     };
     match (sha, kind) {
-        (None, RecvKind::Exfat) => Err(Refusal::BadSha256),
+        (None, RecvKind::Exfat | RecvKind::Ffpkg) => Err(Refusal::BadSha256),
         (sha, _) => Ok(sha),
     }
 }
@@ -1094,6 +1108,7 @@ pub fn status_json(have: u64, size: u64, state: State, verify: Option<&VerifyPro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::images::ImageFs;
 
     #[test]
     fn leftovers_are_partial_files_of_plain_names() {
@@ -1840,7 +1855,7 @@ mod tests {
     #[test]
     fn exfat_names_and_sizes() {
         for n in ["Copper Vale [PPSA01234].exfat", "A.EXFAT", "a.b.exfat"] { assert!(valid_name(n), "{n}"); assert_eq!(kind_of(n), Some(RecvKind::Exfat)); }
-        for n in [".exfat", "exfat", "a.exfat.maxpack-recv", "a.exfat.tmp", "a/b.exfat", "a.ffpkg", "a\u{202e}.exfat"] { assert!(!valid_name(n), "{n:?}"); }
+        for n in [".exfat", "exfat", "a.exfat.maxpack-recv", "a.exfat.tmp", "a/b.exfat", "a\u{202e}.exfat"] { assert!(!valid_name(n), "{n:?}"); }
         assert_eq!((kind_of("x.P5Z"), kind_of("x.pkg")), (Some(RecvKind::P5z), None));
         assert_eq!(leftover_name("Copper Vale [PPSA01234].exfat.maxpack-recv"), Some("Copper Vale [PPSA01234].exfat"));
         assert_eq!((min_size(RecvKind::P5z), min_size(RecvKind::Exfat)), (96, 1 << 20));
@@ -1853,6 +1868,29 @@ mod tests {
             drive: Some(DriveFacts { free: 100 << 30, fat32: true, usable: true }), ..facts() };
         assert_eq!(start_gate(&fat32), Err(Refusal::Fat32));
         assert!(Refusal::BadSize.detail().contains("1 MiB") && Refusal::BadName.detail().contains(".exfat"));
+    }
+
+    #[test]
+    fn ffpkg_names_and_sizes() {
+        for n in ["Copper Vale [PPSA01234].ffpkg", "A.FFPKG", "a.b.ffpkg"] { assert!(valid_name(n), "{n}"); assert_eq!(kind_of(n), Some(RecvKind::Ffpkg)); }
+        for n in [".ffpkg", "ffpkg", "a.ffpkg.maxpack-recv", "a/b.ffpkg", "a.ffpfs", "a.ffpfsc"] { assert!(!valid_name(n), "{n:?}"); }
+        assert_eq!([RecvKind::P5z, RecvKind::Exfat, RecvKind::Ffpkg].map(RecvKind::image), [None, Some(ImageFs::Exfat), Some(ImageFs::Ufs2)]);
+        assert_eq!(leftover_name("Copper Vale [PPSA01234].ffpkg.maxpack-recv"), Some("Copper Vale [PPSA01234].ffpkg"));
+        let gate = |size: u64| start_gate(&StartFacts { req: StartReq { name: "Copper Vale [PPSA01234].ffpkg".into(), size, drive: "usb0".into() }, ..facts() });
+        assert_eq!(gate((1 << 20) - 1), Err(Refusal::BadSize));
+        assert_eq!(gate(1 << 20), Ok(Start::New { have: 0 }));
+        let fat32 = StartFacts { req: StartReq { name: "a.ffpkg".into(), size: 4 << 30, drive: "usb0".into() },
+            drive: Some(DriveFacts { free: 100 << 30, fat32: true, usable: true }), ..facts() };
+        assert_eq!(start_gate(&fat32), Err(Refusal::Fat32));
+        for r in [Refusal::BadName, Refusal::BadSize, Refusal::BadSha256] { assert!(r.detail().contains(".ffpkg"), "{r:?}"); }
+    }
+
+    #[test]
+    fn ffpkg_finish_bodies() {
+        let sha = "ab".repeat(32);
+        for none in [&b""[..], b"{}", br#"{"sha256":null}"#] { assert_eq!(parse_finish(none, RecvKind::Ffpkg), Err(Refusal::BadSha256)); }
+        assert_eq!(parse_finish(format!(r#"{{"sha256":"{sha}"}}"#).as_bytes(), RecvKind::Ffpkg), Ok(Some(sha.clone())));
+        assert_eq!(parse_finish(format!(r#"{{"sha256":"{}"}}"#, sha.to_uppercase()).as_bytes(), RecvKind::Ffpkg), Err(Refusal::BadSha256));
     }
 
     #[test]
@@ -1903,7 +1941,8 @@ mod tests {
 
     #[test]
     fn how_the_arrival_of_an_exfat_ends() {
-        let (name, size, a, b) = ("Copper Vale [PPSA01234].exfat", 5u64 << 20, "aa".repeat(32), "bb".repeat(32));
+        for name in ["Copper Vale [PPSA01234].exfat", "Copper Vale [PPSA01234].ffpkg"] {
+        let (size, a, b) = (5u64 << 20, "aa".repeat(32), "bb".repeat(32));
         let good = VerifyProgress { bytes: size, total: size, nbad: 0, bad: vec![] };
         let sha = |s: &str| Some(Readback::Sha256(s.into()));
         let found = |hash: Option<Readback>, game: Option<Result<&str, NoGame>>| ExfatFound {
@@ -1968,6 +2007,7 @@ mod tests {
         assert_eq!(end(&ExfatFound { sent: None, ..ExfatFound::default() }), Arrival::Failed { verify: None,
             error: "the PC sent no SHA-256 of the whole file".into(), failed_check: None, from_zero: false, unread: false,
             log: "could not be verified: the PC sent no SHA-256 of the whole file".into() });
+        }
     }
 
     #[test]

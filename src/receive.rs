@@ -1,13 +1,13 @@
-//! Receive a `.p5z` or an `.exfat` from MaxPack on the PC (`maxpack send`; DESIGN.md "Receive from the PC", the
+//! Receive a `.p5z`, or an image (`.exfat` or `.ffpkg`), from MaxPack on the PC (`maxpack send`; DESIGN.md "Receive from the PC", the
 //! shared contract, v4): the `/api/receive/*` routes of the page's server, each behind the switch (Settings >
 //! "Receive games from the PC", `receive_from_pc`), the pairing code (`X-MaxPack-Code`, `receive_code`) and its
 //! lockout (maxpack_logic::receive::Lockout), besides the page's own Host and Origin checks. The bytes go only to
-//! `<drive>/homebrew/<name>.maxpack-recv` (a plain `.p5z` or `.exfat` name, a drive the scan lists, never through a
+//! `<drive>/homebrew/<name>.maxpack-recv` (a plain `.p5z`, `.exfat` or `.ffpkg` name, a drive the scan lists, never through a
 //! link), pwrite'd at the offset the receive has and flushed before each answer. `finish` checks what arrived on a
 //! thread of its own: a `.p5z` with the engine's quick verify (src/verify.rs `engine_quick`), against its own index;
-//! an `.exfat` by the SHA-256 of the whole file, read back with the engine's SHA (`engine_sha256`) and compared with
-//! the one the PC sent with the finish, then with the engine's exFAT reader for a game MaxPack plays (src/image.rs
-//! `read_game`). Only a file that checks out is renamed to `<name>` for the library's next pass (an `.exfat` keeps
+//! an image by the SHA-256 of the whole file, read back with the engine's SHA (`engine_sha256`) and compared with
+//! the one the PC sent with the finish, then with the engine's reader of its filesystem for a game MaxPack plays (src/image.rs
+//! `read_game`). Only a file that checks out is renamed to `<name>` for the library's next pass (an image keeps
 //! the SHA-256 it was sent with in its verify record). One receive at a time, never beside another job of the engine
 //! (src/jobs.rs). Nothing else is written.
 use crate::verify::Hashed;
@@ -617,7 +617,7 @@ pub fn status(query: &str) -> Answer {
 }
 
 /// POST /api/receive/finish?id=<token>, body `{"sha256":"<64 lowercase hex>"}` (the contract's v4: required for an
-/// `.exfat`, optional for a `.p5z`): every byte there (finish_check), then the body (maxpack_logic::receive::
+/// image, optional for a `.p5z`): every byte there (finish_check), then the body (maxpack_logic::receive::
 /// parse_finish), and the verify starts on its own thread: 202. A body refused leaves the receive as it is.
 pub fn finish(query: &str, body: &[u8]) -> Answer {
     let id = match id_of(query) {
@@ -630,7 +630,7 @@ pub fn finish(query: &str, body: &[u8]) -> Answer {
     if let Err(e) = logic::finish_check(r.stage, r.have, r.size) {
         return e.into();
     }
-    // Start takes only .p5z and .exfat names; anything else would be checked as a .p5z, as before the v4.
+    // Start takes only .p5z, .exfat and .ffpkg names; anything else would be checked as a .p5z, as before the v4.
     let kind = logic::kind_of(&r.name).unwrap_or(RecvKind::P5z);
     let sha = match logic::parse_finish(body, kind) {
         Ok(s) => s,
@@ -711,7 +711,7 @@ fn settle(r: &mut Recv, partial: &Path, dest: &Path) -> bool {
 }
 
 /// The verify's thread: the file flushed, then checked by its kind (a `.p5z` by the engine's quick verify, an
-/// `.exfat` by `exfat_received`), then the rename (OK) or the failure.
+/// image by `exfat_received`), then the rename (OK) or the failure.
 fn verify_received(id: &str) {
     let Some((partial, dest, name, t0)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.partial.clone(), r.dest.clone(), r.name.clone(), r.started_ms))
     else { return };
@@ -720,7 +720,7 @@ fn verify_received(id: &str) {
         log!("receive: fsync {}: {e}", partial.display());
     }
     let before = fs::metadata(&partial).ok();
-    if logic::kind_of(&name) == Some(RecvKind::Exfat) {
+    if logic::kind_of(&name).and_then(RecvKind::image).is_some() {
         exfat_received(id, &partial, &dest, &name, t0, before);
         return;
     }
