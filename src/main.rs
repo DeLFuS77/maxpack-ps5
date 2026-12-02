@@ -927,7 +927,7 @@ pub(crate) fn gone(path: &std::path::Path) -> bool {
 
 /// Built caches (a `.done` stamp) whose stamp source is gone, as title id -> source. Not a title
 /// this scan lists (moved, or still being copied), a running one, one an image of this scan names
-/// (`[TID]`: ShadowMountPlus may serve it from there now) or an `.exfat` of it MaxPack does not play
+/// (`[TID]`: ShadowMountPlus may serve it from there now) or an image (`.exfat` or `.ffpkg`) of it MaxPack does not play
 /// now (its mount failed, or it is excluded: maxpack_logic::images::images_keep_title; its tile stays,
 /// although its source, our mount, is released), one left to another tool (`spare`: an excluded
 /// image of it is mounted by that tool, or may be), or one with DLC in /user/addcont/<TID>
@@ -1135,7 +1135,7 @@ fn main() {
         sys::LOG_FILE.store(s.log, Ordering::Relaxed);
         state.busy.store(true, Ordering::SeqCst);
         let roots = usable_roots(if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() });
-        // An .exfat is attached only while MaxPack mounts now, asked right before each attach (another mounter may
+        // An image (.exfat or .ffpkg) is attached only while MaxPack mounts now, asked right before each attach (another mounter may
         // start, or a game, during the pass).
         let r = scan::scan(&roots, &s.exclude, s.backports, s.stability_wait_secs, &|| state.mounts() && !state.paused());
         let scan_ms = pass.elapsed().as_millis();
@@ -1176,7 +1176,7 @@ fn main() {
         *state.unplayable.lock().unwrap() = r.unplayable.clone();
         warn_unplayable(&s, &r);
         // Our image mounts no source uses now are released (Ruling R7): kept are the mounts of the library's image
-        // games and of the .exfat files tried again next pass as they are (r.retry_images). The mount of an .exfat
+        // games and of the image files tried again next pass as they are (r.retry_images). The mount of an image
         // still being written is released too (it would serve the file being rewritten), and so is ours of an image
         // another tool has mounted (held: only that tool's mount of it stays, untouched); a mount a running title
         // uses stays. Before the games are processed, so a moved image's title sees its old folder gone

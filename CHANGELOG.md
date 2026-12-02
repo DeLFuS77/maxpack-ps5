@@ -28,7 +28,8 @@ console checklist (section 16) is still to do.
 
 - **The engine is `motor-consola-7`** (MaxPack 1.4.0 for the PC), with its `.ffpkg` reader and verify.
 - **The verify refusal texts name images:** `not_p5z` says `only a .p5z, an .exfat or an .ffpkg is verified on the
-  console`, and the skipped-originals line of a full verify names the image's extension.
+  console`, and the skipped-originals line of a full verify names the image's extension. The detail text of
+  `not_verifiable` changed too, for an `.exfat` as well: "this image cannot be verified: ...". The code is the same.
 - **Copy report** says `UFS2 image` for an `.ffpkg` game, and its fakelib line follows the folder inside, as an
   `.exfat`'s does.
 

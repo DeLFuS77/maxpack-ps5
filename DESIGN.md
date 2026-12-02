@@ -709,9 +709,9 @@ pub struct Source { pub path: std::path::PathBuf, pub kind: Kind, pub title_id: 
 impl Source { pub fn origin(&self) -> &std::path::Path; }  // what lies in the scan root: `image`, else `path` (the exclude check, delete and uninstall go by it)
 pub struct ScanResult { pub games: Vec<Source>, pub duplicates: Vec<Source>, pub errors: Vec<(std::path::PathBuf, String)>,
   pub unstable: Vec<(std::path::PathBuf, Option<String> /* title id when known */)>, // still being copied: skipped, not gone
-  pub images: Vec<Image>,                                                  // the other ShadowMountPlus images (listed, never mounted) and each .exfat MaxPack does not play, with why
-  pub retry_images: Vec<std::path::PathBuf>,                               // .exfat files tried again next pass as they are (also in `unstable`): their mount is kept
-  pub excluded_held: Vec<(std::path::PathBuf, maxpack_logic::image_mount::Hold, Vec<String>)>, // excluded .exfat another tool has mounted, or may have, with the titles it may name
+  pub images: Vec<Image>,                                                  // the other ShadowMountPlus images (listed, never mounted) and each .exfat or .ffpkg MaxPack does not play, with why
+  pub retry_images: Vec<std::path::PathBuf>,                               // .exfat or .ffpkg files tried again next pass as they are (also in `unstable`): their mount is kept
+  pub excluded_held: Vec<(std::path::PathBuf, maxpack_logic::image_mount::Hold, Vec<String>)>, // excluded .exfat or .ffpkg another tool has mounted, or may have, with the titles it may name
   pub excluded_titles: Vec<String>,                                         // the titles every excluded .exfat may name (image_titles): kept from auto-remove
   pub unplayable: Vec<(std::path::PathBuf, maxpack_logic::p5z::Unplayable)> } // .p5z files the engine refuses: not games
 pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wait: u64, may_mount: &dyn Fn() -> bool) -> ScanResult;  // memoizes pkg param reads, believed .p5z verdicts and .exfat probes by (path, size, mtime); `may_mount` is asked right before each .exfat attach
@@ -1186,7 +1186,7 @@ by a newer MaxPack for the PC answers `newer_p5z` instead (`inst::newer_refusal`
 the request's `path` (probe) or `p5z` (install) only when that key is given once (`inst::request_p5z`, a derived parse that
 refuses a repeated field): the engine reads the first copy of a repeated key, so the console never reads a file the
 engine did not check. Its texts are in all 11 languages, like the rest of the page. While `waiting` is `other:<process>` the banner says MaxPack only installs and that the page
-opens at `http://<console IP>:8095`. `state.images` is listed under the library grid ("Images MaxPack does not play": an `.exfat` with why, the other kinds "for now, with
+opens at `http://<console IP>:8095`. `state.images` is listed under the library grid ("Images MaxPack does not play": an `.exfat` or `.ffpkg` with why, the other kinds "for now, with
 ShadowMountPlus"). `tools/mock_ui.js` (Node, development only) serves the page with fixed data (every answer with a
 `Content-Length`, as the payload's, so the PC's `maxpack send` itself can run against it), behind the same
 Host and Origin checks as the payload (with a hidden game, a recorded crash, Play, Hide, the report, a queued
@@ -1451,7 +1451,7 @@ says which filter left nothing.
 An `.exfat` game (kind `exfat`) has an EXFAT chip, and an `.ffpkg` game (kind `ffpkg`) an FFPKG one, (L2/R2 move over it like the others) and badge, whatever the packing of
 its game folder (held and duplicate images too); the sheet's Type reads `EXFAT (.exfat, ZSTD)` for a packed one, Path
 is the image file, and "Mounted at" (the game folder in `/mnt/maxpack`) follows it when the game is mounted; Delete
-confirms with the image's path ("The .exfat image and its cache will be deleted..."). A ready image game whose `.exfat`
+confirms with the image's path ("The image and its cache will be deleted from the drive: {path}. This cannot be undone."). A ready image game whose `.exfat`
 is being written again (it is in `images` with no `code`) shows as pending until a pass mounts it again. A held image
 (`error_code image_held`) says which tool has it and that restarting the console lets MaxPack play it; its Delete is off.
 The images list under the grid is titled "Images MaxPack does not play": an `.exfat` or `.ffpkg` with its reason (`code`, then the

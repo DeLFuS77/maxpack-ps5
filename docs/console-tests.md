@@ -276,13 +276,17 @@ one game of each kind of source: an unpacked folder, one packed with zstd, one w
     - the error is not repeated on every pass;
     - after you exit the game, "Rebuild cache" on the page (or restarting MaxPack) fixes it.
 - [ ] **3.5. ShadowMountPlus images.**
-  - Put `Game [PPSA01234].exfat` and `other.ffpkg` in `/data/homebrew` and in
+  - Put `Game [PPSA01234].exfat` and a dummy `other.ffpkg` (any file that is not a UFS2 image, for example a few
+    zero bytes) in `/data/homebrew` and in
     `/mnt/usb0/homebrew/<subfolder>/`. A direct subfolder of the USB root does not count: MaxPack does
     not go below a drive's root.
   - Expected:
-    - MaxPack does not mount them;
-    - `/api/state` lists them in `images`, `{"path", "kind": "exfat", "title_id": "PPSA01234"}` and
-      `{"path", "kind": "ffpkg"}` without `title_id`;
+    - MaxPack does not mount the dummy `other.ffpkg`: `/api/state` lists it in `images` as
+      `{"path", "kind": "ffpkg", "code": "not_ufs2", "detail": ...}`, with its detail (for example
+      "not a UFS2 image (shorter than its superblock)") and no `title_id`; a real UFS2 `.ffpkg` is mounted and played
+      instead (section 16);
+    - `Game [PPSA01234].exfat` is listed in `images` as `{"path", "kind": "exfat", "title_id": "PPSA01234"}` only
+      while MaxPack does not play it;
     - a game that ShadowMountPlus mounted from an image stays as it was.
 - [ ] **3.6. A game that goes from folder to image is not removed.**
   - With a folder game already mounted by MaxPack, replace the folder with
@@ -1278,10 +1282,13 @@ Nothing in this section has been tried on a console yet: it is the first pass. W
   - Expected: it plays (it is mounted as in 16.1). Press "Verify quickly": it answers that it cannot be verified (`POST /api/verify/<TID>` is 409 `not_verifiable`: no `maxpack.sums`, and it was not sent), and nothing runs.
 - [ ] **16.6. An image on a USB drive.**
   - Copy the image of 16.1 to `homebrew/` of a USB drive. If the internal copy is still there, take it out of the scan folders first: two copies of one game are duplicates, and the internal one would win.
-  - Expected: the log has `(ufs, read-only, lvd type 7 sector 4096 unit 0x1000)`; it plays. The pill's Unmount (Eject) releases the image's mount first, and the drive goes.
+  - Expected: the log has `(ufs, read-only, lvd type 7 sector 4096 unit 0x1000)` (when the drive's block size is 1 to 4095 bytes, the sector and the unit are that block size instead: `sector <bsize> unit <bsize>`, which is not a failure); it plays. The pill's Unmount (Eject) releases the image's mount first, and the drive goes.
 - [ ] **16.7. A file named `.ffpkg` that is not a UFS2 image.**
   - Rename a `.pkg` to `Renamed [TEST00001].ffpkg` in `/data/homebrew/`.
   - Expected: it is listed under "Images MaxPack does not play" as "Not a UFS2 image", `/api/state` has `code "not_ufs2"` for it, and the log never says it was mounted.
+- [ ] **16.7b. The same game as `.exfat` and as `.ffpkg`, side by side.**
+  - Put `Copper Vale [PPSA01234].exfat` and `Copper Vale [PPSA01234].ffpkg` (MaxPack for the PC makes both) in `/data/homebrew/`.
+  - Expected: two mount points (their names carry the hash of each path), but only one copy plays: the other shows on the page as "Duplicate", `/api/state` lists it among the games with `status "duplicate"`, and the log never says it was mounted (a duplicate is never attached).
 - [ ] **16.8. Optional, only if you agree: ShadowMountPlus plays it too.**
   - Stop MaxPack, and start ShadowMountPlus with the image of 16.1.
   - Expected: it plays (that is ShadowMountPlus's own `.ffpkg` support, and the reference of MaxPack's profile). Then restart the console before using MaxPack again, since MaxPack leaves another tool's mounts alone (the game shows as held until then).
