@@ -371,6 +371,8 @@ fn engine_quick_image(fs: ImageFs, path: &Path, progress: QuickProgressFn, cance
     let shim: QuickShim = match fs {
         ImageFs::Exfat => maxpack_verify_quick_exfat,
         ImageFs::Ufs2 => maxpack_verify_quick_ffpkg,
+        // Not verified yet (never a game of the library).
+        ImageFs::Pfs | ImageFs::Pfsc => return Err("not an image MaxPack mounts".into()),
     };
     quick_by(shim, path, progress, cancel, ctx)
 }
@@ -448,6 +450,8 @@ fn engine_full_image(fs: ImageFs, path: &Path) -> Result<Counts, String> {
     let shim: FullShim = match fs {
         ImageFs::Exfat => maxpack_verify_full_exfat,
         ImageFs::Ufs2 => maxpack_verify_full_ffpkg,
+        // Not verified yet (never a game of the library).
+        ImageFs::Pfs | ImageFs::Pfsc => return Err("not an image MaxPack mounts".into()),
     };
     full_by(shim, path)
 }

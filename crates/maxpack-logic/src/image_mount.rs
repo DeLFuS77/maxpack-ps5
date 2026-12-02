@@ -1,6 +1,7 @@
-//! Mounted `.exfat` or `.ffpkg` images: the mount record, when a mount is reused, released or detached, the LVD
-//! profile of an image and the mounts other tools hold. Pure rules, tested on the PC; the payload
-//! does the real mounting on top of them. The bases of other tools' mounts are read, never written.
+//! Mounted `.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc` images (an `.ffpfsc` as two mounts: its container, then the image
+//! inside it): the mount record, when a mount is reused, released or detached, the LVD profile of an image and the
+//! mounts other tools hold. Pure rules, tested on the PC; the payload does the real mounting on top of them. The bases
+//! of other tools' mounts are read, never written.
 use crate::images::{bracket_title_id, fnv1a32, mount_point, ImageFs, MOUNT_BASE};
 use crate::mounter::display_name;
 use crate::titles::valid_tid;
@@ -9,6 +10,9 @@ use std::hash::Hash;
 
 /// Where the records of our mounts live, one file per mount name.
 pub const STATE_DIR: &str = "/data/maxpack/image-mounts";
+/// Where the records of our `.ffpfsc` containers' mounts live (images::outer_mount_point), one file per mount name;
+/// the image inside has its record in STATE_DIR as any image's.
+pub const STATE_DIR_PFSC: &str = "/data/maxpack/image-mounts/pfsc";
 /// LVD flags of a read-only single-image attach: SMP BASE | SINGLE_SAVE_PROFILE | RO_VARIANT.
 pub const LVD_FLAGS_SINGLE_RO: u16 = 0x1c;
 pub const LVD_TYPE_SINGLE: u16 = 0;
@@ -22,6 +26,15 @@ pub const UFS_SECTOR: u32 = 4096;
 /// The nmount flag a legacy UFS mount adds to `MNT_RDONLY`.
 pub const MNT_NOATIME: i32 = 0x1000_0000;
 pub const SECONDARY_UNIT: u32 = 0x10000;
+/// The LVD type of an `.ffpfsc`'s container, and of a PFS image inside it (ShadowMountPlus's nested PFS selectors,
+/// `sm_image.c`).
+pub const LVD_TYPE_PFSC_OUTER: u16 = 9;
+pub const LVD_TYPE_PFSC_INNER: u16 = 8;
+/// The sector of a PFS attach: always for a container and a PFS inside it; for an `.ffpfs`, unless the backing
+/// filesystem's block size is smaller.
+pub const PFS_SECTOR: u32 = 4096;
+/// The `ekpfs` nmount option of an unencrypted PFS image: 64 zeros.
+const EKPFS_ZEROS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 const APP_DIR: &str = "/system_ex/app/";
 const ABOVE: &str = "<above>:";
@@ -317,17 +330,68 @@ pub fn ufs2_profile(image: &str, backing_bsize: u64) -> LvdProfile {
     }
 }
 
-/// The LVD attach profile of an image of kind `fs`.
+/// The LVD attach profile of a PFS image (`.ffpfs`), as ShadowMountPlus's `sm_mount_defs.h` and `sm_image.c` have it:
+/// sector 4096 or the backing filesystem's block size when that is 1..=4095; type 5 and flags 0x1c everywhere; under
+/// `/data` or `/user` secondary unit 0x10000 (the sector itself when it does not divide it), elsewhere the sector.
+pub fn pfs_profile(image: &str, backing_bsize: u64) -> LvdProfile {
+    let sector = if (1..u64::from(PFS_SECTOR)).contains(&backing_bsize) { backing_bsize as u32 } else { PFS_SECTOR };
+    let secondary = if (under(image, "/data") || under(image, "/user")) && SECONDARY_UNIT % sector == 0 {
+        SECONDARY_UNIT
+    } else {
+        sector
+    };
+    LvdProfile { sector, secondary, image_type: LVD_TYPE_SAVE_DATA, flags: LVD_FLAGS_SINGLE_RO, noatime: false }
+}
+
+/// The LVD attach profile of an `.ffpfsc`'s container, wherever it lies: sector and unit 4096, type 9, flags 0x1c.
+pub fn pfsc_outer_profile() -> LvdProfile {
+    LvdProfile {
+        sector: PFS_SECTOR,
+        secondary: PFS_SECTOR,
+        image_type: LVD_TYPE_PFSC_OUTER,
+        flags: LVD_FLAGS_SINGLE_RO,
+        noatime: false,
+    }
+}
+
+/// The LVD attach profile of the image inside an `.ffpfsc` (`inner`, images::pfsc_inside), at `inner_path` in the
+/// container's mount: a PFS image sector and unit 4096, type 8, flags 0x1c; an exFAT or UFS2 image its own profile of
+/// that path, the legacy one since it lies under `/mnt`. A container never holds a container (pfsc_inside); asked for
+/// one, it gives a PFS image's.
+pub fn pfsc_inner_profile(inner: ImageFs, inner_path: &str, backing_bsize: u64) -> LvdProfile {
+    match inner {
+        ImageFs::Exfat => exfat_profile(inner_path, backing_bsize),
+        ImageFs::Ufs2 => ufs2_profile(inner_path, backing_bsize),
+        ImageFs::Pfs | ImageFs::Pfsc => LvdProfile { image_type: LVD_TYPE_PFSC_INNER, ..pfsc_outer_profile() },
+    }
+}
+
+/// The LVD attach profile of an image of kind `fs` (of an `.ffpfsc`, its container's).
 pub fn profile(fs: ImageFs, image: &str, backing_bsize: u64) -> LvdProfile {
     match fs {
         ImageFs::Exfat => exfat_profile(image, backing_bsize),
         ImageFs::Ufs2 => ufs2_profile(image, backing_bsize),
+        ImageFs::Pfs => pfs_profile(image, backing_bsize),
+        ImageFs::Pfsc => pfsc_outer_profile(),
     }
 }
 
-/// The nmount options of each filesystem after `from` and `fspath`: `(name, value)`, a flag having none.
+/// The nmount options of each filesystem after `from` and `fspath`: `(name, value)`, a flag having none. A PFS image's
+/// are ShadowMountPlus's (`sm_image.c`), the same for an `.ffpfs`, an `.ffpfsc`'s container and a PFS image inside it.
 pub fn fs_options(fs: ImageFs) -> &'static [(&'static str, Option<&'static str>)] {
     match fs {
+        ImageFs::Pfs | ImageFs::Pfsc => &[
+            ("fstype", Some("pfs")),
+            ("sigverify", Some("0")),
+            ("mkeymode", Some("AC")),
+            ("budgetid", Some("game")),
+            ("playgo", Some("0")),
+            ("disc", Some("0")),
+            ("ekpfs", Some(EKPFS_ZEROS)),
+            ("async", None),
+            ("noatime", None),
+            ("automounted", None),
+        ],
         ImageFs::Exfat => &[
             ("fstype", Some("exfatfs")),
             ("budgetid", Some("game")),
@@ -369,6 +433,21 @@ pub fn release_list(
     let mut out: Vec<String> = ours
         .iter()
         .filter(|(mp, _)| !keep.contains(mp) && !titles_on(mp, table).iter().any(|t| running.contains(t)))
+        .map(|(mp, _)| mp.clone())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The `.ffpfsc` containers to release once their inner mounts are: those of `outers` (container mount point, image
+/// path, from STATE_DIR_PFSC) whose image has no inner mount in `inners` (mount point, image path, from STATE_DIR) at
+/// its `mount_point`. A container is released only after the image inside it, so one whose inner is still mounted
+/// (busy, kept, a running title on it) stays; one left without it (the payload stopped in between) goes. Sorted.
+pub fn orphan_containers(outers: &[(String, String)], inners: &[(String, String)]) -> Vec<String> {
+    let mut out: Vec<String> = outers
+        .iter()
+        .filter(|(_, img)| !inners.iter().any(|(mp, i)| i == img && *mp == mount_point(img)))
         .map(|(mp, _)| mp.clone())
         .collect();
     out.sort();
@@ -820,5 +899,55 @@ mod tests {
         let theirs = format!("/mnt/shadowmnt/CopperValePPSA01234_{:08x}", fnv1a32(img.as_bytes()));
         assert_eq!(foreign_mount(img, &[(theirs.clone(), "/dev/lvd2".into())]), Some("ShadowMount+"));
         assert_eq!(foreign_mount(&img.replace(".ffpkg", ".exfat"), &[(theirs, "/dev/lvd2".into())]), None);
+    }
+    #[test] fn foreign_ffpfsc_mount() {
+        let img = "/data/homebrew/Copper Vale [PPSA01234].ffpfsc";
+        let theirs = format!("/mnt/shadowmnt/pfsc/CopperValePPSA01234_{:08x}", fnv1a32(img.as_bytes()));
+        assert_eq!(foreign_mount(img, &[(theirs, "/dev/lvd3".into())]), Some("ShadowMount+"));
+        // Our own container's mount is never another tool's.
+        assert_eq!(foreign_mount(img, &[(crate::images::outer_mount_point(img), "/dev/lvd3".into())]), None);
+    }
+    #[test] fn pfs_profiles() {
+        assert_eq!(pfs_profile("/data/homebrew/a.ffpfs", 32768), LvdProfile { sector: 4096, secondary: 0x10000, image_type: 5, flags: 0x1c, noatime: false });
+        assert_eq!(pfs_profile("/mnt/usb0/homebrew/a.ffpfs", 65536), LvdProfile { sector: 4096, secondary: 4096, image_type: 5, flags: 0x1c, noatime: false });
+        assert_eq!([pfs_profile("/data/a.ffpfs", 512), pfs_profile("/mnt/usb0/a.ffpfs", 512)].map(|p| (p.sector, p.secondary)), [(512, 0x10000), (512, 512)]);
+        assert_eq!(pfsc_outer_profile(), LvdProfile { sector: 4096, secondary: 4096, image_type: 9, flags: 0x1c, noatime: false });
+        let inner = "/mnt/maxpack/pfsc/CopperValePPSA01234_0badf00d/PPSA01234.ffpfs";
+        assert_eq!(pfsc_inner_profile(ImageFs::Pfs, inner, 65536), LvdProfile { sector: 4096, secondary: 4096, image_type: 8, flags: 0x1c, noatime: false });
+        assert_eq!(pfsc_inner_profile(ImageFs::Exfat, inner, 65536), exfat_profile(inner, 65536));   // type 0, 512, 0x10000
+        assert_eq!(pfsc_inner_profile(ImageFs::Ufs2, inner, 65536), ufs2_profile(inner, 65536));     // type 7, 0x1e, noatime
+        assert_eq!(profile(ImageFs::Pfsc, "/data/a.ffpfsc", 0), pfsc_outer_profile());
+        // The rest of the .ffpfs rules: type 5 everywhere, the backing block size below 4096, a unit it does not divide.
+        assert_eq!([pfs_profile("/user/a.ffpfs", 0), pfs_profile("/mnt/ext1/a.ffpfs", 0), pfs_profile("/datax/a.ffpfs", 0)]
+            .map(|p| (p.image_type, p.secondary)), [(5, 0x10000), (5, 4096), (5, 4096)]);
+        assert_eq!([pfs_profile("/data/a.ffpfs", 3000), pfs_profile("/data/a.ffpfs", 4096)].map(|p| (p.sector, p.secondary)), [(3000, 3000), (4096, 0x10000)]);
+        assert_eq!(profile(ImageFs::Pfs, "/data/a.ffpfs", 512), pfs_profile("/data/a.ffpfs", 512));
+        assert_eq!(pfsc_outer_profile().sector, PFS_SECTOR);
+        assert_eq!((pfsc_outer_profile().image_type, pfsc_inner_profile(ImageFs::Pfs, inner, 0).image_type), (LVD_TYPE_PFSC_OUTER, LVD_TYPE_PFSC_INNER));
+    }
+    #[test] fn pfs_nmount_options() {
+        let z = "0".repeat(64);
+        assert_eq!(fs_options(ImageFs::Pfs), &[("fstype", Some("pfs")), ("sigverify", Some("0")), ("mkeymode", Some("AC")),
+            ("budgetid", Some("game")), ("playgo", Some("0")), ("disc", Some("0")), ("ekpfs", Some(z.as_str())),
+            ("async", None), ("noatime", None), ("automounted", None)]);
+        assert_eq!(fs_options(ImageFs::Pfsc), fs_options(ImageFs::Pfs));
+    }
+    #[test] fn pfsc_release_order() {   // release_list over inner mounts; the containers follow from orphan_containers
+        use crate::images::outer_mount_point;
+        let img = "/data/homebrew/Copper Vale [PPSA01234].ffpfsc";
+        let outers = vec![(outer_mount_point(img), img.to_string())];
+        assert_eq!(orphan_containers(&outers, &[(mount_point(img), img.to_string())]), Vec::<String>::new());
+        assert_eq!(orphan_containers(&outers, &[]), vec![outer_mount_point(img)]);
+        // Another image's inner mount, or an inner record of this image at another mount point, does not hold it.
+        let other = "/mnt/usb0/homebrew/b.ffpfsc";
+        assert_eq!(orphan_containers(&outers, &[(mount_point(other), other.to_string())]), vec![outer_mount_point(img)]);
+        assert_eq!(orphan_containers(&outers, &[(mount_point(other), img.to_string())]), vec![outer_mount_point(img)]);
+        // Sorted, once each.
+        let both = vec![(outer_mount_point(other), other.to_string()), (outer_mount_point(img), img.to_string()),
+            (outer_mount_point(img), img.to_string())];
+        let mut want = vec![outer_mount_point(img), outer_mount_point(other)];
+        want.sort();
+        assert_eq!(orphan_containers(&both, &[]), want);
+        assert_eq!(STATE_DIR_PFSC, format!("{STATE_DIR}/pfsc"));
     }
 }

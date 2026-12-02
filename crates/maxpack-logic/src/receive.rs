@@ -279,6 +279,8 @@ pub fn kind_of(name: &str) -> Option<RecvKind> {
         match crate::images::ImageFs::of_name(name)? {
             crate::images::ImageFs::Exfat => Some(RecvKind::Exfat),
             crate::images::ImageFs::Ufs2 => Some(RecvKind::Ffpkg),
+            // Not received yet: refused `bad_name` as before.
+            crate::images::ImageFs::Pfs | crate::images::ImageFs::Pfsc => None,
         }
     }
 }

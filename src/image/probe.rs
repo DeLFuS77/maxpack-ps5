@@ -178,6 +178,8 @@ fn read(image: &Path) -> Result<Probed<Probe>, Error> {
                 return Ok(Probed::Refused("not_ufs2", why));
             }
         }
+        // Not read yet: never opened by the engine nor mounted.
+        ImageFs::Pfs | ImageFs::Pfsc => return Ok(Probed::Refused(fs.not_code(), "not an image MaxPack mounts".into())),
     }
     let c = CString::new(image.as_os_str().as_bytes()).map_err(|_| Error::new(ErrorKind::InvalidInput, "NUL in path"))?;
     let name = image.to_string_lossy();
