@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Development only: serves src/ui.html with fixed data in place of the payload, to look at the page
-// (Library with an .exfat game and the images MaxPack does not play, Install, the "installer only" banner, an install
+// (Library with an image game and the images MaxPack does not play, Install, the "installer only" banner, an install
 // in progress) without a console. Nothing here goes into maxpack.elf.
 //
 //   node tools/mock_ui.js [--port 8095] [--waiting other|kstuff|none] [--job on|paused|off]
@@ -8,11 +8,12 @@
 //                         [--update v1.0.3|none] [--update-fail <code>|none]
 //                         [--tls never|passed|broken] [--tls-result passed|broken|inconclusive]
 //                         [--ampr-fail checksum|older|none] [--receive demo|failed|exfat|exfat-failed|exfat-not-game|none]
-//                         [--receive-delete-fail] [--image ready|held|none] [--image-verify sent|sums|none]
+//                         [--receive-delete-fail] [--image ready|held|none] [--image-fs exfat|ffpkg]
+//                         [--image-verify sent|sums|none]
 //   then open http://localhost:8095/ and the Install tab.
 //
-// --image: the Library's .exfat game, "Copper Vale" (PPSA01234, src/web.rs game_json): ready (mounted by MaxPack: kind
-// exfat, path its game folder under /mnt/maxpack, image the .exfat, so its sheet shows both), held (ShadowMount+ has
+// --image: the Library's image game, "Copper Vale" (PPSA01234, src/web.rs game_json): ready (mounted by MaxPack: kind
+// its extension, path its game folder under /mnt/maxpack, image the image file, so its sheet shows both), held (ShadowMount+ has
 // the image mounted: path is the image, status error with error_code image_held and held_by, so the sheet says which
 // tool has it and offers no Delete; POST /api/delete answers 409 as the payload does) or none (no image game).
 // The ready game has an earlier whole-file verify (kind exfat_sha256, OK). --image-verify says what its image can be
@@ -20,9 +21,12 @@
 // reads the whole file as phase sha256 and records exfat_sha256; Verify fully runs phase quick, then full), sums (copied
 // another way, with maxpack.sums only: Verify quickly checks the stored files as phase quick and records quick) or none
 // (neither: both buttons answer 409 not_verifiable with the logic's detail, before any job starts).
-// Default: ready. The images list under the grid (state.images) has three .exfat MaxPack does not play, each with
-// its code (mount_failed and unreadable with the English detail, no_game without one), and an .ffpkg, played with
-// ShadowMountPlus for now (no code).
+// --image-fs: the image's format: exfat (/data/homebrew/Copper Vale [PPSA01234].exfat, kind exfat) or ffpkg (the same
+// name with .ffpkg, kind ffpkg: the FFPKG badge and chip); its mount point is maxpack_logic::images::mount_point of that
+// path. Default: exfat.
+// Default: ready. The images list under the grid (state.images) has three .exfat and an .ffpkg MaxPack does not play,
+// each with its code (mount_failed, unreadable and not_ufs2 with the English detail, no_game without one), and an
+// .ffpfs, played with ShadowMountPlus for now (no code).
 // Defaults: --waiting other (ShadowMountPlus running: the banner and ShadowMountPlus connected in
 // Install), --job on (a .p5z being copied, ~2 % a second), --last none. --last grown: the last
 // install refused a .p5z that grew (the engine's grown_p5z).
@@ -43,7 +47,7 @@
 // downloaded), or, with --ampr-fail checksum, refuses the download as one that does not match the release's
 // SHA256SUMS, or with --ampr-fail older, a release older than the bundled ampr-emu-ng. Default: none.
 // The same switches at run time, without a restart (the page picks them up on its next poll):
-//   http://localhost:8095/mock?waiting=none&job=paused&last=needs_confirm&empty=0&update=v1.0.3&update_fail=checksum&tls=never&tls_result=broken&ampr_fail=checksum&image=held
+//   http://localhost:8095/mock?waiting=none&job=paused&last=needs_confirm&empty=0&update=v1.0.3&update_fail=checksum&tls=never&tls_result=broken&ampr_fail=checksum&image=held&image_fs=ffpkg
 // The page's POSTs answer as the payload would (install queues a job, pause pauses it and it ends
 // as an unfinished install, a path with "replace" in it asks to confirm a replace, and so on).
 // Library samples: a hidden game (PPSA02345, shown with "Show hidden"), a game with a recorded crash
@@ -103,11 +107,24 @@ const mock = {
   receive: arg('receive', 'none'),
   receive_delete_fail: args.includes('--receive-delete-fail'),
   image: arg('image', 'ready'),
+  image_fs: arg('image-fs', 'exfat'),
   image_verify: arg('image-verify', 'sent'),
   // maxpack_logic::receive::DISCARD_QUIET_MS (60 s); /mock?receive_quiet_ms= shortens it to try the discard of a
   // receive the PC left without saying so.
   receive_quiet_ms: 60000,
 };
+// The image kinds MaxPack plays, and --image's image file of each.
+const IMAGE_KINDS = ['exfat', 'ffpkg'];
+function imagePathOf(ext) { return '/data/homebrew/Copper Vale [PPSA01234].' + ext; }
+// maxpack_logic::images::mount_point: the file name without its extension, cut to ASCII letters, digits, - and _
+// (at most 27), then _ and the 32-bit FNV-1a of the whole image path (as UTF-8 bytes).
+function mountPoint(image) {
+  const file = image.split('/').pop(), dot = file.lastIndexOf('.'), stem = dot >= 0 ? file.slice(0, dot) : file;
+  const kept = Array.from(stem).filter((c) => /^[A-Za-z0-9_-]$/.test(c)).slice(0, 27).join('');
+  let hash = 0x811c9dc5;
+  for (const b of Buffer.from(image, 'utf8')) hash = Math.imul(hash ^ b, 0x01000193) >>> 0;
+  return '/mnt/maxpack/' + kept + '_' + hash.toString(16).padStart(8, '0');
+}
 // The running version: the one an Update in the mock "installs" once it is done.
 let version = '1.0.2';
 // What /data/maxpack/ampr/libSceAmpr.sprx is (GET /api/ampr, main::ampr_status): hand-placed, as the Grown Example
@@ -214,14 +231,16 @@ const verified = new Map([
   ['/mnt/usb0/homebrew/Packed Example.p5z', { kind: 'full', at: BUILT - 82800, ok: true, files_ok: 1532, files_bad: 0, bad: [] }],
   ['/mnt/usb0/homebrew/Roomless Example.p5z', { kind: 'full', at: BUILT - 7200, ok: false, files_ok: 2101, files_bad: 3, bad: [] }],
 ]);
-verified.set('/data/homebrew/Copper Vale [PPSA01234].exfat', { kind: 'exfat_sha256', at: BUILT - 3600, ok: true, files_ok: 1, files_bad: 0, bad: [] });
+for (const ext of IMAGE_KINDS) verified.set(imagePathOf(ext), { kind: 'exfat_sha256', at: BUILT - 3600, ok: true, files_ok: 1, files_bad: 0, bad: [] });
 let verifyJob = null, verifyTimer = null;
+// The image kinds MaxPack plays (/api/state games[].kind of an image game).
+function isImageKind(kind) { return IMAGE_KINDS.includes(kind); }
 // src/jobs.rs: a console job runs (a verify, a receive from the PC).
 function consoleBusy() { return verifyRunning() || recvUnder(); }
 // A p5z by its path, an image game by its image file (the exfat record of src/verify.rs); an image with neither a sent
 // SHA-256 nor maxpack.sums (--image-verify none) has no result.
 function withVerified(g) {
-  g.verified = g.kind === 'p5z' || (g.kind === 'exfat' && mock.image_verify !== 'none') ? verified.get(g.image || g.path) || null : null;
+  g.verified = g.kind === 'p5z' || (isImageKind(g.kind) && mock.image_verify !== 'none') ? verified.get(g.image || g.path) || null : null;
   return g;
 }
 function verifyRunning() { return !!verifyJob && verifyJob.state === 'running'; }
@@ -229,15 +248,15 @@ function verifyEnd(state, error) {
   clearInterval(verifyTimer);
   Object.assign(verifyJob, { state, cancelling: false, error: error || null, mbps: null });
 }
-// maxpack_logic::verify::gate: in the library, a .p5z or an .exfat (that has a SHA-256 sent or maxpack.sums), no other job of
+// maxpack_logic::verify::gate: in the library, a .p5z or an image (.exfat or .ffpkg, that has a SHA-256 sent or maxpack.sums), no other job of
 // the engine, no game running.
 function verifyStart(tid, body) {
   if (body !== 'quick' && body !== 'full') return [400, 'bad_request', 'expected the body quick or full'];
   const g = games().find((x) => x.title_id === tid);
   if (!g) return [404, 'not_found', 'not a game of the library'];
-  if (g.kind !== 'p5z' && g.kind !== 'exfat') return [409, 'not_p5z', 'only a .p5z or an .exfat is verified on the console'];
-  if (g.kind === 'exfat' && mock.image_verify === 'none')
-    return [409, 'not_verifiable', 'this .exfat has neither a SHA-256 sent from the PC nor maxpack.sums: it cannot be verified'];
+  if (g.kind !== 'p5z' && !isImageKind(g.kind)) return [409, 'not_p5z', 'only a .p5z, an .exfat or an .ffpkg is verified on the console'];
+  if (isImageKind(g.kind) && mock.image_verify === 'none')
+    return [409, 'not_verifiable', 'this image cannot be verified: MaxPack did not make it (it has no maxpack.sums) and it was not sent from the PC'];
   if (currentJob()) return [409, 'install_running', 'the installer is running a job; try again when it ends'];
   if (verifyRunning()) return [409, 'verify_running', 'a .p5z is being verified on the console; try again when it ends'];
   if (recvUnder()) return [409, 'receive_running', 'a receive from the PC is under way; try again when it ends'];
@@ -245,7 +264,7 @@ function verifyStart(tid, body) {
   // The quick phase reads the .p5z (10 % a second), the full one unpacks more (5 % a second); a damaged copy stops
   // after the quick one, as the payload does.
   const start = Date.now(), damaged = /Roomless/.test(g.path), at = () => Math.floor(Date.now() / 1000);
-  const key = g.image || g.path, whole = g.kind === 'exfat' && mock.image_verify === 'sent' && body === 'quick';
+  const key = g.image || g.path, whole = isImageKind(g.kind) && mock.image_verify === 'sent' && body === 'quick';
   verifyJob = { state: 'running', cancelling: false, title_id: tid, path: key, kind: body, phase: whole ? 'sha256' : 'quick', done: 0,
     total: g.size, mbps: null, elapsed_ms: 0, error: null };
   verifyTimer = setInterval(() => {
@@ -295,15 +314,14 @@ function games() {
     hidden: hidden.has(tid), crash: null, rebuild_queued: queued.has(tid),
     registered: status === 'ready', mounted: status === 'ready', source_present: true,
     // An image game's game folder is a folder inside the payload (Ruling R9): a plain one can run without the overlay.
-    overlay_off: (kind === 'folder' || kind === 'exfat') && packing === 'plain' && overlayOff.has(tid), overlay_off_listed: overlayOff.has(tid),
+    overlay_off: (kind === 'folder' || isImageKind(kind)) && packing === 'plain' && overlayOff.has(tid), overlay_off_listed: overlayOff.has(tid),
     image: null, held_by: null,
   }, settingsOf(tid), extra || {})));
-  // --image: the .exfat game, mounted by MaxPack or held by ShadowMount+ (maxpack_logic::image_mount::held_line).
-  const image = '/data/homebrew/Copper Vale [PPSA01234].exfat';
+  // --image: the image game (--image-fs), mounted by MaxPack or held by ShadowMount+ (maxpack_logic::image_mount::held_line).
+  const ext = isImageKind(mock.image_fs) ? mock.image_fs : 'exfat', image = imagePathOf(ext);
   const imageGames = {
-    ready: [g('PPSA01234', 'Copper Vale', 'exfat', 'zstd', 'ready', { path: '/mnt/maxpack/CopperValePPSA01234_7eb01562',
-      image, size: 30 * GB })],
-    held: [g('PPSA01234', 'Copper Vale', 'exfat', 'zstd', 'error', { path: image, image, held_by: 'ShadowMount+', size: 30 * GB,
+    ready: [g('PPSA01234', 'Copper Vale', ext, 'zstd', 'ready', { path: mountPoint(image), image, size: 30 * GB })],
+    held: [g('PPSA01234', 'Copper Vale', ext, 'zstd', 'error', { path: image, image, held_by: 'ShadowMount+', size: 30 * GB,
       cache_built: null, cache_size: 0, error_code: 'image_held',
       error: `PPSA01234 (${image}): ShadowMount+ has this image mounted; MaxPack leaves another tool's mounts alone (restart the console to play it here)` })],
   }[mock.image] || [];
@@ -347,14 +365,15 @@ function apiState(req) {
     games: games(),
     // Settings > "Add the bundled emulators" (src/web.rs api_state): the reset line names the PlayGo stub only with it on.
     add_emulators: settings.add_emulators,
-    // {path, kind, title_id?, code?, detail?} (src/web.rs api_state): an .exfat MaxPack does not play says why (code,
-    // and the English detail); the other formats carry no code.
+    // {path, kind, title_id?, code?, detail?} (src/web.rs api_state): an .exfat or .ffpkg MaxPack does not play says why
+    // (code, and the English detail); the other formats carry no code.
     images: mock.empty ? [] : [
       { path: '/data/homebrew/Sample Game [PPSA06789].exfat', kind: 'exfat', title_id: 'PPSA06789', code: 'mount_failed',
         detail: 'lvd attach: Operation not permitted' },
       { path: '/mnt/usb0/homebrew/Broken.exfat', kind: 'exfat', code: 'unreadable', detail: 'invalid FAT chain in / (ends early)' },
       { path: '/mnt/usb0/homebrew/Empty.exfat', kind: 'exfat', code: 'no_game' },
-      { path: '/mnt/usb0/homebrew/misc/another.ffpkg', kind: 'ffpkg' },
+      { path: '/mnt/usb0/homebrew/Renamed [TEST00001].ffpkg', kind: 'ffpkg', title_id: 'TEST00001', code: 'not_ufs2', detail: 'not a UFS2 image' },
+      { path: '/mnt/usb0/homebrew/misc/another.ffpfs', kind: 'ffpfs' },
     ],
     unplayable: mock.empty ? [] : [
       { path: '/mnt/usb0/homebrew/Broken Pack.p5z', code: 'damaged', detail: 'volume 2 is incomplete' },
@@ -629,7 +648,8 @@ function recvVerify(j) {
   }, 1000);
 }
 // --receive demo|failed (and /mock?receive=): a receive of 18 GB that arrives 5 % a second by itself.
-function isExfatName(name) { return /\.exfat$/i.test(name); }
+// An image name (.exfat or .ffpkg, any case): received and checked alike (maxpack_logic::receive::RecvKind).
+function isExfatName(name) { return /\.(exfat|ffpkg)$/i.test(name); }
 function recvDemo(kind) {
   clearInterval(recvTimer);
   if (kind === 'paused') {
@@ -668,7 +688,7 @@ function recvGate(req) {
 }
 // maxpack_logic::receive::valid_name.
 function recvNameOk(name) {
-  return Buffer.byteLength(name) <= 200 && /^[^/\\:*?"<>|\u0000-\u001f\u007f-\u009f]+\.(p5z|exfat)$/i.test(name) && !/\.\./.test(name) && !name.startsWith('.')
+  return Buffer.byteLength(name) <= 200 && /^[^/\\:*?"<>|\u0000-\u001f\u007f-\u009f]+\.(p5z|exfat|ffpkg)$/i.test(name) && !/\.\./.test(name) && !name.startsWith('.')
     && !/[­؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]/.test(name);
 }
 // maxpack_logic::receive::valid_name and start_gate, in their order.
@@ -678,8 +698,8 @@ function recvStart(body) {
   if (!b || typeof b.name !== 'string' || typeof b.size !== 'number' || typeof b.drive !== 'string')
     return recvNo('bad_request', 400, 'expected {"name","size","drive"}');
   const { name, size, drive } = b;
-  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z or .exfat file name');
-  if (size < (isExfatName(name) ? 1048576 : 96)) return recvNo('bad_size', 400, 'a .p5z is at least 96 bytes and an .exfat at least 1 MiB (1048576 bytes)');
+  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z, .exfat or .ffpkg file name');
+  if (size < (isExfatName(name) ? 1048576 : 96)) return recvNo('bad_size', 400, 'a .p5z is at least 96 bytes, and an .exfat or an .ffpkg at least 1 MiB (1048576 bytes)');
   const d = RECV_DRIVES.find((x) => x.id === drive);
   if (!d) return recvNo('no_drive', 404, 'no such drive on the console');
   const dest = `${d.mount}/homebrew/${name}`;
@@ -724,7 +744,7 @@ function recvDiscard(body) {
   if (!b || typeof b.name !== 'string' || (b.drive !== undefined && typeof b.drive !== 'string'))
     return recvNo('bad_request', 400, 'expected {"name","drive"}');
   const name = b.name, drive = b.drive === undefined ? 'internal' : b.drive;
-  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z or .exfat file name');
+  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z, .exfat or .ffpkg file name');
   const d = RECV_DRIVES.find((x) => x.id === drive);
   if (!d) return recvNo('no_drive', 404, 'no such drive on the console');
   const same = recvJob && recvSame(recvJob, name, drive) ? recvJob : null;
@@ -791,7 +811,7 @@ function recvRoute(req, url, body, bytes) {
     if (j.state !== 'receiving') return recvNo('state', 409, `the receive is ${j.state}`);
     if (j.have !== j.size) return recvNo('incomplete', 409, `only ${j.have} bytes arrived`, { have: j.have });
     // maxpack_logic::receive::parse_finish: none for an empty body, {} or "sha256": null; else 64 lowercase hex digits.
-    const noSha = () => recvNo('bad_sha256', 400, "an .exfat's finish carries {\"sha256\":\"<64 lowercase hex>\"}, the SHA-256 of the whole file");
+    const noSha = () => recvNo('bad_sha256', 400, "an .exfat's or an .ffpkg's finish carries {\"sha256\":\"<64 lowercase hex>\"}, the SHA-256 of the whole file");
     let sha = null;
     if (!/^[ \t\r\n\f]*$/.test(body)) {
       let o;
@@ -874,7 +894,7 @@ http.createServer((req, res) => {
     }
     if (req.method === 'GET' && p === '/app-icon.png') return send(res, 200, 'image/png', fs.readFileSync(path.join(root, 'ps5/icon0.png')));
     if (p === '/mock') {
-      for (const k of ['waiting', 'job', 'last', 'update', 'update_fail', 'tls', 'tls_result', 'ampr_fail', 'image', 'image_verify']) if (url.searchParams.has(k)) mock[k] = url.searchParams.get(k);
+      for (const k of ['waiting', 'job', 'last', 'update', 'update_fail', 'tls', 'tls_result', 'ampr_fail', 'image', 'image_fs', 'image_verify']) if (url.searchParams.has(k)) mock[k] = url.searchParams.get(k);
       if (url.searchParams.has('empty')) mock.empty = url.searchParams.get('empty') === '1';
       if (url.searchParams.has('receive_delete_fail')) mock.receive_delete_fail = url.searchParams.get('receive_delete_fail') === '1';
       if (url.searchParams.has('receive_quiet_ms')) mock.receive_quiet_ms = Number(url.searchParams.get('receive_quiet_ms')) || 0;
@@ -928,7 +948,7 @@ http.createServer((req, res) => {
       const kinds = { pkg: ['pkg', 'pkg'], p5z: ['p5z', 'p5z'], plain: ['folder', 'plain folder'], zstd: ['folder (zstd)', 'zstd folder'], lz4: ['folder (lz4)', 'LZ4 folder'],
         // maxpack_logic::report::kind_text: an .exfat by its game folder's packing.
         exfat_plain: ['exFAT image', '.exfat'], exfat_zstd: ['exFAT image (zstd)', '.exfat'], exfat_lz4: ['exFAT image (lz4)', '.exfat'] };
-      const [en, format] = kinds[g.kind === 'folder' ? g.packing : g.kind === 'exfat' ? 'exfat_' + g.packing : g.kind];
+      const [en, format] = kinds[g.kind === 'exfat' ? 'exfat_' + g.packing : g.kind === 'pkg' || g.kind === 'p5z' ? g.kind : g.packing];
       // maxpack_logic::report::compat_row: no name, no title id; drive_text and the Fakelib mode in the page's words.
       const drive = { '/data': 'internal SSD', '/mnt/ext1': 'M.2 SSD (console slot)', '/mnt/ext0': 'USB SSD or HDD? (extended storage)' }[g.drive]
         || (/^\/mnt\/usb\d+$/.test(g.drive) ? 'USB SSD or HDD?' : g.drive);
@@ -1012,7 +1032,7 @@ http.createServer((req, res) => {
       if (!g) return send(res, 404, 'text/plain', 'not found');
       if (chunks !== 'on' && chunks !== 'off') return send(res, 400, 'text/plain', 'expected on or off');
       // maxpack_logic::overlay::needed: only a plain folder game can run without it.
-      if (chunks === 'off' && !((g.kind === 'folder' || g.kind === 'exfat') && g.packing === 'plain'))
+      if (chunks === 'off' && !((g.kind === 'folder' || isImageKind(g.kind)) && g.packing === 'plain'))
         return send(res, 409, 'text/plain', 'not a plain folder game');
       if (chunks === 'off') overlayOff.add(g.title_id); else overlayOff.delete(g.title_id);
       return send(res, 204, 'text/plain', '');
@@ -1051,7 +1071,7 @@ http.createServer((req, res) => {
       const no = verifyStart(p.slice('/api/verify/'.length), chunks);
       return no ? json(res, no[0], { code: no[1], detail: no[2] }) : send(res, 204, 'text/plain', '');
     }
-    // src/web.rs delete: the body must be the source the sheet showed (an image game's .exfat, not its mount folder),
+    // src/web.rs delete: the body must be the source the sheet showed (an image game's image file, not its mount folder),
     // and an image another tool has mounted is refused (maxpack_logic::image_mount::delete_refusal).
     if (req.method === 'POST' && p.startsWith('/api/delete/')) {
       const g = games().find((x) => x.title_id === p.slice('/api/delete/'.length) && x.status !== 'duplicate');
@@ -1080,7 +1100,7 @@ http.createServer((req, res) => {
         return json(res, 403, { ok: false, code: 'forbidden', detail: 'request refused: only the MaxPack page is accepted' });
       // src/web.rs: a job of the installer waits for the console's own (maxpack_logic::job::blocks_installer).
       if (['install', 'verify', 'uninstall'].includes(p.slice('/api/inst/'.length)) && consoleBusy())
-        return json(res, 409, { ok: false, code: 'console_busy', detail: 'a .p5z or an .exfat is being verified or a game is arriving from the PC' });
+        return json(res, 409, { ok: false, code: 'console_busy', detail: 'a .p5z or an image is being verified or a game is arriving from the PC' });
       const out = instPost(p.slice('/api/inst/'.length), body);
       return out ? json(res, 200, out) : send(res, 404, 'text/plain', 'not found');
     }
@@ -1097,7 +1117,7 @@ http.createServer((req, res) => {
     return send(res, 404, 'text/plain', 'not found');
   });
 }).listen(port, () => {
-  console.log(`mock UI on http://localhost:${port}/ (waiting=${mock.waiting}, job=${mock.job}, last=${mock.last}${mock.empty ? ', empty' : ''}, update=${mock.update}, update_fail=${mock.update_fail}, tls=${mock.tls}, tls_result=${mock.tls_result}, ampr_fail=${mock.ampr_fail}, receive=${mock.receive}, image=${mock.image})`);
+  console.log(`mock UI on http://localhost:${port}/ (waiting=${mock.waiting}, job=${mock.job}, last=${mock.last}${mock.empty ? ', empty' : ''}, update=${mock.update}, update_fail=${mock.update_fail}, tls=${mock.tls}, tls_result=${mock.tls_result}, ampr_fail=${mock.ampr_fail}, receive=${mock.receive}, image=${mock.image}, image_fs=${mock.image_fs})`);
   console.log(`switch at run time: http://localhost:${port}/mock?waiting=none&job=paused&last=needs_confirm`);
   // The addresses to try the banner's URL with (see the top of the file).
   const lan = Object.values(require('os').networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal);
