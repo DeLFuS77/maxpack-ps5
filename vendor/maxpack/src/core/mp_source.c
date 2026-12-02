@@ -182,6 +182,8 @@ const char *mp_source_kind_name(const mp_source *s) { return s->container ? "pfs
 
 const char *mp_source_inner_name(const mp_source *s) { return s->container ? kind_word(s->inner) : ""; }
 
+int mp_source_levels(const mp_source *s) { return s->levels; }
+
 const char *mp_source_package_id(const mp_source *s) { return s->package_id ? s->package_id(s) : ""; }
 
 const char *mp_source_kind_text(const mp_source *s, char *buf, size_t n) {

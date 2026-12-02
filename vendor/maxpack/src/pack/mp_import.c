@@ -258,6 +258,15 @@ int mp_import_failed(mp_source *s) { return s && s->close == imp_close && ((imp 
 
 int mp_import_differs(mp_source *s) { return s && s->close == imp_close && ((imp *)s->impl)->differs; }
 
+const char *mp_import_explain(mp_source *s, const char *path, mp_err *e) {
+    if (!mp_import_failed(s)) return NULL;
+    char why[sizeof e->msg];
+    snprintf(why, sizeof why, "%s", e ? e->msg : "");
+    int twice = mp_import_differs(s);
+    mp_err_set(e, twice ? "%s: %s" : "%s: its packs are damaged: %s", path, why);
+    return twice ? MP_IMPORT_TWICE : MP_IMPORT_DAMAGED;
+}
+
 uint64_t mp_import_volume_bytes(mp_source *s) {
     if (!s || s->close != imp_close) return 0;
     imp *x = s->impl;
@@ -721,11 +730,12 @@ static void sumless_close(mp_source *s) {
 
 static const char *sumless_id(const mp_source *s) { return mp_source_package_id(((const sumless *)s->impl)->base); }
 
-// base itself, or, for a MaxPack image (an exFAT or UFS2 image with maxpack.sums at its root), a source of its
-// files without that one, which holds base. 0, or -1 (out of memory) with base left as it was.
+// base itself, or, for a MaxPack image (an exFAT, UFS2 or PFS image, or a PFS container of one, with maxpack.sums
+// at its root), a source of its files without that one, which holds base. 0, or -1 (out of memory) with base left
+// as it was.
 static int without_sums(mp_source *base, mp_source **out, mp_err *e) {
     mp_source_kind kind = mp_source_kind_of(base);
-    long k = kind == MP_SRC_EXFAT || kind == MP_SRC_UFS2 ? mp_source_find(base, SUMS) : -1;
+    long k = kind == MP_SRC_EXFAT || kind == MP_SRC_UFS2 || kind == MP_SRC_PFS ? mp_source_find(base, SUMS) : -1;
     if (k < 0) {
         *out = base;
         return 0;

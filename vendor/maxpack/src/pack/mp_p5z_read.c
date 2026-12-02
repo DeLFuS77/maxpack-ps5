@@ -202,6 +202,17 @@ static int parse_index(mp_p5z *p, const uint8_t *ix, size_t n, int flags, mp_err
     return 0;
 }
 
+int mp_p5z_is_file(const char *path) {
+    if (mp_path_kind(path) != 1) return 0;
+    mp_file *f = NULL;
+    uint8_t h[8];
+    size_t got = 0;
+    if (mp_file_open_read(path, &f, NULL) != 0) return 0;
+    int ok = mp_file_pread(f, h, sizeof h, 0, &got, NULL) == 0 && got == sizeof h && !memcmp(h, "MAXPKP5Z", 8);
+    mp_file_close(f);
+    return ok;
+}
+
 int mp_p5z_open(const char *path, mp_p5z **out, mp_err *e) { return mp_p5z_open_ex(path, 0, out, e); }
 
 uint32_t mp_p5z_version(const mp_p5z *p) { return p->version; }

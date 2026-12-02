@@ -32,8 +32,9 @@ typedef struct {
 
 // Opens path as mp_source_open_as does (what: MP_OPEN_GAME, MP_OPEN_DLC or MP_OPEN_ANY) and, when it is a
 // packed game, gives the source of its original files instead (info->packed). A source that is not packed
-// is given as it is, but for a MaxPack image (an .exfat or .ffpkg with maxpack.sums at its root), whose
-// maxpack.sums is left out. Refused, with e and info->code set: LZ4 packs it does not read, a pack volume without its
+// is given as it is, but for a MaxPack image (an .exfat, .ffpkg, .ffpfs or .ffpfsc with maxpack.sums at the root
+// of the image holding the game), whose maxpack.sums is left out. Refused, with e and info->code set: LZ4 packs it
+// does not read, a pack volume without its
 // index, packs or indexes that are damaged or disagree with each other (no ampr_emu.index, a packed file it
 // does not list or lists with another size), a path both loose and packed whose loose copy is of another size
 // or a file that is a folder too (ASCII case aside), and a file ampr_emu.index lists that is neither loose nor
@@ -57,6 +58,11 @@ int mp_import_failed(mp_source *s);
 // 1 once reading a file of the packs found its loose copy is not the same (mp_import_failed is 1 too): the game
 // has two files of one name.
 int mp_import_differs(mp_source *s);
+// After reading s (a source mp_import_open made) stopped with e: when what stopped it was its packs
+// (mp_import_failed), e says so as "<path>: its packs are damaged: <why>" (or "<path>: <why>" when the game has two
+// files of one name) and the code is MP_IMPORT_DAMAGED (or MP_IMPORT_TWICE); else NULL, and e is left as it was. A
+// cancel is not the packs: the caller does not ask then.
+const char *mp_import_explain(mp_source *s, const char *path, mp_err *e);
 // --keep-packs: while on, a read of s (the source mp_import_open made of a packed game) keeps the stored bytes of
 // each compressed block it decodes, for mp_import_take to give once (mp_zpk_opts.keep_take, with s as its ctx):
 // the bytes copied are the ones decoded and hashed, read once. Off, what is kept goes.

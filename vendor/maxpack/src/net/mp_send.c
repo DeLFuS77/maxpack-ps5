@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Sending a .p5z, an .exfat or an .ffpkg to MaxPack for the console (see mp_send.h). One request at a time, each
-// on a connection of its own; a connection that breaks is tried again from what the console says it has, and a
-// receive the console paused is started again (but one stopped on the console is not). Nothing the console says is
-// trusted further than it has to be: every string it sends loses its control characters and is cut at
-// MP_SEND_MAX_TEXT, and its list of what failed is cut at MP_SEND_MAX_BAD.
+// Sending a .p5z or an image (.exfat, .ffpkg, .ffpfs, .ffpfsc) to MaxPack for the console (see mp_send.h). One
+// request at a time, each on a connection of its own; a connection that breaks is tried again from what the console
+// says it has, and a receive the console paused is started again (but one stopped on the console is not). Nothing
+// the console says is trusted further than it has to be: every string it sends loses its control characters and is
+// cut at MP_SEND_MAX_TEXT, and its list of what failed is cut at MP_SEND_MAX_BAD.
 #include "mp_send.h"
 
 #include <stdio.h>
@@ -73,7 +73,7 @@ int mp_send_set_code(mp_send_opts *o, const char *code) {
     return 0;
 }
 
-// 1 when name ends in ext (".p5z", ".exfat", ".ffpkg"), the case of its letters aside.
+// 1 when name ends in ext (".p5z", ".exfat", ".ffpkg", ".ffpfs", ".ffpfsc"), the case of its letters aside.
 static int has_ext(const char *name, const char *ext) {
     size_t n = strlen(name), k = strlen(ext);
     if (n < k) return 0;
@@ -82,13 +82,28 @@ static int has_ext(const char *name, const char *ext) {
     return 1;
 }
 
-static int is_exfat(const char *name) { return has_ext(name, ".exfat"); }
-static int is_ffpkg(const char *name) { return has_ext(name, ".ffpkg"); }
+// The images the console takes (contract v4: each sent as an .exfat), and what a console too old for one says
+// (bad_name to its name): the code, and the first MaxPack for the console that takes it.
+static const struct {
+    const char *ext, *unsupported, *since;
+} image_kinds[] = {
+    {".exfat", "exfat_unsupported", "1.2.0"},
+    {".ffpkg", "ffpkg_unsupported", "1.3.0"},
+    {".ffpfs", "ffpfs_unsupported", "1.4.0"},
+    {".ffpfsc", "ffpfsc_unsupported", "1.4.0"},
+};
+
+// The image kind of name (an index in image_kinds), or -1 for a name that is no image's.
+static int image_kind(const char *name) {
+    for (int i = 0; i < (int)(sizeof image_kinds / sizeof *image_kinds); i++)
+        if (has_ext(name, image_kinds[i].ext)) return i;
+    return -1;
+}
 
 int mp_send_name_ok(const char *name) {
     size_t n = strlen(name);
-    int p5z = has_ext(name, ".p5z"), image = is_exfat(name) || is_ffpkg(name);
-    if (!(p5z && n >= 5) && !(image && n >= 7)) return 0;
+    int p5z = has_ext(name, ".p5z"), image = image_kind(name);
+    if (!(p5z && n >= 5) && !(image >= 0 && n > strlen(image_kinds[image].ext))) return 0;
     if (n > 200 || strstr(name, "..")) return 0;
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)name[i];
@@ -130,7 +145,7 @@ typedef struct {
     int left;               // the console was told the PC left (once)
     int deleted;            // the console was told to delete what it received (cancel with delete_on_cancel)
     uint64_t drive_total;   // the size of the drive it goes to, as the console lists it (0: not known)
-    // an .exfat or .ffpkg: the SHA-256 of the file as the PC has read it, always of a prefix of it
+    // an image: the SHA-256 of the file as the PC has read it, always of a prefix of it
     int image;
     mp_sha256 sha;
     uint64_t hashed;        // bytes of the file in sha
@@ -300,13 +315,12 @@ static int refused(sender *s, int status, const mp_json *j) {
         if (!strcmp(code, known[i])) c = known[i];
     // an image name the console takes for a bad one: a console that knows no images of that kind (names that
     // cannot be sent were refused here before any request)
-    if (c && !strcmp(c, "bad_name") && is_exfat(s->r->name)) {
-        return fail(s, "exfat_unsupported", "this MaxPack for the console takes no .exfat images: update MaxPack for the "
-                                            "console to 1.2.0 or later%s", NULL);
-    }
-    if (c && !strcmp(c, "bad_name") && is_ffpkg(s->r->name)) {
-        return fail(s, "ffpkg_unsupported", "this MaxPack for the console takes no .ffpkg images: update MaxPack for the "
-                                            "console to 1.3.0 or later%s", NULL);
+    int kind = image_kind(s->r->name);
+    if (c && !strcmp(c, "bad_name") && kind >= 0) {
+        char what[160];
+        snprintf(what, sizeof what, "this MaxPack for the console takes no %s images: update MaxPack for the console "
+                 "to %s or later", image_kinds[kind].ext, image_kinds[kind].since);
+        return fail(s, image_kinds[kind].unsupported, "%s", what);
     }
     if (!c) {
         char what[700];
@@ -361,8 +375,8 @@ static int refused(sender *s, int status, const mp_json *j) {
         return fail(s, c, "that drive of the console is FAT32, which holds no file of 4 GiB or more: send it to an "
                           "exFAT drive%s", NULL);
     if (!strcmp(c, "bad_name"))
-        return fail(s, c, "the console does not take this file name (a plain .p5z, .exfat or .ffpkg name of at most 200 "
-                          "bytes): %s", s->r->name);
+        return fail(s, c, "the console does not take this file name (a plain .p5z, .exfat, .ffpkg, .ffpfs or .ffpfsc "
+                          "name of at most 200 bytes): %s", s->r->name);
     return fail(s, c, "the console has no drive %s", s->r->drive);
 }
 
@@ -599,7 +613,7 @@ static int resync(sender *s, char *id, size_t cap, uint64_t *have) {
     return -1;
 }
 
-// ---- the SHA-256 of an .exfat or .ffpkg -----------------------------------------------------------
+// ---- the SHA-256 of an image ---------------------------------------------------------------------
 
 // Hashes the file from s->hashed up to upto, read from it (the bytes the console already has, or those a PUT
 // went back over). The stall begins again after it: this PC was at work. 0, or -1 (cancelled, or the file cannot
@@ -754,8 +768,8 @@ static int prepare(sender *s, const char *path, mp_file **f) {
     while (base > path && base[-1] != '/' && base[-1] != '\\') base--;
     snprintf(r->name, sizeof r->name, "%s", base);
     if (strlen(base) >= sizeof r->name || !mp_send_name_ok(r->name))
-        return fail(s, "bad_name", "the console takes only a plain .p5z, .exfat or .ffpkg name of at most 200 bytes: %s",
-                    base);
+        return fail(s, "bad_name", "the console takes only a plain .p5z, .exfat, .ffpkg, .ffpfs or .ffpfsc name of at "
+                                   "most 200 bytes: %s", base);
     if (f && (mp_file_open_read(path, f, s->e) != 0 || mp_file_size(*f, &r->size, s->e) != 0)) {
         r->code = "io";
         return -1;
@@ -803,7 +817,7 @@ int mp_send(const char *path, const mp_send_opts *o, const mp_send_hooks *h, mp_
     uint64_t have = 0;
     if (prepare(&s, path, &f) != 0 || start(&s, id, sizeof id, &have) != 0) goto done;
     s.token = id;
-    s.image = is_exfat(r->name) || is_ffpkg(r->name);
+    s.image = image_kind(r->name) >= 0;
     if (s.image) mp_sha256_init(&s.sha);
     r->resumed_from = have;
     s.watching = 1;

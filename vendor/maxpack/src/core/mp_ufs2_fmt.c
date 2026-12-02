@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mp_name_tree.h"
 #include "mp_platform.h"
 
 // ---- geometry ----------------------------------------------------------------------------------
@@ -143,54 +144,6 @@ uint64_t mp_ufs2_indirect_total(uint64_t nblocks) {
 #define MAX_LINKS 32767u  // LINK_MAX of the PS5's FreeBSD-11-based kernel, whose di_nlink is int16
 #define SUMS_NAME "maxpack.sums"
 
-typedef struct {
-    const char *src;  // the input path this node comes from
-    size_t plen;      // the node's path is src[0..plen)
-    size_t nlen;      // the node's name is the last nlen bytes of that
-    uint32_t parent;  // index + 1 of the parent folder, 0 for the root
-    uint32_t depth;   // 1 for the root's children
-    int dir;
-    int dead;
-} node;
-
-static const char *node_name(const node *n) { return n->src + n->plen - n->nlen; }
-
-typedef struct {
-    mp_exfat_bad *v;
-    size_t n, cap;
-} badlist;
-
-// Lists src[0..plen); src NULL lists the root as "/".
-static int bad_add(badlist *b, const char *src, size_t plen, const char *why) {
-    if (b->n == b->cap) {
-        size_t nc = b->cap ? b->cap * 2 : 16;
-        mp_exfat_bad *nv = (mp_exfat_bad *)realloc(b->v, nc * sizeof *nv);
-        if (!nv) return -1;
-        b->v = nv;
-        b->cap = nc;
-    }
-    char *p = (char *)malloc(plen + 2);
-    if (!p) return -1;
-    if (!src) {
-        memcpy(p, "/", 2);
-    } else {
-        memcpy(p, src, plen);
-        p[plen] = 0;
-    }
-    b->v[b->n].path = p;
-    b->v[b->n].why = why;
-    b->n++;
-    return 0;
-}
-
-static int cmp_paths(const void *a, const void *b) {
-    return strcmp(*(const char *const *)a, *(const char *const *)b);
-}
-
-static int cmp_bad(const void *a, const void *b) {
-    return strcmp(((const mp_exfat_bad *)a)->path, ((const mp_exfat_bad *)b)->path);
-}
-
 // strcmp order of two names that hold no NUL.
 static int cmp_names(const char *a, size_t la, const char *b, size_t lb) {
     size_t m = la < lb ? la : lb;
@@ -201,9 +154,9 @@ static int cmp_names(const char *a, size_t la, const char *b, size_t lb) {
 
 // The order of siblings: by parent, then by name in strcmp order, folders first.
 static int cmp_nodes(const void *pa, const void *pb) {
-    const node *a = *(const node *const *)pa, *b = *(const node *const *)pb;
+    const mp_nt_node *a = *(const mp_nt_node *const *)pa, *b = *(const mp_nt_node *const *)pb;
     if (a->parent != b->parent) return a->parent < b->parent ? -1 : 1;
-    int c = cmp_names(node_name(a), a->nlen, node_name(b), b->nlen);
+    int c = cmp_names(mp_nt_name(a), a->nlen, mp_nt_name(b), b->nlen);
     if (c) return c;
     if (a->dir != b->dir) return a->dir ? -1 : 1;
     return 0;
@@ -295,11 +248,11 @@ static void dir_add(dirsize *d, size_t namlen) {
 
 int mp_ufs2_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad, size_t *nbad,
                         mp_err *e) {
-    badlist out = {0};
+    mp_nt_bad out = {0};
     const char **sorted = NULL, **good = NULL;
-    node *nodes = NULL;
-    node **cand = NULL;
-    size_t ngood = 0, nn = 0, ncap = 0;
+    mp_nt_node *nodes = NULL;
+    mp_nt_node **cand = NULL;
+    size_t ngood = 0, nn = 0;
     int rc = -1;
     *bad = NULL;
     *nbad = 0;
@@ -309,84 +262,31 @@ int mp_ufs2_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad, 
         good = (const char **)malloc(n * sizeof *good);
         if (!sorted || !good) goto oom;
         memcpy(sorted, paths, n * sizeof *sorted);
-        qsort(sorted, n, sizeof *sorted, cmp_paths);
+        mp_nt_sort_paths(sorted, n);
     }
 
     // Per path: its names, its depth and its length.
     for (size_t i = 0; i < n; i++) {
         const char *why = path_rule(sorted[i]);
         if (why) {
-            if (bad_add(&out, sorted[i], strlen(sorted[i]), why)) goto oom;
+            if (mp_nt_bad_add(&out, sorted[i], strlen(sorted[i]), why)) goto oom;
         } else {
             good[ngood++] = sorted[i];
         }
     }
 
-    // The tree of the good paths. A folder's paths are next to each other in strcmp order, so the
-    // folders of the previous path that this one shares are found on a stack.
-    {
-        uint32_t stack[MAX_DEPTH + 1];
-        size_t stack_len = 0;
-        for (size_t gi = 0; gi < ngood; gi++) {
-            const char *p = good[gi];
-            size_t len = strlen(p);
-            size_t cs[MAX_DEPTH + 2], ce[MAX_DEPTH + 2], m = 0, st = 0;
-            for (size_t i = 0; i <= len; i++) {
-                if (i < len && p[i] != '/') continue;
-                cs[m] = st;
-                ce[m] = i;
-                m++;
-                st = i + 1;
-            }
-            size_t k = 0;
-            while (k < stack_len && k + 1 < m) {
-                const node *sn = &nodes[stack[k] - 1];
-                if (sn->nlen == ce[k] - cs[k] && memcmp(node_name(sn), p + cs[k], sn->nlen) == 0)
-                    k++;
-                else
-                    break;
-            }
-            stack_len = k;
-            for (size_t d = k; d < m; d++) {
-                if (nn == ncap) {
-                    size_t nc = ncap ? ncap * 2 : 64;
-                    node *nv = (node *)realloc(nodes, nc * sizeof *nv);
-                    if (!nv) goto oom;
-                    nodes = nv;
-                    ncap = nc;
-                }
-                node *nd = &nodes[nn];
-                memset(nd, 0, sizeof *nd);
-                nd->src = p;
-                nd->plen = ce[d];
-                nd->nlen = ce[d] - cs[d];
-                nd->parent = d ? stack[d - 1] : 0;
-                nd->depth = (uint32_t)d + 1;
-                nd->dir = d + 1 < m;
-                nn++;
-                if (nd->dir) stack[stack_len++] = (uint32_t)nn;
-            }
-        }
-    }
+    // The tree of the good paths.
+    if (mp_nt_build((const char *const *)good, ngood, &nodes, &nn) != 0) goto oom;
 
     // The rules among siblings, one level at a time so that what is under a refused folder is not
     // judged by them (a path under it that broke a per-path rule above is listed all the same). A
     // folder is listed by its own path, a file by its own.
     if (nn) {
-        cand = (node **)malloc(nn * sizeof *cand);
+        cand = (mp_nt_node **)malloc(nn * sizeof *cand);
         if (!cand) goto oom;
         int root_dead = 0;
         for (uint32_t depth = 1; depth <= MAX_DEPTH + 1 && !root_dead; depth++) {
-            size_t nc = 0;
-            for (size_t i = 0; i < nn; i++) {
-                node *nd = &nodes[i];
-                if (nd->depth != depth || nd->dead) continue;
-                if (nd->parent && nodes[nd->parent - 1].dead) {
-                    nd->dead = 1;
-                    continue;
-                }
-                cand[nc++] = nd;
-            }
+            size_t nc = mp_nt_level(nodes, nn, depth, cand);
             if (!nc) break;
             qsort(cand, nc, sizeof *cand, cmp_nodes);
             for (size_t gs = 0; gs < nc;) {
@@ -395,30 +295,30 @@ int mp_ufs2_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad, 
                 uint32_t parent = cand[gs]->parent;
                 if (parent == 0) {
                     for (size_t i = gs; i < ge; i++) {
-                        node *c = cand[i];
-                        const char *nm = node_name(c);
+                        mp_nt_node *c = cand[i];
+                        const char *nm = mp_nt_name(c);
                         if (is_sums_name(nm, c->nlen) ||
                             (c->nlen == sizeof MP_UFS2_SNAP - 1 &&
                              memcmp(nm, MP_UFS2_SNAP, c->nlen) == 0)) {
                             // A folder and a file of the same name are listed once.
-                            const node *prev = i > gs ? cand[i - 1] : NULL;
+                            const mp_nt_node *prev = i > gs ? cand[i - 1] : NULL;
                             if (!prev || prev->nlen != c->nlen ||
-                                memcmp(node_name(prev), nm, c->nlen) != 0)
-                                if (bad_add(&out, c->src, c->plen, "reserved")) goto oom;
+                                memcmp(mp_nt_name(prev), nm, c->nlen) != 0)
+                                if (mp_nt_bad_add(&out, c->src, c->plen, "reserved")) goto oom;
                             c->dead = 1;
                         }
                     }
                 }
-                const node *surv = NULL;
+                const mp_nt_node *surv = NULL;
                 for (size_t i = gs; i < ge; i++) {
-                    node *c = cand[i];
+                    mp_nt_node *c = cand[i];
                     if (c->dead) continue;
                     if (surv && surv->nlen == c->nlen &&
-                        memcmp(node_name(surv), node_name(c), c->nlen) == 0) {
+                        memcmp(mp_nt_name(surv), mp_nt_name(c), c->nlen) == 0) {
                         // The same name twice: a file next to a folder (a folder's paths make one
                         // node, and the same file twice is one file).
                         if (surv->dir && !c->dir &&
-                            bad_add(&out, c->src, c->plen, "file_and_folder"))
+                            mp_nt_bad_add(&out, c->src, c->plen, "file_and_folder"))
                             goto oom;
                         c->dead = 1;
                     } else {
@@ -435,7 +335,7 @@ int mp_ufs2_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad, 
                 for (size_t i = gs; i < ge; i++) {
                     if (cand[i]->dead) continue;
                     if (sums_pending && cmp_names(SUMS_NAME, sizeof SUMS_NAME - 1,
-                                                  node_name(cand[i]), cand[i]->nlen) < 0) {
+                                                  mp_nt_name(cand[i]), cand[i]->nlen) < 0) {
                         dir_add(&ds, sizeof SUMS_NAME - 1);
                         sums_pending = 0;
                     }
@@ -449,11 +349,11 @@ int mp_ufs2_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad, 
                     if (!cand[i]->dead && cand[i]->dir) links++;
                 if (ds.chunks * MP_UFS2_DIRBLK > MAX_FOLDER_BYTES || links > MAX_LINKS) {
                     if (parent == 0) {
-                        if (bad_add(&out, NULL, 0, "folder_too_big")) goto oom;
+                        if (mp_nt_bad_add(&out, NULL, 0, "folder_too_big")) goto oom;
                         root_dead = 1;
                     } else {
-                        node *pn = &nodes[parent - 1];
-                        if (bad_add(&out, pn->src, pn->plen, "folder_too_big")) goto oom;
+                        mp_nt_node *pn = &nodes[parent - 1];
+                        if (mp_nt_bad_add(&out, pn->src, pn->plen, "folder_too_big")) goto oom;
                         pn->dead = 1;
                     }
                 }
@@ -462,11 +362,7 @@ int mp_ufs2_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad, 
         }
     }
 
-    if (out.n) qsort(out.v, out.n, sizeof *out.v, cmp_bad);
-    *bad = out.v;
-    *nbad = out.n;
-    out.v = NULL;
-    out.n = 0;
+    mp_nt_bad_take(&out, bad, nbad);
     rc = 0;
     goto done;
 
@@ -474,7 +370,7 @@ oom:
     mp_err_set(e, "out of memory");
     rc = -1;
 done:
-    free(nodes);
+    mp_nt_free(nodes, nn);
     free(cand);
     free(sorted);
     free(good);

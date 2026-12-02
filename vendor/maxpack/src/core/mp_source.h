@@ -56,6 +56,9 @@ const char *mp_source_kind_name(const mp_source *s);
 // For "pfsc": the kind of the image inside that holds the files ("exfat", "ufs2" or "pfs"; the
 // innermost when they nest); "" otherwise.
 const char *mp_source_inner_name(const mp_source *s);
+// How many PFS containers wrap the image whose files these are: 0 for a source that is not a container, else 1 to
+// MP_IMAGE_MAX_DEPTH - 1 (2).
+int mp_source_levels(const mp_source *s);
 // For a package: the content ID its header gives ("UP0000-PPSA00000_00-..."); "" otherwise.
 const char *mp_source_package_id(const mp_source *s);
 // In words, for reports: "folder", "exFAT image", "UFS2 image", "PFS image", "PFS container with an

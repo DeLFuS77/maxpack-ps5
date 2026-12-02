@@ -156,12 +156,13 @@ static int describe_source(const char *path, mp_describe *d, mp_complete *c, mp_
     mp_source *s = NULL;
     if (mp_source_open_as(path, MP_OPEN_ANY, &s, e) != 0) return -1;
     int rc = -1;
-    // an .exfat or .ffpkg MaxPack made carries maxpack.sums; one that does not read leaves it described as any
-    // image (kind "exfat" or "ufs2", maxpack_image 0)
+    // an .exfat, .ffpkg, .ffpfs or .ffpfsc MaxPack made carries maxpack.sums (a .ffpfsc in the image it holds); one
+    // that does not read leaves it described as any image (kind "exfat", "ufs2", "pfs" or "pfsc", maxpack_image 0)
     mp_sums sums;
     memset(&sums, 0, sizeof sums);
     int skind = mp_source_kind_of(s);
-    int maxpack_image = (skind == MP_SRC_EXFAT || skind == MP_SRC_UFS2) && mp_sums_read(s, &sums, NULL) == 0;
+    int maxpack_image = (skind == MP_SRC_EXFAT || skind == MP_SRC_UFS2 || skind == MP_SRC_PFS) &&
+                        mp_sums_read(s, &sums, NULL) == 0;
     snprintf(d->kind, sizeof d->kind, "%s", mp_source_kind_name(s));
     snprintf(d->inner, sizeof d->inner, "%s", mp_source_inner_name(s));
     d->compressed = mp_source_compressed(s);

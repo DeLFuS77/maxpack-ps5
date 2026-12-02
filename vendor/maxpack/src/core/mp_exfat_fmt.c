@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "mp_exfat_fmt.h"
+#include "mp_name_tree.h"
 #include "mp_platform.h"
 
 // ---- the up-case table -------------------------------------------------------------------------
@@ -575,73 +576,24 @@ int mp_exfat_utf16(const char *name, size_t len, uint16_t out[255], size_t *n) {
 #define MAX_DEPTH 32u
 #define MAX_FOLDER_BYTES (64ull << 20)
 
-typedef struct {
-    const char *src;     // the input path this node comes from
-    size_t plen;         // the node's path is src[0..plen)
-    size_t nlen;         // the node's name is the last nlen bytes of that
-    uint32_t parent;     // index + 1 of the parent folder, 0 for the root
-    uint32_t depth;      // 1 for the root's children
-    uint32_t nunits;
-    int dir;
-    int dead;
-    uint16_t *key;       // the up-cased name
-} node;
-
-static const char *node_name(const node *n) { return n->src + n->plen - n->nlen; }
-
-typedef struct {
-    mp_exfat_bad *v;
-    size_t n, cap;
-} badlist;
-
-static int bad_add(badlist *b, const char *src, size_t plen, const char *why) {
-    if (b->n == b->cap) {
-        size_t nc = b->cap ? b->cap * 2 : 16;
-        mp_exfat_bad *nv = (mp_exfat_bad *)realloc(b->v, nc * sizeof *nv);
-        if (!nv) return -1;
-        b->v = nv;
-        b->cap = nc;
-    }
-    char *p = (char *)malloc(plen + 2);
-    if (!p) return -1;
-    if (plen == 0) {
-        memcpy(p, "/", 2);  // the root
-    } else {
-        memcpy(p, src, plen);
-        p[plen] = 0;
-    }
-    b->v[b->n].path = p;
-    b->v[b->n].why = why;
-    b->n++;
-    return 0;
-}
-
-static int cmp_paths(const void *a, const void *b) {
-    return strcmp(*(const char *const *)a, *(const char *const *)b);
-}
-
-static int cmp_bad(const void *a, const void *b) {
-    return strcmp(((const mp_exfat_bad *)a)->path, ((const mp_exfat_bad *)b)->path);
-}
-
 // The order of siblings: by parent, then by up-cased name, then by name, folders first.
 static int cmp_nodes(const void *pa, const void *pb) {
-    const node *a = *(const node *const *)pa, *b = *(const node *const *)pb;
+    const mp_nt_node *a = *(const mp_nt_node *const *)pa, *b = *(const mp_nt_node *const *)pb;
     if (a->parent != b->parent) return a->parent < b->parent ? -1 : 1;
-    size_t m = a->nunits < b->nunits ? a->nunits : b->nunits;
+    size_t m = a->nkey < b->nkey ? a->nkey : b->nkey;
     for (size_t i = 0; i < m; i++)
         if (a->key[i] != b->key[i]) return a->key[i] < b->key[i] ? -1 : 1;
-    if (a->nunits != b->nunits) return a->nunits < b->nunits ? -1 : 1;
+    if (a->nkey != b->nkey) return a->nkey < b->nkey ? -1 : 1;
     size_t ml = a->nlen < b->nlen ? a->nlen : b->nlen;
-    int c = memcmp(node_name(a), node_name(b), ml);
+    int c = memcmp(mp_nt_name(a), mp_nt_name(b), ml);
     if (c) return c < 0 ? -1 : 1;
     if (a->nlen != b->nlen) return a->nlen < b->nlen ? -1 : 1;
     if (a->dir != b->dir) return a->dir ? -1 : 1;
     return 0;
 }
 
-static int same_name(const node *a, const node *b) {
-    return a->nlen == b->nlen && memcmp(node_name(a), node_name(b), a->nlen) == 0;
+static int same_name(const mp_nt_node *a, const mp_nt_node *b) {
+    return a->nlen == b->nlen && memcmp(mp_nt_name(a), mp_nt_name(b), a->nlen) == 0;
 }
 
 // The first rule one path breaks in its names, its depth or its length; NULL when none.
@@ -671,11 +623,11 @@ static const char *path_rule(const char *p) {
 
 int mp_exfat_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad, size_t *nbad,
                          mp_err *e) {
-    badlist out = {0};
+    mp_nt_bad out = {0};
     const char **sorted = NULL, **good = NULL;
-    node *nodes = NULL;
-    node **cand = NULL;
-    size_t ngood = 0, nn = 0, ncap = 0;
+    mp_nt_node *nodes = NULL;
+    mp_nt_node **cand = NULL;
+    size_t ngood = 0, nn = 0;
     int rc = -1;
     *bad = NULL;
     *nbad = 0;
@@ -685,80 +637,40 @@ int mp_exfat_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad,
         good = (const char **)malloc(n * sizeof *good);
         if (!sorted || !good) goto oom;
         memcpy(sorted, paths, n * sizeof *sorted);
-        qsort(sorted, n, sizeof *sorted, cmp_paths);
+        mp_nt_sort_paths(sorted, n);
     }
 
     // Per path: its names, its depth and its length.
     for (size_t i = 0; i < n; i++) {
         const char *why = path_rule(sorted[i]);
         if (why) {
-            if (bad_add(&out, sorted[i], strlen(sorted[i]), why)) goto oom;
+            // An empty path is listed as the root, "/", as it always was here.
+            const char *src = sorted[i][0] ? sorted[i] : NULL;
+            if (mp_nt_bad_add(&out, src, strlen(sorted[i]), why)) goto oom;
         } else {
             good[ngood++] = sorted[i];
         }
     }
 
-    // The tree of the good paths. A folder's paths are next to each other in strcmp order, so the
-    // folders of the previous path that this one shares are found on a stack.
-    {
-        uint32_t stack[MAX_DEPTH + 1];
-        size_t stack_len = 0;
-        for (size_t gi = 0; gi < ngood; gi++) {
-            const char *p = good[gi];
-            size_t len = strlen(p);
-            size_t cs[MAX_DEPTH + 2], ce[MAX_DEPTH + 2], m = 0, st = 0;
-            for (size_t i = 0; i <= len; i++) {
-                if (i < len && p[i] != '/') continue;
-                cs[m] = st;
-                ce[m] = i;
-                m++;
-                st = i + 1;
-            }
-            size_t k = 0;
-            while (k < stack_len && k + 1 < m) {
-                const node *sn = &nodes[stack[k] - 1];
-                if (sn->nlen == ce[k] - cs[k] && memcmp(node_name(sn), p + cs[k], sn->nlen) == 0)
-                    k++;
-                else
-                    break;
-            }
-            stack_len = k;
-            for (size_t d = k; d < m; d++) {
-                if (nn == ncap) {
-                    size_t nc = ncap ? ncap * 2 : 64;
-                    node *nv = (node *)realloc(nodes, nc * sizeof *nv);
-                    if (!nv) goto oom;
-                    nodes = nv;
-                    ncap = nc;
-                }
-                node *nd = &nodes[nn];
-                memset(nd, 0, sizeof *nd);
-                nd->src = p;
-                nd->plen = ce[d];
-                nd->nlen = ce[d] - cs[d];
-                nd->parent = d ? stack[d - 1] : 0;
-                nd->depth = (uint32_t)d + 1;
-                nd->dir = d + 1 < m;
-                uint16_t units[255];
-                size_t nu = 0;
-                if (mp_exfat_utf16(p + cs[d], nd->nlen, units, &nu) != 0) goto oom;  // checked above
-                nd->nunits = (uint32_t)nu;
-                nd->key = (uint16_t *)malloc(nu * sizeof(uint16_t) + 1);
-                if (!nd->key) {
-                    nn++;  // so that the cleanup frees what is there
-                    goto oom;
-                }
-                for (size_t j = 0; j < nu; j++) nd->key[j] = mp_exfat_upcase(units[j]);
-                nn++;
-                if (nd->dir) stack[stack_len++] = (uint32_t)nn;
-            }
-        }
-    }
+    // The tree of the good paths.
+    if (mp_nt_build((const char *const *)good, ngood, &nodes, &nn) != 0) goto oom;
 
+    // Each name's up-cased UTF-16, the key exFAT compares names by.
+    for (size_t i = 0; i < nn; i++) {
+        mp_nt_node *nd = &nodes[i];
+        uint16_t units[255];
+        size_t nu = 0;
+        // The names were checked above, so this cannot fail.
+        if (mp_exfat_utf16(mp_nt_name(nd), nd->nlen, units, &nu) != 0) goto oom;
+        nd->nkey = (uint32_t)nu;
+        nd->key = (uint16_t *)malloc(nu * sizeof(uint16_t) + 1);
+        if (!nd->key) goto oom;
+        for (size_t j = 0; j < nu; j++) nd->key[j] = mp_exfat_upcase(units[j]);
+    }
     // The rules among siblings, one level at a time so that what is under a refused folder is not
     // judged. A folder is listed by its own path, a file by its own.
     if (nn) {
-        cand = (node **)malloc(nn * sizeof *cand);
+        cand = (mp_nt_node **)malloc(nn * sizeof *cand);
         if (!cand) goto oom;
         uint16_t sums_units[16];
         size_t sums_n = 0;
@@ -767,16 +679,7 @@ int mp_exfat_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad,
 
         int root_dead = 0;
         for (uint32_t depth = 1; depth <= MAX_DEPTH + 1 && !root_dead; depth++) {
-            size_t nc = 0;
-            for (size_t i = 0; i < nn; i++) {
-                node *nd = &nodes[i];
-                if (nd->depth != depth || nd->dead) continue;
-                if (nd->parent && nodes[nd->parent - 1].dead) {
-                    nd->dead = 1;
-                    continue;
-                }
-                cand[nc++] = nd;
-            }
+            size_t nc = mp_nt_level(nodes, nn, depth, cand);
             if (!nc) break;
             qsort(cand, nc, sizeof *cand, cmp_nodes);
             for (size_t gs = 0; gs < nc;) {
@@ -785,23 +688,23 @@ int mp_exfat_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad,
                 uint32_t parent = cand[gs]->parent;
                 if (parent == 0) {
                     for (size_t i = gs; i < ge; i++) {
-                        node *c = cand[i];
-                        if (!c->dir && c->nunits == sums_n &&
+                        mp_nt_node *c = cand[i];
+                        if (!c->dir && c->nkey == sums_n &&
                             memcmp(c->key, sums_units, sums_n * sizeof(uint16_t)) == 0) {
-                            if (bad_add(&out, c->src, c->plen, "reserved")) goto oom;
+                            if (mp_nt_bad_add(&out, c->src, c->plen, "reserved")) goto oom;
                             c->dead = 1;
                         }
                     }
                 }
-                node *surv = NULL;
+                mp_nt_node *surv = NULL;
                 for (size_t i = gs; i < ge; i++) {
-                    node *c = cand[i];
+                    mp_nt_node *c = cand[i];
                     if (c->dead) continue;
-                    if (surv && surv->nunits == c->nunits &&
-                        memcmp(surv->key, c->key, c->nunits * sizeof(uint16_t)) == 0) {
+                    if (surv && surv->nkey == c->nkey &&
+                        memcmp(surv->key, c->key, c->nkey * sizeof(uint16_t)) == 0) {
                         const char *why = "case_clash";
                         if (same_name(surv, c) && surv->dir && !c->dir) why = "file_and_folder";
-                        if (bad_add(&out, c->src, c->plen, why)) goto oom;
+                        if (mp_nt_bad_add(&out, c->src, c->plen, why)) goto oom;
                         c->dead = 1;
                     } else {
                         surv = c;
@@ -812,14 +715,14 @@ int mp_exfat_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad,
                 // folder keeps one unused slot at its end.
                 unsigned long long bytes = parent == 0 ? 96 + 32 : 32;
                 for (size_t i = gs; i < ge; i++)
-                    if (!cand[i]->dead) bytes += 32ull * (2 + (cand[i]->nunits + 14) / 15);
+                    if (!cand[i]->dead) bytes += 32ull * (2 + (cand[i]->nkey + 14) / 15);
                 if (bytes > MAX_FOLDER_BYTES) {
                     if (parent == 0) {
-                        if (bad_add(&out, "", 0, "folder_too_big")) goto oom;
+                        if (mp_nt_bad_add(&out, NULL, 0, "folder_too_big")) goto oom;
                         root_dead = 1;
                     } else {
-                        node *pn = &nodes[parent - 1];
-                        if (bad_add(&out, pn->src, pn->plen, "folder_too_big")) goto oom;
+                        mp_nt_node *pn = &nodes[parent - 1];
+                        if (mp_nt_bad_add(&out, pn->src, pn->plen, "folder_too_big")) goto oom;
                         pn->dead = 1;
                     }
                 }
@@ -828,11 +731,7 @@ int mp_exfat_check_names(const char *const *paths, size_t n, mp_exfat_bad **bad,
         }
     }
 
-    if (out.n) qsort(out.v, out.n, sizeof *out.v, cmp_bad);
-    *bad = out.v;
-    *nbad = out.n;
-    out.v = NULL;
-    out.n = 0;
+    mp_nt_bad_take(&out, bad, nbad);
     rc = 0;
     goto done;
 
@@ -840,8 +739,7 @@ oom:
     mp_err_set(e, "out of memory");
     rc = -1;
 done:
-    for (size_t i = 0; i < nn; i++) free(nodes[i].key);
-    free(nodes);
+    mp_nt_free(nodes, nn);
     free(cand);
     free(sorted);
     free(good);

@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The quick verify of a MaxPack image against its maxpack.sums (see mp_maximg.h), apart from the layout
 // check of each kind: maxpack.sums read, every file it lists read once and hashed, then the files of the image
-// it does not list. Serves .exfat and .ffpkg images alike. MaxPack for the console builds this file too: no
-// global state (not mp_cancel_check, not mp_parallel) and no OS call outside mp_platform.h.
+// it does not list. Serves every kind of MaxPack image alike, and tells every kind of image apart. MaxPack for the
+// console builds this file too: no global state (not mp_cancel_check, not mp_parallel) and no OS call outside
+// mp_platform.h.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "mp_exfat.h"
 #include "mp_exfat_fmt.h"
+#include "mp_ffpfs.h"
 #include "mp_ffpkg.h"
 #include "mp_hash.h"
 #include "mp_maximg.h"
+#include "mp_pfs_fmt.h"
 #include "mp_source_impl.h"
 #include "mp_sums.h"
 #include "mp_ufs2_fmt.h"
@@ -171,26 +174,125 @@ int mp_maximg_verify_source(mp_source *src, const char *path, const mp_qv_progre
     return rc;
 }
 
+// ---- a PFS container, told from the outer image alone -------------------------------------------------------
+
+#define PFS_INODE 0xA8u   // an unsigned 32-bit inode
+#define PFS_DIR_MAX (1u << 20)
+
+// The bytes of the folder whose inode is di (at most PFS_DIR_MAX, malloc'd, *len), or NULL.
+static uint8_t *pfs_dir(mp_image *img, uint32_t bs, const uint8_t *di, uint64_t *len) {
+    uint64_t size = rd64(di + 0x08), db0 = rd32(di + 0x64);
+    size_t got = 0;
+    if ((rd32(di) & 0xF000u) != 0x4000u || size == 0 || size > PFS_DIR_MAX) return NULL;
+    uint8_t *d = malloc((size_t)size);
+    if (d && (mp_image_pread(img, d, (size_t)size, db0 * bs, &got, NULL) != 0 || got != size)) {
+        free(d);
+        d = NULL;
+    }
+    *len = size;
+    return d;
+}
+
+// The entries of a folder's bytes but "." and "..": how many (up to 2), and the first one's inode and type.
+static int pfs_entries(const uint8_t *d, uint64_t len, const char *only, uint32_t *ino, int32_t *type) {
+    int n = 0;
+    for (uint64_t at = 0; at + 16 <= len && n < 2;) {
+        uint32_t namelen = rd32(d + at + 8), size = rd32(d + at + 12);
+        int32_t t = (int32_t)rd32(d + at + 4);
+        if (size < 17 || size % 8 || namelen + 16 > size || size > len - at) break;   // the end, or damage
+        const uint8_t *e = d + at;
+        at += size;
+        if (t == 4 || t == 5) continue;
+        if (only && (namelen != strlen(only) || memcmp(e + 16, only, namelen) != 0)) continue;
+        if (n++ == 0) {
+            *ino = rd32(e);
+            *type = t;
+        }
+    }
+    return n;
+}
+
+// 1 when the PFS image at path is a container: its uroot holds one file, a PFSC stream or (stored as is) an
+// image by its signature. Only the outer image's header, inode table and two folders are read.
+static int pfs_container(const char *path) {
+    mp_image *img = NULL;
+    if (mp_image_open_file(path, &img, NULL) != 0) return 0;
+    uint8_t h[0x50], *sr = NULL, *ur = NULL, *it = NULL;
+    size_t got = 0;
+    int yes = 0;
+    uint32_t bs = 0, uroot = 0, file = 0;
+    int32_t type = 0;
+    uint64_t len = 0, ninodes = 0;
+    if (mp_image_pread(img, h, sizeof h, 0, &got, NULL) != 0 || got != sizeof h) goto done;
+    bs = rd32(h + 0x20);   // a power of two from 4096 (mp_pfs_is_image)
+    ninodes = rd64(h + 0x30);
+    uint64_t itab = rd64(h + 0x40), ipb = bs / PFS_INODE;
+    // The table must hold every inode the header counts: an index is then always inside the bytes read. Its blocks
+    // are bounded before itab * bs is taken, so that the product cannot wrap (nor db0 * bs below: 2^32 x 2^20).
+    if (ninodes == 0 || itab > (64u << 20) / bs || itab > img->size / bs ||
+        itab < ninodes / ipb + (ninodes % ipb != 0) || itab > ninodes / ipb + 1)
+        goto done;
+    if (!(it = malloc((size_t)(itab * bs))) || mp_image_pread(img, it, (size_t)(itab * bs), bs, &got, NULL) != 0 ||
+        got != itab * bs)
+        goto done;
+#define INO(i) (it + ((i) / ipb) * bs + ((i) % ipb) * PFS_INODE)
+    uint64_t root = rd64(h + 0x48);
+    if (root >= ninodes || !(sr = pfs_dir(img, bs, INO(root), &len))) goto done;
+    if (pfs_entries(sr, len, "uroot", &uroot, &type) < 1 || type != 3 || uroot >= ninodes) goto done;
+    if (!(ur = pfs_dir(img, bs, INO(uroot), &len))) goto done;
+    if (pfs_entries(ur, len, NULL, &file, &type) != 1 || type != 2 || file >= ninodes) goto done;
+    const uint8_t *di = INO(file);
+#undef INO
+    uint64_t size = rd64(di + 0x08), db0 = rd32(di + 0x64), size2 = rd64(di + 0x10);
+    if (db0 * bs > img->size || size > img->size - db0 * bs || size < 4) goto done;
+    if (rd32(di + 0x04) & 0x1u) {   // compressed: a PFSC stream
+        uint8_t m[4];
+        yes = mp_image_pread(img, m, 4, db0 * bs, &got, NULL) == 0 && got == 4 && !memcmp(m, "PFSC", 4) && size2;
+        goto done;
+    }
+    mp_image *view = NULL;
+    mp_image_type t = MP_IMG_UNKNOWN;
+    mp_image *outer = img;
+    img = NULL;
+    if (mp_image_slice(outer, db0 * bs, size, path, &view, NULL) != 0) goto done;   // takes outer
+    yes = mp_image_probe(view, &t, NULL) == 0 && (t == MP_IMG_EXFAT || t == MP_IMG_UFS2 || t == MP_IMG_PFS);
+    mp_image_close(view);
+done:
+    free(sr);
+    free(ur);
+    free(it);
+    mp_image_close(img);
+    return yes;
+}
+
 int mp_maximg_kind_of(const char *path) {
     if (mp_exfat_is_image(path)) return MP_MAXIMG_EXFAT;
     if (mp_ufs2_is_image(path)) return MP_MAXIMG_FFPKG;
-    return MP_MAXIMG_NONE;
+    if (!mp_pfs_is_image(path)) return MP_MAXIMG_NONE;
+    return pfs_container(path) ? MP_MAXIMG_FFPFSC : MP_MAXIMG_FFPFS;
 }
 
 const char *mp_maximg_ext(int kind) {
-    return kind == MP_MAXIMG_EXFAT ? ".exfat" : kind == MP_MAXIMG_FFPKG ? ".ffpkg" : "";
+    switch (kind) {
+    case MP_MAXIMG_EXFAT: return ".exfat";
+    case MP_MAXIMG_FFPKG: return ".ffpkg";
+    case MP_MAXIMG_FFPFS: return ".ffpfs";
+    case MP_MAXIMG_FFPFSC: return ".ffpfsc";
+    default: return "";
+    }
 }
 
 int mp_maximg_open(const char *path, int kind, mp_source **out, mp_err *e) {
     *out = NULL;
     if (kind == MP_MAXIMG_EXFAT) return mp_exfat_open(path, out, e);
-    if (kind != MP_MAXIMG_FFPKG) {
-        mp_err_set(e, "%s is not an .exfat or .ffpkg image", path);
+    if (kind != MP_MAXIMG_FFPKG && kind != MP_MAXIMG_FFPFS && kind != MP_MAXIMG_FFPFSC) {
+        mp_err_set(e, "%s is not an .exfat, .ffpkg, .ffpfs or .ffpfsc image", path);
         return -1;
     }
     mp_image *img = NULL;
     if (mp_image_open_file(path, &img, e) != 0) return -1;
-    return mp_ufs2_open_image(img, out, e);   // takes img, closed on failure too
+    // the readers take img, closed on failure too; a container is opened through to the image it holds
+    return kind == MP_MAXIMG_FFPKG ? mp_ufs2_open_image(img, out, e) : mp_pfs_open_image(img, 1, out, e);
 }
 
 int mp_maximg_has_sums(const char *path) {
@@ -204,12 +306,37 @@ int mp_maximg_has_sums(const char *path) {
     return has ? kind : 0;
 }
 
+int mp_maximg_verify_laid_out(const char *path, int kind, int (*layout)(const char *path, mp_err *e),
+                              const mp_qv_progress *progress, const mp_qv_cancel *cancel, mp_qv_report *report,
+                              mp_err *e) {
+    memset(report, 0, sizeof *report);
+    if (layout(path, e) != 0) {
+        // a layout MaxPack does not write is no damage when the image is another tool's: it has no maxpack.sums
+        mp_source *o = NULL;
+        mp_err oe = {{0}};
+        int foreign = mp_maximg_open(path, kind, &o, &oe) == 0 && mp_source_find(o, MP_EXFAT_SUMS) < 0;
+        if (o) mp_source_close(o);
+        if (!foreign) return MP_QV_ERROR;
+        mp_err_set(e, "%s cannot be verified: it was not made by MaxPack (it has no %s)", path, MP_EXFAT_SUMS);
+        return MP_QV_NOT_MAXPACK;
+    }
+    mp_source *src = NULL;
+    if (mp_maximg_open(path, kind, &src, e) != 0) return MP_QV_ERROR;
+    int rc = mp_maximg_verify_source(src, path, progress, cancel, report, e);
+    mp_source_close(src);
+    return rc;
+}
+
 int mp_maximg_verify_quick(const char *path, const mp_qv_progress *progress, const mp_qv_cancel *cancel,
                            mp_qv_report *report, mp_err *e) {
-    int kind = mp_maximg_kind_of(path);
-    if (kind == MP_MAXIMG_EXFAT) return mp_exfat_verify_quick(path, progress, cancel, report, e);
-    if (kind == MP_MAXIMG_FFPKG) return mp_ffpkg_verify_quick(path, progress, cancel, report, e);
+    switch (mp_maximg_kind_of(path)) {
+    case MP_MAXIMG_EXFAT: return mp_exfat_verify_quick(path, progress, cancel, report, e);
+    case MP_MAXIMG_FFPKG: return mp_ffpkg_verify_quick(path, progress, cancel, report, e);
+    case MP_MAXIMG_FFPFS: return mp_ffpfs_verify_quick(path, progress, cancel, report, e);
+    case MP_MAXIMG_FFPFSC: return mp_ffpfsc_verify_quick(path, progress, cancel, report, e);
+    default: break;
+    }
     memset(report, 0, sizeof *report);
-    mp_err_set(e, "%s is not an .exfat or .ffpkg image", path);
+    mp_err_set(e, "%s is not an .exfat, .ffpkg, .ffpfs or .ffpfsc image", path);
     return MP_QV_ERROR;
 }

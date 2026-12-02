@@ -17,6 +17,7 @@ struct mp_source {
     mp_source_kind kind;    // of the file opened
     mp_source_kind inner;   // of the image whose files these are (0 = kind)
     int container;          // kind is a PFS image that holds the image `inner`
+    int levels;             // the containers around the image whose files these are (0: none)
     int compressed;         // reads decompress PFSC blocks
     int dlc_package;        // a package of additional content (CNT content type 0x21)
     unsigned readers;       // reading threads it can keep busy (0: by its kind, see mp_source_readers)

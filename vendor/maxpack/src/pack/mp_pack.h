@@ -63,10 +63,13 @@ typedef struct mp_pack_manifest {
 void mp_pack_manifest_free(mp_pack_manifest *m);
 
 // What an output will get, told before the first file (an .exfat image lays itself out from it).
+// mtime is the file's date, for an output that lays its inodes out at plan (the .ffpfsc, which refuses a file of
+// another date); the other outputs ignore it, and 0 is fine for them.
 typedef struct {
     const char *path;
     int role;
     uint64_t size_max;   // its size; for MP_ROLE_ZPK_INDEX, an upper bound
+    int64_t mtime;
 } mp_plan_file;
 
 typedef struct {
@@ -128,6 +131,9 @@ int mp_pack_already_packed(const char *path);
 // Copies file i of src to out as rel, with that role, in pieces through buf (4 MiB), and gives its SHA-256.
 int mp_pack_copy_file(mp_source *src, size_t i, const char *rel, int role, mp_pack_out *out, uint8_t *buf,
                       uint8_t sha[32], mp_progress *prog, mp_err *e);
+// The same with the date mtime given to the output instead of the source's.
+int mp_pack_copy_file_as(mp_source *src, size_t i, const char *rel, int role, int64_t mtime, mp_pack_out *out,
+                         uint8_t *buf, uint8_t sha[32], mp_progress *prog, mp_err *e);
 // Writes the n bytes of p to out as rel.
 int mp_pack_put_buffer(mp_pack_out *out, const char *rel, int role, const uint8_t *p, size_t n, int64_t mtime,
                        mp_err *e);

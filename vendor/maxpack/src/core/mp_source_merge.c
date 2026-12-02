@@ -148,6 +148,7 @@ int mp_source_merge(mp_source *base, mp_source *const *parts, const char *const 
     s->kind = base->kind;
     s->inner = base->inner;
     s->container = base->container;
+    s->levels = base->levels;
     s->compressed = base->compressed;
     s->dlc_package = base->dlc_package;
     s->readers = readers;

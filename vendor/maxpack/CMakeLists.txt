@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
-project(maxpack VERSION 1.3.0 LANGUAGES C)
+project(maxpack VERSION 1.4.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -194,6 +194,10 @@ if(MAXPACK_BUILD_TESTS)
   set_tests_properties(test_source_exfat PROPERTIES TIMEOUT 10)
   mp_add_test(test_exfat_fmt)
   mp_add_test(test_ufs2_fmt IMAGES)
+  mp_add_test(test_pfs_fmt IMAGES)
+  # the PFSC encoder of .ffpfsc (streams in tmp/pfsc_enc, one of 9,000 blocks)
+  mp_add_test(test_pfsc_enc)
+  set_tests_properties(test_pfsc_enc PROPERTIES TIMEOUT 600)
   mp_add_test(test_sums FIXTURES)
   # the images it writes stay in tmp/exfat_write for the fsck test
   mp_add_test(test_exfat_write)
@@ -203,12 +207,26 @@ if(MAXPACK_BUILD_TESTS)
   # double-indirect block)
   mp_add_test(test_ffpkg_write FIXTURES)
   set_tests_properties(test_ffpkg_write PROPERTIES TIMEOUT 600 FIXTURES_SETUP ffpkg_write)
+  # the .ffpfs images it writes stay in tmp/pfs_write for the PFS reference tests (damaged copies go
+  # to tmp/pfs_damage)
+  mp_add_test(test_ffpfs_write IMAGES)
+  set_tests_properties(test_ffpfs_write PROPERTIES TIMEOUT 600 FIXTURES_SETUP pfs_write)
+  # the .ffpfsc images it writes stay in tmp/pfs_write too (the damaged copies and the 600 MiB one go to
+  # tmp/pfs_damage)
+  mp_add_test(test_ffpfsc_write FIXTURES)
+  set_tests_properties(test_ffpfsc_write PROPERTIES TIMEOUT 900 FIXTURES_SETUP pfs_write)
   mp_add_test(test_maximg IMAGES)
   # the quick verify of a .ffpkg and the read-back after writing it (the images of other tools are fixtures)
   mp_add_test(test_ffpkg_verify IMAGES)
+  # the quick verify of .ffpfs and .ffpfsc (images in tmp/pfs_verify)
+  mp_add_test(test_pfs_verify IMAGES)
   # pack into an .ffpkg image, from a dump, with its DLC and packed again (the DLC fixtures are packages)
   mp_add_test(test_ffpkg_pack FPKG)
   set_tests_properties(test_ffpkg_pack PROPERTIES TIMEOUT 600)
+  # pack into an .ffpfs (as an .exfat, with its DLC) and into an .ffpfsc (the dump's own files from a dump, a .p5z or a
+  # MaxPack image), and both packed again (the DLC fixtures are packages)
+  mp_add_test(test_pfs_pack FPKG)
+  set_tests_properties(test_pfs_pack PROPERTIES TIMEOUT 900)
   # pack into an .exfat image, from a dump, with its DLC and from an image (the DLC fixtures are packages)
   mp_add_test(test_exfat_pack FPKG)
   set_tests_properties(test_exfat_pack PROPERTIES TIMEOUT 600)
@@ -219,12 +237,20 @@ if(MAXPACK_BUILD_TESTS)
   # .ffpkg is a fixture of the images)
   mp_add_test(test_ffpkg_convert FPKG)
   set_tests_properties(test_ffpkg_convert PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED "exfat;images;fpkg")
+  # a .p5z into an .ffpfs, and a MaxPack .exfat, .ffpkg or .ffpfs into another of these kinds, nothing compressed
+  # again; a MaxPack .ffpfsc packed from its original files
+  mp_add_test(test_ffpfs_convert FPKG)
+  set_tests_properties(test_ffpfs_convert PROPERTIES TIMEOUT 600)
   # verify, unpack --original and info of an .exfat image, through its maxpack.sums
   mp_add_test(test_exfat_read FIXTURES)
   set_tests_properties(test_exfat_read PROPERTIES TIMEOUT 600)
   # verify, unpack --original and info of a MaxPack .ffpkg (the images of other tools are fixtures)
   mp_add_test(test_ffpkg_read IMAGES)
   set_tests_properties(test_ffpkg_read PROPERTIES TIMEOUT 600)
+  # a MaxPack .ffpfs and .ffpfsc read through maxpack.sums: verify, the original dump, describe and info (the
+  # images of other tools are fixtures)
+  mp_add_test(test_pfs_read IMAGES)
+  set_tests_properties(test_pfs_read PROPERTIES TIMEOUT 600)
   mp_add_test(test_source_images IMAGES)
   set_tests_properties(test_source_images PROPERTIES TIMEOUT 300)
   mp_add_test(test_source_fpkg FPKG)
@@ -328,6 +354,11 @@ if(MAXPACK_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_ffpkg_cli.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
     ${MP_TEST_TMP}/ffpkg_cli)
   set_tests_properties(test_ffpkg_cli PROPERTIES FIXTURES_REQUIRED "exfat;images" TIMEOUT 300)
+  # pack --ffpfs and pack --ffpfsc from the command line (tests/tools/test_pfs_cli.py)
+  add_test(NAME test_pfs_cli COMMAND ${Python3_EXECUTABLE} -I
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_pfs_cli.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
+    ${MP_TEST_TMP}/pfs_cli)
+  set_tests_properties(test_pfs_cli PROPERTIES FIXTURES_REQUIRED "exfat;images" TIMEOUT 600)
   # the exFAT images through fsck.exfat -n (Linux) or fsck_exfat -n (macOS), and with MP_MOUNT_EXFAT=1
   # a read-only kernel mount; skipped without the tool unless MP_REQUIRE_FSCK=1 (tests/tools/test_exfat_fsck.py)
   add_test(NAME test_exfat_fsck COMMAND ${Python3_EXECUTABLE} -I
@@ -341,6 +372,19 @@ if(MAXPACK_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_ffpkg_fsck.py $<TARGET_FILE:maxpack>
     $<TARGET_FILE:mp_ufs2geom> ${MP_FIXTURES_DIR} ${MP_TEST_TMP})
   set_tests_properties(test_ffpkg_fsck PROPERTIES FIXTURES_REQUIRED "exfat;images;ffpkg_write" TIMEOUT 600)
+  # the .ffpfs and .ffpfsc images (made with the CLI, and those left in tmp/pfs_write) through tools/pfs_ref.py,
+  # a PFS reader that shares no code with the engine, against their maxpack.sums; MkPFS's images against the
+  # engine's read (mp_cat, next to maxpack)
+  add_test(NAME test_pfs_ref COMMAND ${Python3_EXECUTABLE} -I
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_pfs_ref.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
+    ${MP_TEST_TMP})
+  set_tests_properties(test_pfs_ref PROPERTIES FIXTURES_REQUIRED "exfat;images;pfs_write" TIMEOUT 600)
+  # the same images through MkPFS 1.1.0's verify and unpack; skipped without mkpfs on PATH unless
+  # MP_REQUIRE_MKPFS=1 (the CI's linux job installs it in a venv of its own)
+  add_test(NAME test_pfs_mkpfs COMMAND ${Python3_EXECUTABLE} -I
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_pfs_mkpfs.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}
+    ${MP_TEST_TMP})
+  set_tests_properties(test_pfs_mkpfs PROPERTIES FIXTURES_REQUIRED "exfat;images;pfs_write" TIMEOUT 900)
   # maxpack send against a fake MaxPack for the console (tests/tools/test_send.py)
   add_test(NAME test_send COMMAND ${Python3_EXECUTABLE} -I
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_send.py $<TARGET_FILE:maxpack> ${MP_FIXTURES_DIR}

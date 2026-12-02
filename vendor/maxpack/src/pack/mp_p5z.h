@@ -30,6 +30,8 @@ int mp_pack_out_p5z_too_big(const mp_pack_out *out);
 // ---- Reading (Task 7) -------------------------------------------------------------------
 
 typedef struct mp_p5z mp_p5z;
+// 1 when path is a file that starts as a .p5z does (MAXPKP5Z), whatever its name; else 0.
+int mp_p5z_is_file(const char *path);
 int mp_p5z_open(const char *path, mp_p5z **out, mp_err *e);
 // mp_p5z_open with flags: MP_P5Z_OPEN_V1 refuses a .p5z that grew (index version 2), for a reader that
 // takes only what a fresh pack writes (the installer, which leaves the packs as a folder).

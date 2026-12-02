@@ -476,6 +476,7 @@ static int open_inner(pfs *x, int depth, mp_source **out, mp_err *e) {
     if (!s->container) s->inner = s->kind;
     s->kind = MP_SRC_PFS;
     s->container = 1;
+    s->levels++;   // this container around the inner one's
     *out = s;
     return 1;
 }

@@ -250,45 +250,8 @@ static int stream(xout *x, fmap *m, uint64_t pos, const uint8_t *p, size_t n, mp
 
 // ---- plan ---------------------------------------------------------------------------------------------------
 
-// Says each refused name on stderr and all of them in e (as many as fit).
-static int refuse_names(xout *x, mp_exfat_bad *bad, size_t nbad, mp_err *e) {
-    x->code = "bad_names";
-    return mp_maximg_refuse_names(bad, nbad, "a UFS2", e);
-}
-
-// 1. The names: those of the plan's files and of every volume it may have, all at once.
-static int check_names(xout *x, const mp_pack_plan *p, mp_err *e) {
-    size_t n = p->nfiles + x->volumes_max;
-    const char **paths = malloc((n ? n : 1) * sizeof *paths);
-    if (!paths) return oom(e);
-    for (size_t i = 0; i < p->nfiles; i++) paths[i] = p->files[i].path;
-    for (uint32_t v = 0; v < x->volumes_max; v++) paths[p->nfiles + v] = x->vols[v].name;
-    mp_exfat_bad *bad = NULL;
-    size_t nbad = 0;
-    int rc = mp_ufs2_check_names(paths, n, &bad, &nbad, e);
-    free(paths);
-    if (rc != 0) return -1;
-    rc = nbad ? refuse_names(x, bad, nbad, e) : 0;
-    mp_exfat_bad_free(bad, nbad);
-    return rc;
-}
-
-// 2. A game: eboot.bin and sce_sys/param.json at the root (UFS2 names are case-sensitive).
-static int check_game(xout *x, const mp_pack_plan *p, mp_err *e) {
-    int eboot = 0, param = 0;
-    for (size_t i = 0; i < p->nfiles; i++) {
-        eboot |= !strcmp(p->files[i].path, "eboot.bin");
-        param |= !strcmp(p->files[i].path, "sce_sys/param.json");
-    }
-    if (eboot && param) return 0;
-    if (!eboot && !param)
-        mp_err_set(e, "not a game: it has neither eboot.bin nor sce_sys/param.json");
-    else
-        mp_err_set(e, "not a game: it has no %s", eboot ? "sce_sys/param.json" : "eboot.bin");
-    x->code = "not_a_game";
-    return -1;
-}
-
+// 1. The names: those of the plan's files and of every volume it may have, all at once. 2. A game: eboot.bin
+// and sce_sys/param.json at the root (UFS2 names are case-sensitive).
 typedef struct {
     const char *p;
     size_t len;
@@ -333,7 +296,6 @@ static ffile *find_file(const xout *x, const char *path) {
 
 // The basics of the plan: the volumes and their names.
 static int take_plan(xout *x, const mp_pack_plan *p, mp_err *e) {
-    if (mp_maximg_plan_ok(p, e) != 0) return -1;
     x->volumes_max = p->volumes_max;
     x->volume_bytes_max = p->volume_bytes_max;
     x->gen_mtime = p->gen_mtime;
@@ -572,20 +534,18 @@ int mp_ffpkg_bound(const mp_pack_plan *p, uint64_t *frags, mp_err *e) {
     *frags = 0;
     xout *x = calloc(1, sizeof *x);
     if (!x) return oom(e);
-    int rc = take_plan(x, p, e) == 0 && build_tree(x, p, e) == 0 && bound_of(x, frags, e) == 0 ? 0 : -1;
+    int rc = mp_maximg_plan_ok(p, e) == 0 && take_plan(x, p, e) == 0 && build_tree(x, p, e) == 0 &&
+                     bound_of(x, frags, e) == 0
+                 ? 0
+                 : -1;
     x_free(x);
     return rc;
 }
 
 static int x_plan(void *ctx, const mp_pack_plan *p, mp_err *e) {
     xout *x = ctx;
-    if (x->planned) {
-        mp_err_set(e, "the image is planned already");
-        return -1;
-    }
-    x->planned = 1;
-    if (take_plan(x, p, e) != 0 || check_names(x, p, e) != 0 || check_game(x, p, e) != 0 ||
-        build_tree(x, p, e) != 0)
+    if (mp_maximg_plan_checks(&x->planned, p, mp_ufs2_check_names, "a UFS2", 0, &x->code, e) != 0 ||
+        take_plan(x, p, e) != 0 || build_tree(x, p, e) != 0)
         return -1;
     uint64_t u = 0;
     if (bound_of(x, &u, e) != 0) return -1;
@@ -697,13 +657,7 @@ static int x_end(void *ctx, const uint8_t sha[32], mp_err *e) {
 }
 
 static int volumes_room(xout *x, uint64_t n, mp_err *e) {
-    if (n > x->volume_bytes_max - x->volume_bytes) {
-        mp_err_set(e, "the volumes are larger than planned (%llu bytes at most)",
-                   (unsigned long long)x->volume_bytes_max);
-        return -1;
-    }
-    x->volume_bytes += n;
-    return 0;
+    return mp_maximg_volumes_room(&x->volume_bytes, x->volume_bytes_max, n, e);
 }
 
 static int v_begin(void *ctx, uint32_t vol, mp_err *e) {
@@ -1083,6 +1037,11 @@ done:
     return rc;
 }
 
+static int layout_of(const char *path, mp_err *e) {
+    mp_ffpkg_layout l;
+    return mp_ffpkg_check_layout(path, &l, e);
+}
+
 static int x_finish(void *ctx, const mp_pack_manifest *m, mp_err *e) {
     xout *x = ctx;
     if (ready(x, e) != 0) return -1;
@@ -1095,17 +1054,7 @@ static int x_finish(void *ctx, const mp_pack_manifest *m, mp_err *e) {
             mp_err_set(e, "%s was planned but not written", x->files[i].path);
             return -1;
         }
-    // 1. Every loose original is in the image with its bytes.
-    for (size_t i = 0; i < m->n; i++) {
-        const mp_manifest_entry *o = &m->v[i];
-        if (o->flags & (MP_MANIFEST_PACKED | MP_MANIFEST_REPLACED)) continue;
-        const ffile *f = o->path ? find_file(x, o->path) : NULL;
-        if (!f || f->size != o->size || memcmp(f->sha, o->sha, 32) != 0) {
-            mp_err_set(e, "the image lacks the loose file %s", o->path ? o->path : "");
-            return -1;
-        }
-    }
-    // 2. maxpack.sums, last.
+    // 1 and 2. maxpack.sums of the files and volumes written (every loose original among them), last.
     size_t ns = x->nfiles + x->nvol;
     mp_sums_stored *st = malloc((ns ? ns : 1) * sizeof *st);
     if (!st) return oom(e);
@@ -1119,18 +1068,9 @@ static int x_finish(void *ctx, const mp_pack_manifest *m, mp_err *e) {
         *r = (mp_sums_stored){x->vols[v].name, x->vols[v].size, x->gen_mtime, {0}, MP_SUMS_VOLUME};
         memcpy(r->sha, x->vols[v].sha, 32);
     }
-    mp_sums s;
-    memset(&s, 0, sizeof s);
-    s.man = *m;
-    if (!x->nvol) {   // an image without packs: level 0 and an archive_id of zeros, whatever the manifest says
-        s.man.level = 0;
-        memset(s.man.archive_id, 0, sizeof s.man.archive_id);
-    }
-    s.stored = st;
-    s.nstored = ns;
     char *text = NULL;
     size_t len = 0;
-    int rc = mp_sums_write(&s, &text, &len, e);
+    int rc = mp_maximg_sums_text(m, st, x->nfiles, x->nvol, &text, &len, e);
     free(st);
     if (rc != 0) return -1;
     uint8_t *used = NULL, *blk = NULL;
@@ -1209,33 +1149,9 @@ static int x_finish(void *ctx, const mp_pack_manifest *m, mp_err *e) {
     x->f = NULL;
     if (mp_wfile_close(f, e) != 0) goto done;
     // 7. The read-back: the image as it lies on disk is checked as verify --quick would, before it is called done.
-    {
-        mp_ffpkg_layout lay;
-        mp_qv_report rep;
-        mp_err ve = {{0}};
-        char buf[600];
-        int vr = mp_ffpkg_check_layout(x->path, &lay, &ve);
-        if (vr == 0) {
-            vr = mp_ffpkg_verify_quick(x->path, &x->opts.verify_progress, &x->opts.verify_cancel, &rep, &ve);
-            if (vr == MP_QV_CHECKED && !rep.ok && rep.nlisted) {
-                snprintf(buf, sizeof buf, "%s: %s%s", rep.bad[0].path, rep.bad[0].why, rep.nbad > 1 ? " and more" : "");
-                snprintf(ve.msg, sizeof ve.msg, "%s", buf);
-            }
-            int cancelled = vr == MP_QV_CANCELLED;
-            vr = vr == MP_QV_CHECKED && rep.ok ? 0 : -1;
-            mp_qv_report_free(&rep);
-            if (cancelled) {   // a cancel, as any pack's: no image, and no word that it was bad
-                mp_err_set(e, "cancelled");
-                goto done;
-            }
-        }
-        if (vr != 0) {
-            mp_err_set(e, "the image does not read back as it was written: %s: %s", x->path,
-                       ve.msg[0] ? ve.msg : "it does not match maxpack.sums");
-            x->code = "verify_failed";
-            goto done;
-        }
-    }
+    if (mp_maximg_read_back(x->path, layout_of, mp_ffpkg_verify_quick, &x->opts.verify_progress,
+                            &x->opts.verify_cancel, &x->code, e) != 0)
+        goto done;
     x->finished = 1;
     rc = 0;
 done:

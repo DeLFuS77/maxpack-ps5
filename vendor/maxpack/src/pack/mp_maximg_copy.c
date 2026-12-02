@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A MaxPack image into the other kind (an .exfat into an .ffpkg, or back) with nothing compressed again: its
-// files and volumes copied as they are, each one hashed on the way and checked against the image's maxpack.sums,
-// so a file damaged in the source is never vouched for by the new image's. The PC's only (mp_cancel_check,
-// mp_progress); see mp_maximg.h.
+// A MaxPack image into another kind (an .exfat, an .ffpkg or an .ffpfs into another of these) with nothing
+// compressed again: its files and volumes copied as they are, each one hashed on the way and checked against the
+// image's maxpack.sums, so a file damaged in the source is never vouched for by the new image's. The PC's only
+// (mp_cancel_check, mp_progress); see mp_maximg.h.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

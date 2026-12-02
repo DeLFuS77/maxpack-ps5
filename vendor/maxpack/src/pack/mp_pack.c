@@ -65,8 +65,13 @@ int mp_pack_already_packed(const char *path) {
 
 int mp_pack_copy_file(mp_source *src, size_t i, const char *rel, int role, mp_pack_out *out, uint8_t *buf,
                       uint8_t sha[32], mp_progress *prog, mp_err *e) {
+    return mp_pack_copy_file_as(src, i, rel, role, mp_source_entry(src, i)->mtime, out, buf, sha, prog, e);
+}
+
+int mp_pack_copy_file_as(mp_source *src, size_t i, const char *rel, int role, int64_t mtime, mp_pack_out *out,
+                         uint8_t *buf, uint8_t sha[32], mp_progress *prog, mp_err *e) {
     const mp_entry *en = mp_source_entry(src, i);
-    if (out->file_begin(out->ctx, rel, role, en->size, en->mtime, e) != 0) return -1;
+    if (out->file_begin(out->ctx, rel, role, en->size, mtime, e) != 0) return -1;
     mp_sha256 s;
     mp_sha256_init(&s);
     for (uint64_t off = 0; off < en->size; off += COPY_PIECE) {
@@ -427,12 +432,9 @@ done:
 #undef LEFT_OUT
     // what stopped it was the packs of the game: a block or a volume that is damaged, or a loose copy of a
     // packed file that is not the same
-    if (rc != 0 && src && mp_import_failed(game) && !mp_cancelled()) {
-        char why[sizeof e->msg];
-        snprintf(why, sizeof why, "%s", e ? e->msg : "");
-        int twice = mp_import_differs(game);
-        mp_err_set(e, twice ? "%s: %s" : "%s: its packs are damaged: %s", src_path, why);
-        r->code = twice ? MP_IMPORT_TWICE : MP_IMPORT_DAMAGED;
+    if (rc != 0 && src && !mp_cancelled()) {
+        const char *why = mp_import_explain(game, src_path, e);
+        if (why) r->code = why;
     }
     free(keep);
     free(fin.v);   // its entries are man's
