@@ -8,7 +8,7 @@
 //                         [--update v1.0.3|none] [--update-fail <code>|none]
 //                         [--tls never|passed|broken] [--tls-result passed|broken|inconclusive]
 //                         [--ampr-fail checksum|older|none] [--receive demo|failed|exfat|exfat-failed|exfat-not-game|none]
-//                         [--receive-delete-fail] [--image ready|held|none] [--image-fs exfat|ffpkg]
+//                         [--receive-delete-fail] [--image ready|held|none] [--image-fs exfat|ffpkg|ffpfs|ffpfsc]
 //                         [--image-verify sent|sums|none]
 //   then open http://localhost:8095/ and the Install tab.
 //
@@ -21,12 +21,12 @@
 // reads the whole file as phase sha256 and records exfat_sha256; Verify fully runs phase quick, then full), sums (copied
 // another way, with maxpack.sums only: Verify quickly checks the stored files as phase quick and records quick) or none
 // (neither: both buttons answer 409 not_verifiable with the logic's detail, before any job starts).
-// --image-fs: the image's format: exfat (/data/homebrew/Copper Vale [PPSA01234].exfat, kind exfat) or ffpkg (the same
-// name with .ffpkg, kind ffpkg: the FFPKG badge and chip); its mount point is maxpack_logic::images::mount_point of that
-// path. Default: exfat.
-// Default: ready. The images list under the grid (state.images) has three .exfat and an .ffpkg MaxPack does not play,
-// each with its code (mount_failed, unreadable and not_ufs2 with the English detail, no_game without one), and an
-// .ffpfs, played with ShadowMountPlus for now (no code).
+// --image-fs: the image's format: exfat (/data/homebrew/Copper Vale [PPSA01234].exfat, kind exfat), or ffpkg, ffpfs or
+// ffpfsc (the same name with that extension and kind: the FFPKG, FFPFS or FFPFSC badge and chip); its mount point is
+// maxpack_logic::images::mount_point of that path. Default: exfat.
+// Default: ready. The images list under the grid (state.images) has three .exfat, an .ffpkg, an .ffpfs and an .ffpfsc
+// MaxPack does not play, each with its code (mount_failed, unreadable, not_ufs2, not_pfs and not_pfsc with the English
+// detail, no_game without one).
 // Defaults: --waiting other (ShadowMountPlus running: the banner and ShadowMountPlus connected in
 // Install), --job on (a .p5z being copied, ~2 % a second), --last none. --last grown: the last
 // install refused a .p5z that grew (the engine's grown_p5z).
@@ -114,7 +114,7 @@ const mock = {
   receive_quiet_ms: 60000,
 };
 // The image kinds MaxPack plays, and --image's image file of each.
-const IMAGE_KINDS = ['exfat', 'ffpkg'];
+const IMAGE_KINDS = ['exfat', 'ffpkg', 'ffpfs', 'ffpfsc'];
 function imagePathOf(ext) { return '/data/homebrew/Copper Vale [PPSA01234].' + ext; }
 // maxpack_logic::images::mount_point: the file name without its extension, cut to ASCII letters, digits, - and _
 // (at most 27), then _ and the 32-bit FNV-1a of the whole image path (as UTF-8 bytes).
@@ -248,13 +248,13 @@ function verifyEnd(state, error) {
   clearInterval(verifyTimer);
   Object.assign(verifyJob, { state, cancelling: false, error: error || null, mbps: null });
 }
-// maxpack_logic::verify::gate: in the library, a .p5z or an image (.exfat or .ffpkg, that has a SHA-256 sent or maxpack.sums), no other job of
-// the engine, no game running.
+// maxpack_logic::verify::gate: in the library, a .p5z or an image (.exfat, .ffpkg, .ffpfs or .ffpfsc, that has a SHA-256
+// sent or maxpack.sums), no other job of the engine, no game running.
 function verifyStart(tid, body) {
   if (body !== 'quick' && body !== 'full') return [400, 'bad_request', 'expected the body quick or full'];
   const g = games().find((x) => x.title_id === tid);
   if (!g) return [404, 'not_found', 'not a game of the library'];
-  if (g.kind !== 'p5z' && !isImageKind(g.kind)) return [409, 'not_p5z', 'only a .p5z, an .exfat or an .ffpkg is verified on the console'];
+  if (g.kind !== 'p5z' && !isImageKind(g.kind)) return [409, 'not_p5z', 'only a .p5z or an image (.exfat, .ffpkg, .ffpfs, .ffpfsc) is verified on the console'];
   if (isImageKind(g.kind) && mock.image_verify === 'none')
     return [409, 'not_verifiable', 'this image cannot be verified: MaxPack did not make it (it has no maxpack.sums) and it was not sent from the PC'];
   if (currentJob()) return [409, 'install_running', 'the installer is running a job; try again when it ends'];
@@ -365,15 +365,17 @@ function apiState(req) {
     games: games(),
     // Settings > "Add the bundled emulators" (src/web.rs api_state): the reset line names the PlayGo stub only with it on.
     add_emulators: settings.add_emulators,
-    // {path, kind, title_id?, code?, detail?} (src/web.rs api_state): an .exfat or .ffpkg MaxPack does not play says why
-    // (code, and the English detail); the other formats carry no code.
+    // {path, kind, title_id?, code?, detail?} (src/web.rs api_state): an image MaxPack does not play says why (code, and
+    // the English detail); one still being copied carries no code yet.
     images: mock.empty ? [] : [
       { path: '/data/homebrew/Sample Game [PPSA06789].exfat', kind: 'exfat', title_id: 'PPSA06789', code: 'mount_failed',
         detail: 'lvd attach: Operation not permitted' },
       { path: '/mnt/usb0/homebrew/Broken.exfat', kind: 'exfat', code: 'unreadable', detail: 'invalid FAT chain in / (ends early)' },
       { path: '/mnt/usb0/homebrew/Empty.exfat', kind: 'exfat', code: 'no_game' },
       { path: '/mnt/usb0/homebrew/Renamed [TEST00001].ffpkg', kind: 'ffpkg', title_id: 'TEST00001', code: 'not_ufs2', detail: 'not a UFS2 image' },
-      { path: '/mnt/usb0/homebrew/misc/another.ffpfs', kind: 'ffpfs' },
+      { path: '/mnt/usb0/homebrew/Renamed [TEST00001].ffpfs', kind: 'ffpfs', title_id: 'TEST00001', code: 'not_pfs', detail: 'not a PFS image' },
+      { path: '/data/homebrew/Nested [TEST00001].ffpfsc', kind: 'ffpfsc', title_id: 'TEST00001', code: 'not_pfsc',
+        detail: 'a container inside a container: MaxPack plays one level' },
     ],
     unplayable: mock.empty ? [] : [
       { path: '/mnt/usb0/homebrew/Broken Pack.p5z', code: 'damaged', detail: 'volume 2 is incomplete' },
@@ -422,7 +424,7 @@ let installed = [
     kind: 'p5z', smp_pending: false, smp_why: '' },
   { title_id: 'PPSA09123', name: 'Waiting Example', version: '', dir: '/mnt/usb0/homebrew/PPSA09123',
     kind: 'folder', smp_pending: true, smp_why: 'escaneo aplazado: game_active' },
-  // An image: MaxPack does not mount it; its pending note shows even without ShadowMountPlus.
+  // An image: MaxPack mounts it as it is; its pending note shows only while ShadowMountPlus runs.
   { title_id: 'PPSA06790', name: 'Image Example', version: '01.000.000', dir: '/data/homebrew/Image Example [PPSA06790].exfat',
     kind: 'image', smp_pending: true, smp_why: 'ShadowMountPlus no responde' },
 ];
@@ -548,7 +550,8 @@ function instPost(name, body) {
 // one address, 429 locked for 60 s), the drives "internal" (/data, ufs) and "usb0" (/mnt/usb0, exfatfs), start,
 // data (counted and dropped: nothing is written), status, finish (a verify of 3 s; a name with "damaged" in it fails
 // on a volume and a file), cancel, and discard (the contract's v3: what a send left of a file deleted without a
-// start; a start refused for space says what of that file is there). An .exfat is taken too: bad_size under 1 MiB, and
+// start; a start refused for space says what of that file is there). An image (.exfat, .ffpkg, .ffpfs, .ffpfsc) is taken
+// too: bad_size under 1 MiB, and
 // its finish needs the body {"sha256":"<64 lowercase hex>"} (else 400 bad_sha256; a .p5z needs none); its check then fails as
 // failed_check sha256 when the name has "damaged" in it (one bad file, the status's expected and found), as failed_check
 // image when it has "notgame" (not a game image MaxPack can play), and is done otherwise.
@@ -648,8 +651,9 @@ function recvVerify(j) {
   }, 1000);
 }
 // --receive demo|failed (and /mock?receive=): a receive of 18 GB that arrives 5 % a second by itself.
-// An image name (.exfat or .ffpkg, any case): received and checked alike (maxpack_logic::receive::RecvKind).
-function isExfatName(name) { return /\.(exfat|ffpkg)$/i.test(name); }
+// An image name (.exfat, .ffpkg, .ffpfs or .ffpfsc, any case): received and checked alike
+// (maxpack_logic::receive::RecvKind).
+function isExfatName(name) { return /\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(name); }
 function recvDemo(kind) {
   clearInterval(recvTimer);
   if (kind === 'paused') {
@@ -688,7 +692,7 @@ function recvGate(req) {
 }
 // maxpack_logic::receive::valid_name.
 function recvNameOk(name) {
-  return Buffer.byteLength(name) <= 200 && /^[^/\\:*?"<>|\u0000-\u001f\u007f-\u009f]+\.(p5z|exfat|ffpkg)$/i.test(name) && !/\.\./.test(name) && !name.startsWith('.')
+  return Buffer.byteLength(name) <= 200 && /^[^/\\:*?"<>|\u0000-\u001f\u007f-\u009f]+\.(p5z|exfat|ffpkg|ffpfs|ffpfsc)$/i.test(name) && !/\.\./.test(name) && !name.startsWith('.')
     && !/[­؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]/.test(name);
 }
 // maxpack_logic::receive::valid_name and start_gate, in their order.
@@ -698,8 +702,8 @@ function recvStart(body) {
   if (!b || typeof b.name !== 'string' || typeof b.size !== 'number' || typeof b.drive !== 'string')
     return recvNo('bad_request', 400, 'expected {"name","size","drive"}');
   const { name, size, drive } = b;
-  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z, .exfat or .ffpkg file name');
-  if (size < (isExfatName(name) ? 1048576 : 96)) return recvNo('bad_size', 400, 'a .p5z is at least 96 bytes, and an .exfat or an .ffpkg at least 1 MiB (1048576 bytes)');
+  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z or image (.exfat, .ffpkg, .ffpfs, .ffpfsc) file name');
+  if (size < (isExfatName(name) ? 1048576 : 96)) return recvNo('bad_size', 400, 'a .p5z is at least 96 bytes, and an image (.exfat, .ffpkg, .ffpfs, .ffpfsc) at least 1 MiB (1048576 bytes)');
   const d = RECV_DRIVES.find((x) => x.id === drive);
   if (!d) return recvNo('no_drive', 404, 'no such drive on the console');
   const dest = `${d.mount}/homebrew/${name}`;
@@ -744,7 +748,7 @@ function recvDiscard(body) {
   if (!b || typeof b.name !== 'string' || (b.drive !== undefined && typeof b.drive !== 'string'))
     return recvNo('bad_request', 400, 'expected {"name","drive"}');
   const name = b.name, drive = b.drive === undefined ? 'internal' : b.drive;
-  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z, .exfat or .ffpkg file name');
+  if (!recvNameOk(name)) return recvNo('bad_name', 400, 'not a plain .p5z or image (.exfat, .ffpkg, .ffpfs, .ffpfsc) file name');
   const d = RECV_DRIVES.find((x) => x.id === drive);
   if (!d) return recvNo('no_drive', 404, 'no such drive on the console');
   const same = recvJob && recvSame(recvJob, name, drive) ? recvJob : null;
@@ -811,7 +815,7 @@ function recvRoute(req, url, body, bytes) {
     if (j.state !== 'receiving') return recvNo('state', 409, `the receive is ${j.state}`);
     if (j.have !== j.size) return recvNo('incomplete', 409, `only ${j.have} bytes arrived`, { have: j.have });
     // maxpack_logic::receive::parse_finish: none for an empty body, {} or "sha256": null; else 64 lowercase hex digits.
-    const noSha = () => recvNo('bad_sha256', 400, "an .exfat's or an .ffpkg's finish carries {\"sha256\":\"<64 lowercase hex>\"}, the SHA-256 of the whole file");
+    const noSha = () => recvNo('bad_sha256', 400, "an image's finish carries {\"sha256\":\"<64 lowercase hex>\"}, the SHA-256 of the whole file");
     let sha = null;
     if (!/^[ \t\r\n\f]*$/.test(body)) {
       let o;
@@ -946,10 +950,13 @@ http.createServer((req, res) => {
       if (!g) return send(res, 404, 'text/plain', 'not found');
       // The shape of maxpack_logic::report::text, with fixed values.
       const kinds = { pkg: ['pkg', 'pkg'], p5z: ['p5z', 'p5z'], plain: ['folder', 'plain folder'], zstd: ['folder (zstd)', 'zstd folder'], lz4: ['folder (lz4)', 'LZ4 folder'],
-        // maxpack_logic::report::kind_text: an .exfat or .ffpkg by its game folder's packing.
+        // maxpack_logic::report::kind_text: an image by its game folder's packing.
         exfat_plain: ['exFAT image', '.exfat'], exfat_zstd: ['exFAT image (zstd)', '.exfat'], exfat_lz4: ['exFAT image (lz4)', '.exfat'],
-        ffpkg_plain: ['UFS2 image', '.ffpkg'], ffpkg_zstd: ['UFS2 image (zstd)', '.ffpkg'], ffpkg_lz4: ['UFS2 image (lz4)', '.ffpkg'] };
-      const [en, format] = kinds[g.kind === 'exfat' || g.kind === 'ffpkg' ? g.kind + '_' + g.packing : g.kind === 'pkg' || g.kind === 'p5z' ? g.kind : g.packing];
+        ffpkg_plain: ['UFS2 image', '.ffpkg'], ffpkg_zstd: ['UFS2 image (zstd)', '.ffpkg'], ffpkg_lz4: ['UFS2 image (lz4)', '.ffpkg'],
+        ffpfs_plain: ['PFS image', '.ffpfs'], ffpfs_zstd: ['PFS image (zstd)', '.ffpfs'], ffpfs_lz4: ['PFS image (lz4)', '.ffpfs'],
+        ffpfsc_plain: ['PFS container image', '.ffpfsc'], ffpfsc_zstd: ['PFS container image (zstd)', '.ffpfsc'],
+        ffpfsc_lz4: ['PFS container image (lz4)', '.ffpfsc'] };
+      const [en, format] = kinds[isImageKind(g.kind) ? g.kind + '_' + g.packing : g.kind === 'pkg' || g.kind === 'p5z' ? g.kind : g.packing];
       // maxpack_logic::report::compat_row: no name, no title id; drive_text and the Fakelib mode in the page's words.
       const drive = { '/data': 'internal SSD', '/mnt/ext1': 'M.2 SSD (console slot)', '/mnt/ext0': 'USB SSD or HDD? (extended storage)' }[g.drive]
         || (/^\/mnt\/usb\d+$/.test(g.drive) ? 'USB SSD or HDD?' : g.drive);

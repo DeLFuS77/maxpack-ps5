@@ -719,7 +719,7 @@ button.inst-item[aria-checked="true"] {
   </div>
   <div class="images" id="images" hidden>
     <h3 data-i18n="imagesTitle">Images MaxPack does not play</h3>
-    <p class="hint" data-i18n="imagesHint">MaxPack plays .exfat and .ffpkg images. The other formats are played with ShadowMountPlus for now, and an image listed here says why it is not played.</p>
+    <p class="hint" data-i18n="imagesHint">MaxPack plays .exfat, .ffpkg, .ffpfs and .ffpfsc images. An image listed here says why it is not played.</p>
     <div id="imagelist"></div>
   </div>
   <div class="images" id="unplayable" hidden>
@@ -793,7 +793,7 @@ button.inst-item[aria-checked="true"] {
     <div class="row"><span><span class="lbl" id="amprstatus">ampr-emu-ng</span><span class="hint" id="amprtls" data-i18n="amprNeedsTls" hidden>ampr-emu-ng updates (at start or with this button) stay off until the secure-connection check below passes on this console.</span><span class="hint" id="amprmsg"></span></span><button id="amprupdate" type="button" data-i18n="amprUpdateNow">Update ampr-emu-ng now</button></div>
     <div class="row"><span><span class="lbl" data-i18n="tlsTitle">Secure connections</span><span class="hint" data-i18n="tlsHint">MaxPack downloads its updates over HTTPS. This check shows that the console refuses forged certificates; updates stay off until it passes once.</span><span class="hint" id="tlsmsg" role="status"></span></span><button id="tlscheck" type="button" data-i18n="tlsCheck">Check secure connections</button></div>
     <ul class="tls-list" id="tlslist" hidden></ul>
-    <label class="row"><span><span class="lbl" data-i18n="recvLbl">Receive games from the PC</span><span class="hint" data-i18n="recvHint">MaxPack on the PC can send a .p5z, an .exfat or an .ffpkg here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.</span><span class="hint" id="recv-where" hidden></span><span class="hint bad" id="recvmsg" role="status" hidden></span></span><input type="checkbox" id="recv-on"></label>
+    <label class="row"><span><span class="lbl" data-i18n="recvLbl">Receive games from the PC</span><span class="hint" data-i18n="recvHint">MaxPack on the PC can send a .p5z or an image here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.</span><span class="hint" id="recv-where" hidden></span><span class="hint bad" id="recvmsg" role="status" hidden></span></span><input type="checkbox" id="recv-on"></label>
     <div class="row" id="recv-code-row" hidden><span><span class="lbl" data-i18n="recvCodeLbl">Pairing code</span><span class="recv-code" id="recv-code"></span><span class="hint" id="recv-code-hint"></span></span><button type="button" id="recv-new" data-i18n="recvNew">New code</button></div>
     <div class="row col" id="recv-left" hidden><span class="lbl" data-i18n="recvLeftTitle">Unfinished games from the PC</span>
       <span class="hint" data-i18n="recvLeftHint">What sends left on the drives: paused, damaged or never finished. A send of the same file goes on from it; delete the ones you no longer want.</span>
@@ -1082,23 +1082,22 @@ var MSG = {
     errNoSpace: 'There is not enough room on the internal SSD for the loose files of this game: {size} missing. Free up space and it is tried again.',
     // Game sheet: a .p5z that grew, with an ampr-emu-ng too old for it (error_code old_ng)
     errOldNg: 'This .p5z grew on the PC (a DLC or an update was added to it) and needs a newer ampr-emu-ng than the one in /data/maxpack/ampr/, so MaxPack does not start it. Restart MaxPack to put back the one it carries (if you placed a libSceAmpr.sprx there by hand, delete it first), or make a compact copy of the .p5z on the PC (maxpack compact).',
-    // Game sheet: an image (.exfat or .ffpkg) another tool has mounted (error_code image_held, held_by the tool)
+    // Game sheet: an image another tool has mounted (error_code image_held, held_by the tool)
     errImageHeld: "{tool} has this image mounted, and MaxPack does not touch another tool's mounts. Restart the console to play it with MaxPack.",
     unplayTitle: '.p5z files that cannot be played', unplayHint: 'MaxPack does not list these as games.',
     unplayDamaged: 'Damaged or incomplete', unplayTooMany: 'Too many volumes',
     unplayNewer: "Made by a newer MaxPack for the PC: update MaxPack for the console to play it",
-    // Library: the images MaxPack does not play (state.images), and why an .exfat or .ffpkg is not played (its code)
-    imagesTitle: 'Images MaxPack does not play', imagesHint: 'MaxPack plays .exfat and .ffpkg images. The other formats are played with ShadowMountPlus for now, and an image listed here says why it is not played.',
-    imageWith: 'for now, with ShadowMountPlus',
+    // Library: the images MaxPack does not play (state.images), and why one is not played (its code)
+    imagesTitle: 'Images MaxPack does not play', imagesHint: 'MaxPack plays .exfat, .ffpkg, .ffpfs and .ffpfsc images. An image listed here says why it is not played.',
     imgNotExfat: 'Not an exFAT image', imgNotUfs2: 'Not a UFS2 image', imgUnreadable: 'MaxPack cannot read it: damaged or cut short',
+    imgNotPfs: 'Not a PFS image', imgNotPfsc: 'Not a container MaxPack plays',
     imgNoGame: 'No game inside (eboot.bin and sce_sys/param.json)', imgBadParam: 'Its sce_sys/param.json cannot be read',
     imgMountFailed: 'It could not be mounted',
     // Install: the phase-2 installer (its error codes: INST_CODES)
     installTab: 'Install', iTitle: 'Install games',
     iSmpOn: 'ShadowMountPlus {version} connected: what you install is registered in it too',
-    iMounts: 'MaxPack mounts the game folders, .p5z, .exfat and .ffpkg you install on its next scan. A .p5z, an .exfat or an .ffpkg placed in a folder it scans is played as it is; installing a .p5z leaves a folder, which wins over its .p5z. The other images are played with ShadowMountPlus for now.',
-    iImagePlays: 'Image: for now it is played with ShadowMountPlus, not mounted by MaxPack.',
-    iExfatPlays: '.exfat or .ffpkg image: it is installed as it is, and MaxPack plays it.',
+    iMounts: 'MaxPack mounts the game folders, .p5z and images you install on its next scan. A .p5z or an image placed in a folder it scans is played as it is; installing a .p5z leaves a folder, which wins over its .p5z.',
+    iExfatPlays: 'Image (.exfat, .ffpkg, .ffpfs or .ffpfsc): it is installed as it is, and MaxPack plays it.',
     iFound: 'Games to install', iRescan: 'Search again',
     iFoundEmpty: 'No .p5z, game folder or image on the drives or in /data/maxpack. Plug in a USB drive with them and press Search again.',
     iManualPh: 'Path to a .p5z, game folder or image, for example /mnt/usb0/game.p5z', iManualAria: 'Path to add',
@@ -1161,7 +1160,7 @@ var MSG = {
     verifyFail_install_running: "The installer is busy: try again when its job ends.",
     verifyFail_verify_running: "Another game file is being verified: try again when it ends.",
     verifyFail_receive_running: "A game is arriving from the PC: try again when it ends.",
-    verifyFail_not_p5z: "Only a .p5z, an .exfat or an .ffpkg can be verified on the console.",
+    verifyFail_not_p5z: "Only a .p5z or an image can be verified on the console.",
     iConsoleBusy: "MaxPack is verifying a game file or receiving a game from the PC: try again when it ends.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verify quickly",
@@ -1171,7 +1170,7 @@ var MSG = {
     verifyQuickBad: "Damaged (verified quickly on {date}): {bad} of {files} volumes and files do not match.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Receive games from the PC",
-    recvHint: "MaxPack on the PC can send a .p5z, an .exfat or an .ffpkg here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.",
+    recvHint: "MaxPack on the PC can send a .p5z or an image here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.",
     recvCodeLbl: "Pairing code",
     recvCodeHint: "Type it in MaxPack on the PC. New code makes the old one stop working.",
     recvCodeElsewhere: "For safety, the code shows only on the console's own screen: open MaxPack there to see it.",
@@ -1376,10 +1375,10 @@ var MSG = {
     unplayTooMany: "Слишком много томов",
     unplayNewer: "Создан более новой версией MaxPack для ПК: обновите MaxPack на консоли, чтобы играть в него",
     imagesTitle: "Образы, которые MaxPack не запускает",
-    imagesHint: "MaxPack запускает образы .exfat и .ffpkg. Остальные форматы пока запускаются через ShadowMountPlus, а у образа из этого списка указано, почему он не запускается.",
-    imageWith: "пока что через ShadowMountPlus",
+    imagesHint: "MaxPack запускает образы .exfat, .ffpkg, .ffpfs и .ffpfsc. У образа из этого списка указано, почему он не запускается.",
     imgNotExfat: "Не образ exFAT",
     imgNotUfs2: "Не образ UFS2",
+    imgNotPfs: 'Не образ PFS', imgNotPfsc: 'Не контейнер, который запускает MaxPack',
     imgUnreadable: "MaxPack не может его прочитать: повреждён или неполный",
     imgNoGame: "Внутри нет игры (eboot.bin и sce_sys/param.json)",
     imgBadParam: "Не удаётся прочитать его sce_sys/param.json",
@@ -1387,9 +1386,8 @@ var MSG = {
     installTab: "Установка",
     iTitle: "Установка игр",
     iSmpOn: "ShadowMountPlus {version} подключён: установленное регистрируется и в нём",
-    iMounts: "MaxPack монтирует установленные папки игр, .p5z, .exfat и .ffpkg при следующем сканировании. .p5z, .exfat или .ffpkg в сканируемой папке запускается как есть; при установке .p5z остаётся папка, и она приоритетнее своего .p5z. Остальные образы пока запускаются через ShadowMountPlus.",
-    iImagePlays: "Образ: пока запускается через ShadowMountPlus, MaxPack его не монтирует.",
-    iExfatPlays: "Образ .exfat или .ffpkg: устанавливается как есть, и MaxPack его запускает.",
+    iMounts: "MaxPack монтирует установленные папки игр, .p5z и образы при следующем сканировании. .p5z или образ в сканируемой папке запускается как есть; при установке .p5z остаётся папка, и она приоритетнее своего .p5z.",
+    iExfatPlays: "Образ (.exfat, .ffpkg, .ffpfs или .ffpfsc): устанавливается как есть, и MaxPack его запускает.",
     iFound: "Игры для установки",
     iRescan: "Искать снова",
     iFoundEmpty: "На накопителях и в /data/maxpack нет .p5z, папок игр или образов. Подключите USB-накопитель с ними и нажмите «Искать снова».",
@@ -1487,7 +1485,7 @@ var MSG = {
     verifyFail_install_running: "Установщик занят: повторите, когда его задача закончится.",
     verifyFail_verify_running: "Идёт проверка другого файла игры: повторите, когда она закончится.",
     verifyFail_receive_running: "С ПК приходит игра: повторите, когда приём закончится.",
-    verifyFail_not_p5z: "На консоли проверяются только файлы .p5z, .exfat и .ffpkg.",
+    verifyFail_not_p5z: "На консоли проверяются только файлы .p5z и образы.",
     iConsoleBusy: "MaxPack проверяет файл игры или принимает игру с ПК: повторите, когда это закончится.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Быстрая проверка",
@@ -1497,7 +1495,7 @@ var MSG = {
     verifyQuickBad: "Повреждён (быстрая проверка {date}): не совпадают {bad} из {files} томов и файлов.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Приём игр с ПК",
-    recvHint: "MaxPack на ПК может отправить сюда .p5z, .exfat или .ffpkg (maxpack send или «Отправить на консоль» в его окне). Консоль проверяет его при получении, и библиотека его находит. Когда выключено, ничто из сети не может писать на диски.",
+    recvHint: "MaxPack на ПК может отправить сюда .p5z или образ (maxpack send или «Отправить на консоль» в его окне). Консоль проверяет его при получении, и библиотека его находит. Когда выключено, ничто из сети не может писать на диски.",
     recvCodeLbl: "Код сопряжения",
     recvCodeHint: "Введите его в MaxPack на ПК. «Новый код» отменяет старый.",
     recvCodeElsewhere: "В целях безопасности код показывается только на экране самой консоли: откройте MaxPack там, чтобы его увидеть.",
@@ -1702,10 +1700,10 @@ var MSG = {
     unplayTooMany: "分卷过多",
     unplayNewer: "由更新版本的电脑版 MaxPack 制作：请更新主机上的 MaxPack 后再运行",
     imagesTitle: "MaxPack 不运行的镜像",
-    imagesHint: "MaxPack 会运行 .exfat 和 .ffpkg 镜像。其他格式暂时用 ShadowMountPlus 运行；列在这里的镜像会说明它为何不运行。",
-    imageWith: "暂时使用 ShadowMountPlus",
+    imagesHint: "MaxPack 会运行 .exfat、.ffpkg、.ffpfs 和 .ffpfsc 镜像。列在这里的镜像会说明它为何不运行。",
     imgNotExfat: "不是 exFAT 镜像",
     imgNotUfs2: "不是 UFS2 镜像",
+    imgNotPfs: '不是 PFS 镜像', imgNotPfsc: '不是 MaxPack 可运行的容器',
     imgUnreadable: "MaxPack 无法读取：已损坏或不完整",
     imgNoGame: "其中没有游戏（eboot.bin 和 sce_sys/param.json）",
     imgBadParam: "无法读取其 sce_sys/param.json",
@@ -1713,9 +1711,8 @@ var MSG = {
     installTab: "安装",
     iTitle: "安装游戏",
     iSmpOn: "ShadowMountPlus {version} 已连接：安装的游戏也会注册到其中",
-    iMounts: "MaxPack 会在下次扫描时挂载你安装的游戏文件夹、.p5z、.exfat 和 .ffpkg。放在扫描文件夹中的 .p5z、.exfat 或 .ffpkg 会直接运行；安装 .p5z 会生成一个文件夹，且文件夹优先于其 .p5z。其他镜像暂时仍用 ShadowMountPlus 运行。",
-    iImagePlays: "镜像：暂时用 ShadowMountPlus 运行，MaxPack 不会挂载。",
-    iExfatPlays: ".exfat 或 .ffpkg 镜像：按原样安装，由 MaxPack 运行。",
+    iMounts: "MaxPack 会在下次扫描时挂载你安装的游戏文件夹、.p5z 和镜像。放在扫描文件夹中的 .p5z 或镜像会直接运行；安装 .p5z 会生成一个文件夹，且文件夹优先于其 .p5z。",
+    iExfatPlays: "镜像（.exfat、.ffpkg、.ffpfs 或 .ffpfsc）：按原样安装，由 MaxPack 运行。",
     iFound: "可安装的游戏",
     iRescan: "重新搜索",
     iFoundEmpty: "驱动器和 /data/maxpack 中没有 .p5z、游戏文件夹或镜像。请插入存有它们的 USB 驱动器，然后点击“重新搜索”。",
@@ -1813,7 +1810,7 @@ var MSG = {
     verifyFail_install_running: "安装器正忙：请在其任务结束后再试。",
     verifyFail_verify_running: "正在校验另一个游戏文件：请在结束后再试。",
     verifyFail_receive_running: "正在从电脑接收游戏：请在结束后再试。",
-    verifyFail_not_p5z: "主机上只能校验 .p5z、.exfat 和 .ffpkg 文件。",
+    verifyFail_not_p5z: "主机上只能校验 .p5z 文件和镜像。",
     iConsoleBusy: "MaxPack 正在校验游戏文件或从电脑接收游戏：请在结束后再试。",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "快速校验",
@@ -1823,7 +1820,7 @@ var MSG = {
     verifyQuickBad: "已损坏（于 {date} 快速校验）：{files} 个卷和文件中有 {bad} 个不一致。",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "从电脑接收游戏",
-    recvHint: "电脑上的 MaxPack 可以把 .p5z、.exfat 或 .ffpkg 发送到这里（maxpack send，或其窗口中的“发送到主机”）。主机会在收到时校验，游戏库会找到它。关闭时，网络上的任何东西都无法写入磁盘。",
+    recvHint: "电脑上的 MaxPack 可以把 .p5z 或镜像发送到这里（maxpack send，或其窗口中的“发送到主机”）。主机会在收到时校验，游戏库会找到它。关闭时，网络上的任何东西都无法写入磁盘。",
     recvCodeLbl: "配对码",
     recvCodeHint: "请在电脑上的 MaxPack 中输入。“新配对码”会让旧的失效。",
     recvCodeElsewhere: "为了安全，配对码只显示在主机自己的屏幕上：请在主机上打开 MaxPack 查看。",
@@ -2028,10 +2025,10 @@ var MSG = {
     unplayTooMany: "Zu viele Volumes",
     unplayNewer: "Von einem neueren MaxPack für den PC erstellt: Aktualisiere MaxPack auf der Konsole, um es zu spielen",
     imagesTitle: "Images, die MaxPack nicht spielt",
-    imagesHint: "MaxPack spielt .exfat- und .ffpkg-Images. Die anderen Formate werden vorerst mit ShadowMountPlus gespielt, und bei einem hier aufgeführten Image steht, warum es nicht gespielt wird.",
-    imageWith: "vorerst mit ShadowMountPlus",
+    imagesHint: "MaxPack spielt .exfat-, .ffpkg-, .ffpfs- und .ffpfsc-Images. Bei einem hier aufgeführten Image steht, warum es nicht gespielt wird.",
     imgNotExfat: "Kein exFAT-Image",
     imgNotUfs2: "Kein UFS2-Image",
+    imgNotPfs: 'Kein PFS-Image', imgNotPfsc: 'Kein Container, den MaxPack spielt',
     imgUnreadable: "MaxPack kann es nicht lesen: beschädigt oder unvollständig",
     imgNoGame: "Kein Spiel darin (eboot.bin und sce_sys/param.json)",
     imgBadParam: "Seine sce_sys/param.json lässt sich nicht lesen",
@@ -2039,9 +2036,8 @@ var MSG = {
     installTab: "Installieren",
     iTitle: "Spiele installieren",
     iSmpOn: "ShadowMountPlus {version} verbunden: Was du installierst, wird auch dort registriert",
-    iMounts: "MaxPack bindet die installierten Spielordner, .p5z, .exfat und .ffpkg beim nächsten Scan ein. Eine .p5z, ein .exfat oder ein .ffpkg in einem gescannten Ordner wird unverändert gespielt; die Installation einer .p5z hinterlässt einen Ordner, der Vorrang vor seiner .p5z hat. Die anderen Images werden vorerst mit ShadowMountPlus gespielt.",
-    iImagePlays: "Image: wird vorerst mit ShadowMountPlus gespielt, nicht von MaxPack eingebunden.",
-    iExfatPlays: ".exfat- oder .ffpkg-Image: wird unverändert installiert und von MaxPack gespielt.",
+    iMounts: "MaxPack bindet die installierten Spielordner, .p5z und Images beim nächsten Scan ein. Eine .p5z oder ein Image in einem gescannten Ordner wird unverändert gespielt; die Installation einer .p5z hinterlässt einen Ordner, der Vorrang vor seiner .p5z hat.",
+    iExfatPlays: "Image (.exfat, .ffpkg, .ffpfs oder .ffpfsc): wird unverändert installiert und von MaxPack gespielt.",
     iFound: "Spiele zum Installieren",
     iRescan: "Erneut suchen",
     iFoundEmpty: "Keine .p5z, kein Spielordner und kein Image auf den Laufwerken oder in /data/maxpack. Stecke ein USB-Laufwerk damit an und drücke „Erneut suchen“.",
@@ -2139,7 +2135,7 @@ var MSG = {
     verifyFail_install_running: "Der Installer ist beschäftigt: versuche es erneut, wenn sein Auftrag endet.",
     verifyFail_verify_running: "Eine andere Spieldatei wird gerade geprüft: versuche es erneut, wenn das endet.",
     verifyFail_receive_running: "Gerade kommt ein Spiel vom PC: versuche es erneut, wenn das endet.",
-    verifyFail_not_p5z: "Auf der Konsole lassen sich nur .p5z-, .exfat- und .ffpkg-Dateien prüfen.",
+    verifyFail_not_p5z: "Auf der Konsole lassen sich nur .p5z-Dateien und Images prüfen.",
     iConsoleBusy: "MaxPack prüft gerade eine Spieldatei oder empfängt ein Spiel vom PC: versuche es erneut, wenn das endet.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Schnell prüfen",
@@ -2149,7 +2145,7 @@ var MSG = {
     verifyQuickBad: "Beschädigt (schnell geprüft am {date}): {bad} von {files} Volumes und Dateien stimmen nicht.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Spiele vom PC empfangen",
-    recvHint: "MaxPack am PC kann eine .p5z, eine .exfat oder eine .ffpkg hierher senden (maxpack send oder „An die Konsole senden“ in seinem Fenster). Die Konsole prüft sie beim Eintreffen, und die Bibliothek findet sie. Ausgeschaltet kann nichts aus dem Netzwerk auf die Laufwerke schreiben.",
+    recvHint: "MaxPack am PC kann eine .p5z oder ein Image hierher senden (maxpack send oder „An die Konsole senden“ in seinem Fenster). Die Konsole prüft die Datei beim Eintreffen, und die Bibliothek findet sie. Ausgeschaltet kann nichts aus dem Netzwerk auf die Laufwerke schreiben.",
     recvCodeLbl: "Kopplungscode",
     recvCodeHint: "Gib ihn in MaxPack am PC ein. „Neuer Code“ macht den alten ungültig.",
     recvCodeElsewhere: "Aus Sicherheitsgründen erscheint der Code nur auf dem Bildschirm der Konsole selbst: Öffne MaxPack dort, um ihn zu sehen.",
@@ -2336,16 +2332,15 @@ var MSG = {
     unplayTitle: 'Archivos .p5z que no se pueden jugar', unplayHint: 'MaxPack no los muestra como juegos.',
     unplayDamaged: 'Dañado o incompleto', unplayTooMany: 'Demasiados volúmenes',
     unplayNewer: "Hecho con un MaxPack para PC más nuevo: actualiza MaxPack en la consola para jugarlo",
-    imagesTitle: 'Imágenes que MaxPack no juega', imagesHint: 'MaxPack juega las imágenes .exfat y .ffpkg. Los demás formatos se juegan, por ahora, con ShadowMountPlus, y una imagen que esté aquí dice por qué no se juega.',
-    imageWith: 'por ahora, con ShadowMountPlus',
+    imagesTitle: 'Imágenes que MaxPack no juega', imagesHint: 'MaxPack juega las imágenes .exfat, .ffpkg, .ffpfs y .ffpfsc. Una imagen que esté aquí dice por qué no se juega.',
     imgNotExfat: 'No es una imagen exFAT', imgNotUfs2: 'No es una imagen UFS2', imgUnreadable: 'MaxPack no puede leerla: dañada o incompleta',
+    imgNotPfs: 'No es una imagen PFS', imgNotPfsc: 'No es un contenedor que MaxPack juegue',
     imgNoGame: 'No lleva un juego (eboot.bin y sce_sys/param.json)', imgBadParam: 'Su sce_sys/param.json no se puede leer',
     imgMountFailed: 'No se pudo montar',
     installTab: 'Instalar', iTitle: 'Instalar juegos',
     iSmpOn: 'ShadowMountPlus {version} conectado: lo que instales se registra también en él',
-    iMounts: 'MaxPack monta las carpetas de juego, los .p5z, los .exfat y los .ffpkg que instales en su siguiente pasada. Un .p5z, un .exfat o un .ffpkg puesto en una carpeta que MaxPack explora se juega tal cual; instalar un .p5z deja una carpeta, que gana a su .p5z. Las demás imágenes, por ahora, se juegan con ShadowMountPlus.',
-    iImagePlays: 'Imagen: por ahora se juega con ShadowMountPlus; MaxPack no la monta.',
-    iExfatPlays: 'Imagen .exfat o .ffpkg: se instala tal cual, y MaxPack la juega.',
+    iMounts: 'MaxPack monta las carpetas de juego, los .p5z y las imágenes que instales en su siguiente pasada. Un .p5z o una imagen puestos en una carpeta que MaxPack explora se juegan tal cual; instalar un .p5z deja una carpeta, que gana a su .p5z.',
+    iExfatPlays: 'Imagen (.exfat, .ffpkg, .ffpfs o .ffpfsc): se instala tal cual, y MaxPack la juega.',
     iFound: 'Juegos para instalar', iRescan: 'Buscar otra vez',
     iFoundEmpty: 'No hay ningún .p5z, carpeta de juego ni imagen en las unidades ni en /data/maxpack. Conecta un USB con ellos y pulsa Buscar otra vez.',
     iManualPh: 'Ruta de un .p5z, una carpeta de juego o una imagen, por ejemplo /mnt/usb0/juego.p5z', iManualAria: 'Ruta para añadir',
@@ -2407,7 +2402,7 @@ var MSG = {
     verifyFail_install_running: "El instalador está ocupado: vuelve a intentarlo cuando termine su trabajo.",
     verifyFail_verify_running: "Se está verificando otro archivo de juego: vuelve a intentarlo cuando termine.",
     verifyFail_receive_running: "Está llegando un juego del PC: vuelve a intentarlo cuando termine.",
-    verifyFail_not_p5z: "En la consola solo se verifican archivos .p5z, .exfat y .ffpkg.",
+    verifyFail_not_p5z: "En la consola solo se verifican archivos .p5z e imágenes.",
     iConsoleBusy: "MaxPack está verificando un archivo de juego o recibiendo un juego del PC: vuelve a intentarlo cuando termine.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verificar rápido",
@@ -2417,7 +2412,7 @@ var MSG = {
     verifyQuickBad: "Dañado (verificado rápido el {date}): {bad} de {files} volúmenes y archivos no cuadran.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Recibir juegos del PC",
-    recvHint: "MaxPack en el PC puede enviar aquí un .p5z, un .exfat o un .ffpkg (maxpack send, o «Enviar a la consola» en su ventana). La consola lo comprueba al llegar y la biblioteca lo encuentra. Apagado, nada de la red puede escribir en los discos.",
+    recvHint: "MaxPack en el PC puede enviar aquí un .p5z o una imagen (maxpack send, o «Enviar a la consola» en su ventana). La consola lo comprueba al llegar y la biblioteca lo encuentra. Apagado, nada de la red puede escribir en los discos.",
     recvCodeLbl: "Código de emparejamiento",
     recvCodeHint: "Escríbelo en MaxPack del PC. «Código nuevo» hace que el anterior deje de valer.",
     recvCodeElsewhere: "Por seguridad, el código solo sale en la pantalla de la propia consola: abre MaxPack allí para verlo.",
@@ -2622,10 +2617,10 @@ var MSG = {
     unplayTooMany: "Trop de volumes",
     unplayNewer: "Créé par un MaxPack pour PC plus récent : mettez à jour MaxPack sur la console pour y jouer",
     imagesTitle: "Images que MaxPack ne lance pas",
-    imagesHint: "MaxPack lance les images .exfat et .ffpkg. Les autres formats se lancent pour l'instant avec ShadowMountPlus, et une image listée ici indique pourquoi elle n'est pas lancée.",
-    imageWith: "pour l'instant, avec ShadowMountPlus",
+    imagesHint: "MaxPack lance les images .exfat, .ffpkg, .ffpfs et .ffpfsc. Une image listée ici indique pourquoi elle n'est pas lancée.",
     imgNotExfat: "Ce n'est pas une image exFAT",
     imgNotUfs2: "Ce n'est pas une image UFS2",
+    imgNotPfs: "Ce n'est pas une image PFS", imgNotPfsc: "Ce n'est pas un conteneur que MaxPack lance",
     imgUnreadable: "MaxPack ne peut pas la lire : endommagée ou incomplète",
     imgNoGame: "Aucun jeu à l'intérieur (eboot.bin et sce_sys/param.json)",
     imgBadParam: "Son sce_sys/param.json est illisible",
@@ -2633,9 +2628,8 @@ var MSG = {
     installTab: "Installer",
     iTitle: "Installer des jeux",
     iSmpOn: "ShadowMountPlus {version} connecté : ce que vous installez y est aussi enregistré",
-    iMounts: "MaxPack monte les dossiers de jeux, les .p5z, les .exfat et les .ffpkg que vous installez à son prochain balayage. Un .p5z, un .exfat ou un .ffpkg placé dans un dossier analysé se lance tel quel ; installer un .p5z laisse un dossier, qui l'emporte sur son .p5z. Les autres images se lancent pour l'instant avec ShadowMountPlus.",
-    iImagePlays: "Image : pour l'instant lancée avec ShadowMountPlus, pas montée par MaxPack.",
-    iExfatPlays: "Image .exfat ou .ffpkg : elle est installée telle quelle, et MaxPack la lance.",
+    iMounts: "MaxPack monte les dossiers de jeux, les .p5z et les images que vous installez à son prochain balayage. Un .p5z ou une image placés dans un dossier analysé se lancent tels quels ; installer un .p5z laisse un dossier, qui l'emporte sur son .p5z.",
+    iExfatPlays: "Image (.exfat, .ffpkg, .ffpfs ou .ffpfsc) : elle est installée telle quelle, et MaxPack la lance.",
     iFound: "Jeux à installer",
     iRescan: "Rechercher à nouveau",
     iFoundEmpty: "Aucun .p5z, dossier de jeu ni image sur les disques ou dans /data/maxpack. Branchez une clé USB qui en contient et appuyez sur « Rechercher à nouveau ».",
@@ -2733,7 +2727,7 @@ var MSG = {
     verifyFail_install_running: "L'installateur est occupé : réessayez quand sa tâche est finie.",
     verifyFail_verify_running: "Un autre fichier de jeu est en cours de vérification : réessayez quand ce sera fini.",
     verifyFail_receive_running: "Un jeu arrive du PC : réessayez quand ce sera fini.",
-    verifyFail_not_p5z: "Sur la console, seuls les fichiers .p5z, .exfat et .ffpkg se vérifient.",
+    verifyFail_not_p5z: "Sur la console, seuls les fichiers .p5z et les images se vérifient.",
     iConsoleBusy: "MaxPack vérifie un fichier de jeu ou reçoit un jeu du PC : réessayez quand ce sera fini.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Vérifier rapidement",
@@ -2743,7 +2737,7 @@ var MSG = {
     verifyQuickBad: "Endommagé (vérifié rapidement le {date}) : {bad} volumes et fichiers sur {files} ne correspondent pas.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Recevoir des jeux du PC",
-    recvHint: "MaxPack sur le PC peut envoyer un .p5z, un .exfat ou un .ffpkg ici (maxpack send, ou « Envoyer à la console » dans sa fenêtre). La console le vérifie à son arrivée et la bibliothèque le trouve. Désactivé, rien sur le réseau ne peut écrire sur les disques.",
+    recvHint: "MaxPack sur le PC peut envoyer un .p5z ou une image ici (maxpack send, ou « Envoyer à la console » dans sa fenêtre). La console vérifie le fichier à son arrivée et la bibliothèque le trouve. Désactivé, rien sur le réseau ne peut écrire sur les disques.",
     recvCodeLbl: "Code d'appairage",
     recvCodeHint: "Saisissez-le dans MaxPack sur le PC. « Nouveau code » rend l'ancien inutilisable.",
     recvCodeElsewhere: "Par sécurité, le code ne s'affiche que sur l'écran de la console elle-même : ouvrez MaxPack sur la console pour le voir.",
@@ -2948,10 +2942,10 @@ var MSG = {
     unplayTooMany: "ボリュームが多すぎます",
     unplayNewer: "新しいバージョンの PC 版 MaxPack で作成されています：プレイするにはコンソールの MaxPack を更新してください",
     imagesTitle: "MaxPack がプレイしないイメージ",
-    imagesHint: "MaxPack は .exfat と .ffpkg のイメージをプレイします。その他の形式は当面 ShadowMountPlus でプレイし、ここに表示されるイメージにはプレイされない理由が示されます。",
-    imageWith: "当面は ShadowMountPlus で",
+    imagesHint: "MaxPack は .exfat、.ffpkg、.ffpfs、.ffpfsc のイメージをプレイします。ここに表示されるイメージにはプレイされない理由が示されます。",
     imgNotExfat: "exFAT イメージではありません",
     imgNotUfs2: "UFS2 イメージではありません",
+    imgNotPfs: 'PFS イメージではありません', imgNotPfsc: 'MaxPack がプレイするコンテナーではありません',
     imgUnreadable: "MaxPack が読み取れません: 破損しているか途中で切れています",
     imgNoGame: "ゲームが入っていません（eboot.bin と sce_sys/param.json）",
     imgBadParam: "sce_sys/param.json を読み取れません",
@@ -2959,9 +2953,8 @@ var MSG = {
     installTab: "インストール",
     iTitle: "ゲームをインストール",
     iSmpOn: "ShadowMountPlus {version} に接続中: インストールしたものはそちらにも登録されます",
-    iMounts: "MaxPack は、インストールしたゲームフォルダー、.p5z、.exfat、.ffpkg を次回のスキャンでマウントします。スキャン対象のフォルダーに置いた .p5z、.exfat、.ffpkg はそのままプレイされます。.p5z をインストールするとフォルダーが作られて、そちらが .p5z より優先されます。その他のイメージは当面 ShadowMountPlus でプレイします。",
-    iImagePlays: "イメージ: 当面は MaxPack ではなく ShadowMountPlus でプレイします。",
-    iExfatPlays: ".exfat または .ffpkg イメージ: そのままインストールされ、MaxPack がプレイします。",
+    iMounts: "MaxPack は、インストールしたゲームフォルダー、.p5z、イメージを次回のスキャンでマウントします。スキャン対象のフォルダーに置いた .p5z やイメージはそのままプレイされます。.p5z をインストールするとフォルダーが作られて、そちらが .p5z より優先されます。",
+    iExfatPlays: "イメージ（.exfat、.ffpkg、.ffpfs、.ffpfsc）: そのままインストールされ、MaxPack がプレイします。",
     iFound: "インストールするゲーム",
     iRescan: "もう一度検索",
     iFoundEmpty: "ドライブや /data/maxpack に .p5z、ゲームフォルダー、イメージがありません。それらを入れた USB ドライブを接続して「もう一度検索」を押してください。",
@@ -3059,7 +3052,7 @@ var MSG = {
     verifyFail_install_running: "インストーラーが作業中です。作業が終わってから再試行してください。",
     verifyFail_verify_running: "別のゲームファイルを検証中です。終わってから再試行してください。",
     verifyFail_receive_running: "PC からゲームを受信中です。終わってから再試行してください。",
-    verifyFail_not_p5z: "本体で検証できるのは .p5z、.exfat、.ffpkg のファイルだけです。",
+    verifyFail_not_p5z: "本体で検証できるのは .p5z ファイルとイメージだけです。",
     iConsoleBusy: "MaxPack がゲームファイルを検証中か、PC からゲームを受信中です。終わってから再試行してください。",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "すばやく検証",
@@ -3069,7 +3062,7 @@ var MSG = {
     verifyQuickBad: "破損しています（{date} にすばやく検証）: {files} 個中 {bad} 個のボリュームとファイルが一致しません。",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "PC からゲームを受信",
-    recvHint: "PC の MaxPack から .p5z、.exfat または .ffpkg をここへ送れます（maxpack send、またはウィンドウの「本体へ送る」）。本体は届いたときに検証し、ライブラリに表示されます。オフのときは、ネットワークからドライブへ何も書き込めません。",
+    recvHint: "PC の MaxPack から .p5z またはイメージをここへ送れます（maxpack send、またはウィンドウの「本体へ送る」）。本体は届いたときに検証し、ライブラリに表示されます。オフのときは、ネットワークからドライブへ何も書き込めません。",
     recvCodeLbl: "ペアリングコード",
     recvCodeHint: "PC の MaxPack に入力してください。「新しいコード」を押すと古いコードは使えなくなります。",
     recvCodeElsewhere: "安全のため、コードは本体自身の画面にだけ表示されます。本体で MaxPack を開いて確認してください。",
@@ -3274,10 +3267,10 @@ var MSG = {
     unplayTooMany: "Volumes demais",
     unplayNewer: "Feito por um MaxPack para PC mais novo: atualize o MaxPack no console para jogá-lo",
     imagesTitle: "Imagens que o MaxPack não joga",
-    imagesHint: "O MaxPack joga imagens .exfat e .ffpkg. Os outros formatos são jogados, por enquanto, com o ShadowMountPlus, e uma imagem listada aqui diz por que não é jogada.",
-    imageWith: "por enquanto, com o ShadowMountPlus",
+    imagesHint: "O MaxPack joga imagens .exfat, .ffpkg, .ffpfs e .ffpfsc. Uma imagem listada aqui diz por que não é jogada.",
     imgNotExfat: "Não é uma imagem exFAT",
     imgNotUfs2: "Não é uma imagem UFS2",
+    imgNotPfs: 'Não é uma imagem PFS', imgNotPfsc: 'Não é um contêiner que o MaxPack joga',
     imgUnreadable: "O MaxPack não consegue lê-la: danificada ou incompleta",
     imgNoGame: "Não tem um jogo dentro (eboot.bin e sce_sys/param.json)",
     imgBadParam: "O sce_sys/param.json dela não pode ser lido",
@@ -3285,9 +3278,8 @@ var MSG = {
     installTab: "Instalar",
     iTitle: "Instalar jogos",
     iSmpOn: "ShadowMountPlus {version} conectado: o que você instala também é registrado nele",
-    iMounts: "O MaxPack monta as pastas de jogos, os .p5z, os .exfat e os .ffpkg que você instala na próxima varredura. Um .p5z, um .exfat ou um .ffpkg numa pasta varrida é jogado como está; instalar um .p5z deixa uma pasta, que tem prioridade sobre o .p5z. As outras imagens, por enquanto, são jogadas com o ShadowMountPlus.",
-    iImagePlays: "Imagem: por enquanto é jogada com o ShadowMountPlus, não montada pelo MaxPack.",
-    iExfatPlays: "Imagem .exfat ou .ffpkg: é instalada como está, e o MaxPack a joga.",
+    iMounts: "O MaxPack monta as pastas de jogos, os .p5z e as imagens que você instala na próxima varredura. Um .p5z ou uma imagem numa pasta varrida é jogado como está; instalar um .p5z deixa uma pasta, que tem prioridade sobre o .p5z.",
+    iExfatPlays: "Imagem (.exfat, .ffpkg, .ffpfs ou .ffpfsc): é instalada como está, e o MaxPack a joga.",
     iFound: "Jogos para instalar",
     iRescan: "Buscar de novo",
     iFoundEmpty: "Nenhum .p5z, pasta de jogo ou imagem nos drives nem em /data/maxpack. Conecte um drive USB com eles e toque em Buscar de novo.",
@@ -3385,7 +3377,7 @@ var MSG = {
     verifyFail_install_running: "O instalador está ocupado: tente de novo quando a tarefa dele terminar.",
     verifyFail_verify_running: "Outro arquivo de jogo está sendo verificado: tente de novo quando terminar.",
     verifyFail_receive_running: "Um jogo está chegando do PC: tente de novo quando terminar.",
-    verifyFail_not_p5z: "No console só é possível verificar arquivos .p5z, .exfat e .ffpkg.",
+    verifyFail_not_p5z: "No console só é possível verificar arquivos .p5z e imagens.",
     iConsoleBusy: "O MaxPack está verificando um arquivo de jogo ou recebendo um jogo do PC: tente de novo quando terminar.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verificar rápido",
@@ -3395,7 +3387,7 @@ var MSG = {
     verifyQuickBad: "Danificado (verificado rápido em {date}): {bad} de {files} volumes e arquivos não conferem.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Receber jogos do PC",
-    recvHint: "O MaxPack no PC pode enviar um .p5z, um .exfat ou um .ffpkg para cá (maxpack send, ou “Enviar para o console” na janela dele). O console o confere ao chegar e a biblioteca o encontra. Desligado, nada na rede consegue gravar nos discos.",
+    recvHint: "O MaxPack no PC pode enviar um .p5z ou uma imagem para cá (maxpack send, ou “Enviar para o console” na janela dele). O console confere o arquivo ao chegar e a biblioteca o encontra. Desligado, nada na rede consegue gravar nos discos.",
     recvCodeLbl: "Código de pareamento",
     recvCodeHint: "Digite-o no MaxPack do PC. “Novo código” faz o anterior deixar de valer.",
     recvCodeElsewhere: "Por segurança, o código só aparece na tela do próprio console: abra o MaxPack lá para vê-lo.",
@@ -3600,10 +3592,10 @@ var MSG = {
     unplayTooMany: "Troppi volumi",
     unplayNewer: "Creato da un MaxPack per PC più recente: aggiorna MaxPack sulla console per giocarci",
     imagesTitle: "Immagini che MaxPack non gioca",
-    imagesHint: "MaxPack gioca le immagini .exfat e .ffpkg. Gli altri formati per ora si giocano con ShadowMountPlus, e un'immagine elencata qui dice perché non si gioca.",
-    imageWith: "per ora, con ShadowMountPlus",
+    imagesHint: "MaxPack gioca le immagini .exfat, .ffpkg, .ffpfs e .ffpfsc. Un'immagine elencata qui dice perché non si gioca.",
     imgNotExfat: "Non è un'immagine exFAT",
     imgNotUfs2: "Non è un'immagine UFS2",
+    imgNotPfs: "Non è un'immagine PFS", imgNotPfsc: 'Non è un contenitore che MaxPack gioca',
     imgUnreadable: "MaxPack non riesce a leggerla: danneggiata o incompleta",
     imgNoGame: "Non contiene un gioco (eboot.bin e sce_sys/param.json)",
     imgBadParam: "Il suo sce_sys/param.json non si può leggere",
@@ -3611,9 +3603,8 @@ var MSG = {
     installTab: "Installa",
     iTitle: "Installa giochi",
     iSmpOn: "ShadowMountPlus {version} connesso: ciò che installi viene registrato anche lì",
-    iMounts: "MaxPack monta le cartelle di gioco, i .p5z, gli .exfat e gli .ffpkg che installi alla scansione successiva. Un .p5z, un .exfat o un .ffpkg in una cartella scansionata si gioca così com'è; installare un .p5z lascia una cartella, che ha la precedenza sul suo .p5z. Le altre immagini per ora si giocano con ShadowMountPlus.",
-    iImagePlays: "Immagine: per ora si gioca con ShadowMountPlus, non è montata da MaxPack.",
-    iExfatPlays: "Immagine .exfat o .ffpkg: si installa così com'è, e MaxPack la gioca.",
+    iMounts: "MaxPack monta le cartelle di gioco, i .p5z e le immagini che installi alla scansione successiva. Un .p5z o un'immagine in una cartella scansionata si gioca così com'è; installare un .p5z lascia una cartella, che ha la precedenza sul suo .p5z.",
+    iExfatPlays: "Immagine (.exfat, .ffpkg, .ffpfs o .ffpfsc): si installa così com'è, e MaxPack la gioca.",
     iFound: "Giochi da installare",
     iRescan: "Cerca di nuovo",
     iFoundEmpty: "Nessun .p5z, cartella di gioco o immagine sulle unità o in /data/maxpack. Collega un'unità USB che ne contenga e premi Cerca di nuovo.",
@@ -3711,7 +3702,7 @@ var MSG = {
     verifyFail_install_running: "L'installatore è occupato: riprova quando il suo lavoro finisce.",
     verifyFail_verify_running: "È in corso la verifica di un altro file di gioco: riprova quando finisce.",
     verifyFail_receive_running: "Sta arrivando un gioco dal PC: riprova quando finisce.",
-    verifyFail_not_p5z: "Sulla console si possono verificare solo i file .p5z, .exfat e .ffpkg.",
+    verifyFail_not_p5z: "Sulla console si possono verificare solo i file .p5z e le immagini.",
     iConsoleBusy: "MaxPack sta verificando un file di gioco o ricevendo un gioco dal PC: riprova quando finisce.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verifica rapida",
@@ -3721,7 +3712,7 @@ var MSG = {
     verifyQuickBad: "Danneggiato (verifica rapida del {date}): {bad} volumi e file su {files} non corrispondono.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "Ricevi giochi dal PC",
-    recvHint: "MaxPack sul PC può inviare qui un .p5z, un .exfat o un .ffpkg (maxpack send, o «Invia alla console» nella sua finestra). La console lo controlla all'arrivo e la libreria lo trova. Disattivato, niente dalla rete può scrivere sui dischi.",
+    recvHint: "MaxPack sul PC può inviare qui un .p5z o un'immagine (maxpack send, o «Invia alla console» nella sua finestra). La console controlla il file all'arrivo e la libreria lo trova. Disattivato, niente dalla rete può scrivere sui dischi.",
     recvCodeLbl: "Codice di abbinamento",
     recvCodeHint: "Inseriscilo in MaxPack sul PC. «Nuovo codice» fa smettere di valere quello vecchio.",
     recvCodeElsewhere: "Per sicurezza il codice compare solo sullo schermo della console stessa: apri MaxPack lì per vederlo.",
@@ -3926,10 +3917,10 @@ var MSG = {
     unplayTooMany: "볼륨이 너무 많음",
     unplayNewer: "더 새로운 PC용 MaxPack으로 만들어졌습니다: 플레이하려면 콘솔의 MaxPack을 업데이트하세요",
     imagesTitle: "MaxPack이 실행하지 않는 이미지",
-    imagesHint: "MaxPack은 .exfat 및 .ffpkg 이미지를 실행합니다. 다른 형식은 당분간 ShadowMountPlus로 실행하며, 여기 표시된 이미지에는 실행되지 않는 이유가 나옵니다.",
-    imageWith: "당분간 ShadowMountPlus로",
+    imagesHint: "MaxPack은 .exfat, .ffpkg, .ffpfs 및 .ffpfsc 이미지를 실행합니다. 여기 표시된 이미지에는 실행되지 않는 이유가 나옵니다.",
     imgNotExfat: "exFAT 이미지가 아닙니다",
     imgNotUfs2: "UFS2 이미지가 아닙니다",
+    imgNotPfs: 'PFS 이미지가 아닙니다', imgNotPfsc: 'MaxPack이 실행하는 컨테이너가 아닙니다',
     imgUnreadable: "MaxPack이 읽을 수 없습니다: 손상되었거나 잘렸습니다",
     imgNoGame: "안에 게임이 없습니다(eboot.bin 및 sce_sys/param.json)",
     imgBadParam: "sce_sys/param.json을 읽을 수 없습니다",
@@ -3937,9 +3928,8 @@ var MSG = {
     installTab: "설치",
     iTitle: "게임 설치",
     iSmpOn: "ShadowMountPlus {version} 연결됨: 설치한 항목이 그쪽에도 등록됩니다",
-    iMounts: "MaxPack은 설치한 게임 폴더, .p5z, .exfat, .ffpkg를 다음 스캔 때 마운트합니다. 스캔하는 폴더에 둔 .p5z, .exfat, .ffpkg는 그대로 실행되며, .p5z를 설치하면 폴더가 만들어져 해당 .p5z보다 우선합니다. 다른 이미지는 당분간 ShadowMountPlus로 실행합니다.",
-    iImagePlays: "이미지: 당분간 MaxPack이 아니라 ShadowMountPlus로 실행합니다.",
-    iExfatPlays: ".exfat 또는 .ffpkg 이미지: 그대로 설치되며 MaxPack이 실행합니다.",
+    iMounts: "MaxPack은 설치한 게임 폴더, .p5z, 이미지를 다음 스캔 때 마운트합니다. 스캔하는 폴더에 둔 .p5z나 이미지는 그대로 실행되며, .p5z를 설치하면 폴더가 만들어져 해당 .p5z보다 우선합니다.",
+    iExfatPlays: "이미지(.exfat, .ffpkg, .ffpfs 또는 .ffpfsc): 그대로 설치되며 MaxPack이 실행합니다.",
     iFound: "설치할 게임",
     iRescan: "다시 검색",
     iFoundEmpty: "드라이브나 /data/maxpack에 .p5z, 게임 폴더, 이미지가 없습니다. 해당 파일이 있는 USB 드라이브를 연결하고 다시 검색을 누르세요.",
@@ -4037,7 +4027,7 @@ var MSG = {
     verifyFail_install_running: "설치 프로그램이 작업 중입니다. 작업이 끝나면 다시 시도하세요.",
     verifyFail_verify_running: "다른 게임 파일을 검증하는 중입니다. 끝나면 다시 시도하세요.",
     verifyFail_receive_running: "PC에서 게임을 받는 중입니다. 끝나면 다시 시도하세요.",
-    verifyFail_not_p5z: "콘솔에서는 .p5z, .exfat, .ffpkg 파일만 검증할 수 있습니다.",
+    verifyFail_not_p5z: "콘솔에서는 .p5z 파일과 이미지만 검증할 수 있습니다.",
     iConsoleBusy: "MaxPack이 게임 파일을 검증하거나 PC에서 게임을 받는 중입니다. 끝나면 다시 시도하세요.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "빠른 검증",
@@ -4047,7 +4037,7 @@ var MSG = {
     verifyQuickBad: "손상됨({date}에 빠른 검증): 볼륨과 파일 {files}개 중 {bad}개가 일치하지 않습니다.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "PC에서 게임 받기",
-    recvHint: "PC의 MaxPack에서 .p5z, .exfat 또는 .ffpkg를 이곳으로 보낼 수 있습니다(maxpack send, 또는 창의 “콘솔로 보내기”). 콘솔이 도착할 때 검증하고 라이브러리에 표시됩니다. 꺼져 있으면 네트워크에서 드라이브에 아무것도 쓸 수 없습니다.",
+    recvHint: "PC의 MaxPack에서 .p5z 또는 이미지를 이곳으로 보낼 수 있습니다(maxpack send, 또는 창의 “콘솔로 보내기”). 콘솔이 도착할 때 검증하고 라이브러리에 표시됩니다. 꺼져 있으면 네트워크에서 드라이브에 아무것도 쓸 수 없습니다.",
     recvCodeLbl: "페어링 코드",
     recvCodeHint: "PC의 MaxPack에 입력하세요. “새 코드”를 누르면 이전 코드는 더 이상 쓸 수 없습니다.",
     recvCodeElsewhere: "보안을 위해 코드는 콘솔 자체 화면에만 표시됩니다. 콘솔에서 MaxPack을 열어 확인하세요.",
@@ -4252,10 +4242,10 @@ var MSG = {
     unplayTooMany: "عدد الأجزاء كبير جدًا",
     unplayNewer: "أُنشئ بإصدار أحدث من MaxPack للحاسوب: حدّث MaxPack على الجهاز لتشغيله",
     imagesTitle: "صور لا يشغّلها MaxPack",
-    imagesHint: "يشغّل MaxPack صور .exfat و.ffpkg. أما الصيغ الأخرى فتُشغَّل حاليًا عبر ShadowMountPlus، وكل صورة مدرجة هنا تذكر سبب عدم تشغيلها.",
-    imageWith: "حاليًا، عبر ShadowMountPlus",
+    imagesHint: "يشغّل MaxPack صور .exfat و.ffpkg و.ffpfs و.ffpfsc. وكل صورة مدرجة هنا تذكر سبب عدم تشغيلها.",
     imgNotExfat: "ليست صورة exFAT",
     imgNotUfs2: "ليست صورة UFS2",
+    imgNotPfs: 'ليست صورة PFS', imgNotPfsc: 'ليست حاوية يشغّلها MaxPack',
     imgUnreadable: "لا يستطيع MaxPack قراءتها: تالفة أو مقطوعة",
     imgNoGame: "لا تحتوي على لعبة (eboot.bin و sce_sys/param.json)",
     imgBadParam: "تتعذّر قراءة ملف sce_sys/param.json الخاص بها",
@@ -4263,9 +4253,8 @@ var MSG = {
     installTab: "التثبيت",
     iTitle: "تثبيت الألعاب",
     iSmpOn: "ShadowMountPlus {version} متصل: ما تثبّته يُسجَّل فيه أيضًا",
-    iMounts: "يركّب MaxPack مجلدات الألعاب وملفات .p5z و.exfat و.ffpkg التي تثبّتها عند المسح التالي. يُشغَّل ملف .p5z أو .exfat أو .ffpkg الموجود في مجلد ممسوح كما هو؛ أما تثبيت ملف .p5z فيترك مجلدًا له الأولوية على ملف .p5z. وتُشغَّل الصور الأخرى حاليًا عبر ShadowMountPlus.",
-    iImagePlays: "صورة: تُشغَّل حاليًا عبر ShadowMountPlus، ولا يركّبها MaxPack.",
-    iExfatPlays: "صورة .exfat أو .ffpkg: تُثبَّت كما هي، ويشغّلها MaxPack.",
+    iMounts: "يركّب MaxPack مجلدات الألعاب وملفات .p5z والصور التي تثبّتها عند المسح التالي. يُشغَّل ملف .p5z أو الصورة الموجودة في مجلد ممسوح كما هو؛ أما تثبيت ملف .p5z فيترك مجلدًا له الأولوية على ملف .p5z.",
+    iExfatPlays: "صورة (.exfat أو .ffpkg أو .ffpfs أو .ffpfsc): تُثبَّت كما هي، ويشغّلها MaxPack.",
     iFound: "ألعاب للتثبيت",
     iRescan: "ابحث مجددًا",
     iFoundEmpty: "لا يوجد ملف .p5z أو مجلد لعبة أو صورة على المحركات أو في /data/maxpack. وصّل محرك USB يحتويها واضغط على ابحث مجددًا.",
@@ -4363,7 +4352,7 @@ var MSG = {
     verifyFail_install_running: "المُثبِّت مشغول: أعد المحاولة عند انتهاء مهمته.",
     verifyFail_verify_running: "يجري التحقق من ملف لعبة آخر: أعد المحاولة عند انتهائه.",
     verifyFail_receive_running: "تصل لعبة من الحاسوب: أعد المحاولة عند انتهاء ذلك.",
-    verifyFail_not_p5z: "لا يمكن التحقق على الجهاز إلا من ملفات .p5z و.exfat و.ffpkg.",
+    verifyFail_not_p5z: "لا يمكن التحقق على الجهاز إلا من ملفات .p5z والصور.",
     iConsoleBusy: "يتحقق MaxPack من ملف لعبة أو يستقبل لعبة من الحاسوب: أعد المحاولة عند انتهاء ذلك.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "تحقق سريع",
@@ -4373,7 +4362,7 @@ var MSG = {
     verifyQuickBad: "تالف (تحقق سريع في {date}): {bad} من {files} أجزاء وملفات غير مطابقة.",
     // Settings > "Receive games from the PC" and the receive's banner (src/receive.rs, POST /api/pairing)
     recvLbl: "استقبال الألعاب من الحاسوب",
-    recvHint: "يستطيع MaxPack على الحاسوب إرسال ملف .p5z أو .exfat أو .ffpkg إلى هنا (maxpack send، أو «إرسال إلى الجهاز» في نافذته). يتحقق الجهاز منه عند وصوله وتجده المكتبة. عند الإيقاف لا يستطيع شيء على الشبكة الكتابة على الأقراص.",
+    recvHint: "يستطيع MaxPack على الحاسوب إرسال ملف .p5z أو صورة إلى هنا (maxpack send، أو «إرسال إلى الجهاز» في نافذته). يتحقق الجهاز منه عند وصوله وتجده المكتبة. عند الإيقاف لا يستطيع شيء على الشبكة الكتابة على الأقراص.",
     recvCodeLbl: "رمز الاقتران",
     recvCodeHint: "اكتبه في MaxPack على الحاسوب. «رمز جديد» يُبطل الرمز القديم.",
     recvCodeElsewhere: "حفاظًا على الأمان، لا يظهر الرمز إلا على شاشة الجهاز نفسه: افتح MaxPack هناك لتراه.",
@@ -4525,11 +4514,13 @@ var wasOffline = false;
 function pageCheck() {
   try { if (window.applicationCache && applicationCache.status !== applicationCache.UNCACHED) applicationCache.update(); } catch (e) {}
 }
-// The image kinds MaxPack plays (/api/state games[].kind of an image game): an .exfat and an .ffpkg behave alike.
-var IMAGE_KINDS = ['exfat', 'ffpkg'];
+// The image kinds MaxPack plays (/api/state games[].kind of an image game): an .exfat, an .ffpkg, an .ffpfs and an
+// .ffpfsc behave alike.
+var IMAGE_KINDS = ['exfat', 'ffpkg', 'ffpfs', 'ffpfsc'];
 var KINDS = [
   { id: 'all', key: 'kindAll' }, { id: 'pkg', label: 'PKG' }, { id: 'p5z', label: 'P5Z' }, { id: 'exfat', label: 'EXFAT' },
-  { id: 'ffpkg', label: 'FFPKG' }, { id: 'folder', key: 'kindFolders' }, { id: 'lz4', label: 'LZ4' }, { id: 'zstd', label: 'ZSTD' }
+  { id: 'ffpkg', label: 'FFPKG' }, { id: 'ffpfs', label: 'FFPFS' }, { id: 'ffpfsc', label: 'FFPFSC' }, { id: 'folder', key: 'kindFolders' },
+  { id: 'lz4', label: 'LZ4' }, { id: 'zstd', label: 'ZSTD' }
 ];
 function kindLabel(kind) { return kind.key ? t(kind.key) : kind.label; }
 var LABEL = { pending: 'stPending', checking: 'stChecking', building: 'stBuilding', ready: 'stReady', error: 'stError', duplicate: 'stDuplicate' };
@@ -4593,12 +4584,16 @@ function findGame(id) {
 function gameKind(g) {
   if (g.kind === 'pkg') return 'pkg';
   if (g.kind === 'p5z') return 'p5z';
-  // An image (.exfat or .ffpkg; mounted, held or a duplicate): its kind, whatever its game folder's packing.
+  // An image (.exfat, .ffpkg, .ffpfs or .ffpfsc; mounted, held or a duplicate): its kind, whatever its game folder's
+  // packing.
   if (IMAGE_KINDS.indexOf(g.kind) >= 0) return g.kind;
   if (g.packing === 'lz4' || g.packing === 'zstd') return g.packing;
   return 'folder';
 }
-function badgeText(g) { return { pkg: 'PKG', p5z: 'P5Z', exfat: 'EXFAT', ffpkg: 'FFPKG', folder: t('badgeFolder'), lz4: 'LZ4', zstd: 'ZSTD' }[gameKind(g)]; }
+function badgeText(g) {
+  return { pkg: 'PKG', p5z: 'P5Z', exfat: 'EXFAT', ffpkg: 'FFPKG', ffpfs: 'FFPFS', ffpfsc: 'FFPFSC', folder: t('badgeFolder'), lz4: 'LZ4',
+    zstd: 'ZSTD' }[gameKind(g)];
+}
 // An image game whose image file is being written again (listed in state.images without a code): its mount is released
 // meanwhile, so it cannot start; it shows as pending, not ready, until a pass mounts it again.
 function imageBeingWritten(g) {
@@ -4825,7 +4820,7 @@ function updateCover(c, g) {
 }
 
 function renderChips(games) {
-  var counts = { all: 0, pkg: 0, p5z: 0, exfat: 0, ffpkg: 0, folder: 0, lz4: 0, zstd: 0 };
+  var counts = { all: 0, pkg: 0, p5z: 0, exfat: 0, ffpkg: 0, ffpfs: 0, ffpfsc: 0, folder: 0, lz4: 0, zstd: 0 };
   games.forEach(function (g) { if (listed(g)) { counts.all++; counts[gameKind(g)]++; } });
   var box = $('chips');
   KINDS.forEach(function (kind, i) {
@@ -5104,7 +5099,7 @@ function renderModal() {
   var noSpace = g.error_code === 'no_space' ? t('errNoSpace', { size: gb(Math.ceil((Number(g.missing_bytes) || 0) / 107374182.4) * 107374182.4) }) : '';
   // A .p5z that grew, with an ampr-emu-ng in /data/maxpack/ampr/ older than the one it needs (src/cache.rs OldNg).
   var oldNg = g.error_code === 'old_ng' ? t('errOldNg') : '';
-  // An image (.exfat or .ffpkg) another tool has mounted (error_code image_held; held_by names the tool).
+  // An image another tool has mounted (error_code image_held; held_by names the tool).
   var held = g.error_code === 'image_held' ? t('errImageHeld', { tool: g.held_by }) : '';
   setText($('m-err'), modalActionError || (g.installed_copy ? t('errInstalledCopy', { path: g.installed_copy }) : noSpace || oldNg || held || g.error) ||
     (g.crash ? t('crashHint') : ''));
@@ -5167,7 +5162,8 @@ function renderModal() {
   ov.disabled = !!ov._busy || g.status === 'building';
   renderVerify(g);
 }
-// The type line of a game's sheet; an image (.exfat or .ffpkg) shows its packing (the game folder's) in it.
+// The type line of a game's sheet; an image shows its packing (the game folder's) in it: FFPFS (.ffpfs, ZSTD),
+// FFPFSC (.ffpfsc).
 function sheetType(g) {
   var packed = g.packing === 'zstd' || g.packing === 'lz4';
   if (IMAGE_KINDS.indexOf(g.kind) >= 0) return badgeText(g) + ' (.' + g.kind + (packed ? ', ' + g.packing.toUpperCase() : '') + ')';
@@ -5631,14 +5627,14 @@ function pageUrlFor(protocol, hostname, host) {
   return v4 || v6 ? protocol + '//' + host : 'http://<' + t('consoleIp') + '>:8095';
 }
 function pageUrl() { return pageUrlFor(location.protocol, location.hostname, location.host); }
-// The images MaxPack does not play (state.images), listed under the grid: an .exfat or .ffpkg it does not play, with
-// why (code) and the English detail on a line of its own; one still being copied (no code yet), as pending; and the other
-// formats, played with ShadowMountPlus for now. An unknown code reads as unreadable.
-var IMG_CODES = { not_exfat: 'imgNotExfat', not_ufs2: 'imgNotUfs2', unreadable: 'imgUnreadable', no_game: 'imgNoGame', bad_param: 'imgBadParam',
-  mount_failed: 'imgMountFailed' };
+// The images MaxPack does not play (state.images), listed under the grid: an image it does not play, with why (code)
+// and the English detail on a line of its own; one still being copied (no code yet), as pending. An unknown code reads
+// as unreadable.
+var IMG_CODES = { not_exfat: 'imgNotExfat', not_ufs2: 'imgNotUfs2', not_pfs: 'imgNotPfs', not_pfsc: 'imgNotPfsc', unreadable: 'imgUnreadable',
+  no_game: 'imgNoGame', bad_param: 'imgBadParam', mount_failed: 'imgMountFailed' };
 function imageWhy(im) {
   if (im.code) return t(IMG_CODES[im.code] || 'imgUnreadable');
-  return t(IMAGE_KINDS.indexOf(im.kind) >= 0 ? 'stPending' : 'imageWith');
+  return t('stPending');
 }
 function renderImages(images) {
   var list = Array.isArray(images) ? images : [], box = $('imagelist'), key = lang + JSON.stringify(list);
@@ -6383,8 +6379,8 @@ function instFoundRow(item) {
   info.appendChild(el('span', null, [t('iKind_' + (item.kind || 'p5z')), item.title_id,
     item.version ? t('iVersion', { v: item.version }) : ''].filter(Boolean).join(' · ')));
   info.appendChild(el('span', 'mono', item.path));
-  // An .exfat or .ffpkg is played by MaxPack; the other images by ShadowMountPlus, for now.
-  if (item.kind === 'image') info.appendChild(el('span', 'note', t(/\.(exfat|ffpkg)$/i.test(item.path || '') ? 'iExfatPlays' : 'iImagePlays')));
+  // An image (.exfat, .ffpkg, .ffpfs or .ffpfsc) is played by MaxPack as it is.
+  if (item.kind === 'image' && /\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(item.path || '')) info.appendChild(el('span', 'note', t('iExfatPlays')));
   // A .p5z that grew (the payload's own reader marks it): it plays from the .p5z, it is not installed.
   if (item.grown) info.appendChild(el('span', 'note', t('iGrownP5z')));
   b.appendChild(info);
@@ -6459,11 +6455,9 @@ function instInstalledRow(g) {
   info.appendChild(el('b', null, name));
   info.appendChild(el('span', null, [g.title_id, g.version ? t('iVersion', { v: g.version }) : ''].filter(Boolean).join(' · ')));
   info.appendChild(el('span', 'mono', g.dir));
-  // An image other than an .exfat or .ffpkg is played with ShadowMountPlus for now, so its pending note always shows.
-  // A folder, .p5z, .exfat or .ffpkg install is MaxPack's to mount: its note only matters while ShadowMountPlus runs.
-  var image = g.kind === 'image', played = image && /\.(exfat|ffpkg)$/i.test(g.dir || '');
-  if (image) info.appendChild(el('span', 'note', t(played ? 'iExfatPlays' : 'iImagePlays')));
-  if (g.smp_pending && ((image && !played) || (inst.smp && inst.smp.alive)))
+  // A folder, .p5z or image install is MaxPack's to mount: its pending note only matters while ShadowMountPlus runs.
+  if (g.kind === 'image' && /\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(g.dir || '')) info.appendChild(el('span', 'note', t('iExfatPlays')));
+  if (g.smp_pending && inst.smp && inst.smp.alive)
     info.appendChild(el('span', 'note', t('iSmpPending', { why: g.smp_why || '' })));
   row.appendChild(info);
   instActions(row, [
