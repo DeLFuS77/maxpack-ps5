@@ -31,7 +31,7 @@ struct Counts {
     files_ok: u64,
     files_bad: u64,
     bytes_checked: u64,
-    /// An image's (`.exfat` or `.ffpkg`) replaced originals, which only a `.p5z` keeps: not checked (0 for a `.p5z`).
+    /// An image's replaced originals, which only a `.p5z` keeps: not checked (0 for a `.p5z`).
     files_skipped: u64,
 }
 
@@ -50,6 +50,11 @@ extern "C" {
     // ps5/verify.c: the same, of an .ffpkg (mp_verify_ffpkg); one without maxpack.sums is -1 with the engine's reason.
     fn maxpack_verify_full_ffpkg(path: *const c_char, threads: c_uint, progress: Option<HookFn>, ctx: *mut c_void,
         counts: *mut Counts, err: *mut c_char, errlen: usize) -> c_int;
+    // ps5/verify.c: the same, of an .ffpfs (mp_verify_ffpfs) and of an .ffpfsc (mp_verify_ffpfsc).
+    fn maxpack_verify_full_ffpfs(path: *const c_char, threads: c_uint, progress: Option<HookFn>, ctx: *mut c_void,
+        counts: *mut Counts, err: *mut c_char, errlen: usize) -> c_int;
+    fn maxpack_verify_full_ffpfsc(path: *const c_char, threads: c_uint, progress: Option<HookFn>, ctx: *mut c_void,
+        counts: *mut Counts, err: *mut c_char, errlen: usize) -> c_int;
     fn maxpack_verify_cancel();
     fn maxpack_verify_cancel_reset();
     // ps5/verify.c: malloc'd JSON of the quick verify (maxpack_verify_free), NULL when out of memory.
@@ -60,6 +65,11 @@ extern "C" {
         ctx: *mut c_void) -> *mut c_char;
     // ps5/verify.c: the same, of an .ffpkg (mp_ffpkg_verify_quick), and {"result":-3} for one without maxpack.sums.
     fn maxpack_verify_quick_ffpkg(path: *const c_char, progress: Option<QuickProgressFn>, cancel: Option<QuickCancelFn>,
+        ctx: *mut c_void) -> *mut c_char;
+    // ps5/verify.c: the same, of an .ffpfs (mp_ffpfs_verify_quick) and of an .ffpfsc (mp_ffpfsc_verify_quick).
+    fn maxpack_verify_quick_ffpfs(path: *const c_char, progress: Option<QuickProgressFn>, cancel: Option<QuickCancelFn>,
+        ctx: *mut c_void) -> *mut c_char;
+    fn maxpack_verify_quick_ffpfsc(path: *const c_char, progress: Option<QuickProgressFn>, cancel: Option<QuickCancelFn>,
         ctx: *mut c_void) -> *mut c_char;
     fn maxpack_verify_free(p: *mut c_char);
     // ps5/verify.c: the engine's SHA-256 of the whole file (exactly size bytes): 0 with 64 lowercase hex digits and a
@@ -99,7 +109,7 @@ impl Stage {
 /// The verify of this run (the last one stays for the page until another starts).
 struct Job {
     tid: String,
-    /// The file verified: the `.p5z`, or an image game's `.exfat` or `.ffpkg` (Source::origin).
+    /// The file verified: the `.p5z`, or an image game's file (Source::origin).
     path: PathBuf,
     /// What the sheet asked for, and the check that runs for it (maxpack_logic::verify::gate).
     kind: Kind,
@@ -166,7 +176,7 @@ pub fn last(path: &Path) -> Option<Record> {
     store(|s| logic::current(s, &path.to_string_lossy(), size, mtime).cloned())
 }
 
-/// The SHA-256 the PC sent with the image (`.exfat` or `.ffpkg`) at `path`, while it is the file it was sent with
+/// The SHA-256 the PC sent with the image at `path`, while it is the file it was sent with
 /// (maxpack_logic::verify::sent_sha).
 pub fn sent_sha(path: &Path) -> Option<String> {
     let (size, mtime) = identity(path)?;
@@ -191,7 +201,7 @@ pub fn remember(path: &Path, rec: Record) {
 pub fn start(state: &State, tid: &str, body: &[u8]) -> Result<(), Refusal> {
     let kind = logic::kind(body).ok_or(Refusal::BadRequest)?;
     let src = crate::scan::valid_tid(tid).then(|| state.source(tid)).flatten();
-    // An image game's `.exfat` or `.ffpkg`: the SHA-256 the PC sent with it, and whether it has maxpack.sums, from the
+    // An image game's file: the SHA-256 the PC sent with it, and whether it has maxpack.sums, from the
     // probe (its memo, else a read of the image: before GATE). One the probe cannot answer for counts as having it,
     // and the engine says otherwise when it runs (Ruling R14).
     let sent = src.as_ref().filter(|s| crate::scan::image_fs(s).is_some()).and_then(|s| sent_sha(s.origin()));
@@ -353,7 +363,7 @@ pub fn now_secs() -> u64 {
     u64::try_from(t).unwrap_or(0)
 }
 
-/// A quick verify of ps5/verify.c, of a `.p5z`, an `.exfat` or an `.ffpkg`: each kind has its own.
+/// A quick verify of ps5/verify.c, of a `.p5z` or an image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`): each kind has its own.
 type QuickShim = unsafe extern "C" fn(*const c_char, Option<QuickProgressFn>, Option<QuickCancelFn>, *mut c_void) -> *mut c_char;
 
 /// The engine's quick verify of the `.p5z` at `path` (ps5/verify.c): Err only when its report could not be had (out of
@@ -364,15 +374,15 @@ pub fn engine_quick(path: &Path, progress: QuickProgressFn, cancel: QuickCancelF
 }
 
 /// The engine's quick verify of the image of kind `fs` at `path`, as `engine_quick`: each file stored in it against
-/// its maxpack.sums, read without mounting it (the engine's exFAT or UFS2 reader); QuickOutcome::NotMaxpack for an
+/// its maxpack.sums, read without mounting it (the engine's exFAT, UFS2 or PFS reader); QuickOutcome::NotMaxpack for an
 /// image without maxpack.sums.
 fn engine_quick_image(fs: ImageFs, path: &Path, progress: QuickProgressFn, cancel: QuickCancelFn, ctx: *mut c_void)
     -> Result<QuickOutcome, String> {
     let shim: QuickShim = match fs {
         ImageFs::Exfat => maxpack_verify_quick_exfat,
         ImageFs::Ufs2 => maxpack_verify_quick_ffpkg,
-        // Not verified yet (never a game of the library).
-        ImageFs::Pfs | ImageFs::Pfsc => return Err("not an image MaxPack mounts".into()),
+        ImageFs::Pfs => maxpack_verify_quick_ffpfs,
+        ImageFs::Pfsc => maxpack_verify_quick_ffpfsc,
     };
     quick_by(shim, path, progress, cancel, ctx)
 }
@@ -432,7 +442,7 @@ pub fn sha_how() -> &'static str {
     if unsafe { maxpack_sha256_accel() } != 0 { "on the CPU's SHA instructions" } else { "with the portable SHA-256 code" }
 }
 
-/// A full verify of ps5/verify.c, of a `.p5z`, an `.exfat` or an `.ffpkg`: each kind has its own.
+/// A full verify of ps5/verify.c, of a `.p5z` or an image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`): each kind has its own.
 type FullShim = unsafe extern "C" fn(*const c_char, c_uint, Option<HookFn>, *mut c_void, *mut Counts, *mut c_char, usize) -> c_int;
 
 /// The engine's full verify of the `.p5z` at `path` (ps5/verify.c). Ok(counts) when it could check, Err(reason) when
@@ -450,8 +460,8 @@ fn engine_full_image(fs: ImageFs, path: &Path) -> Result<Counts, String> {
     let shim: FullShim = match fs {
         ImageFs::Exfat => maxpack_verify_full_exfat,
         ImageFs::Ufs2 => maxpack_verify_full_ffpkg,
-        // Not verified yet (never a game of the library).
-        ImageFs::Pfs | ImageFs::Pfsc => return Err("not an image MaxPack mounts".into()),
+        ImageFs::Pfs => maxpack_verify_full_ffpfs,
+        ImageFs::Pfsc => maxpack_verify_full_ffpfsc,
     };
     full_by(shim, path)
 }
@@ -484,8 +494,8 @@ fn keep(tid: &str, path: &Path, before: Option<(u64, i64)>, rec: impl FnOnce(u64
 }
 
 /// The job's thread: the whole file's SHA-256 (Check::Sha256), or the quick verify, then (Check::Full, when it passed)
-/// the engine's full verify; then the record. An `.exfat` is checked by the engine's `.exfat` verify, an `.ffpkg` by
-/// its `.ffpkg` one, a `.p5z` by its `.p5z` one: the job says which (Ruling R15).
+/// the engine's full verify; then the record. An image is checked by the engine's verify of its kind (`.exfat`,
+/// `.ffpkg`, `.ffpfs`, `.ffpfsc`), a `.p5z` by its `.p5z` one: the job says which (Ruling R15).
 fn run() {
     let _unfinished = Unfinished;
     let Some((tid, path, check, image, sent, t0)) =
@@ -592,7 +602,7 @@ fn run() {
     end(Stage::Done, None);
 }
 
-/// Check::Sha256 of the image (`.exfat` or `.ffpkg`) at `path`: the SHA-256 of the whole file, read with the engine's
+/// Check::Sha256 of the image at `path`: the SHA-256 of the whole file, read with the engine's
 /// SHA, against the one the PC sent it with (`sent`). Recorded as maxpack_logic::verify::sha_record, which keeps the
 /// SHA-256 sent whatever it found, so a damaged copy is still told by it.
 fn whole_file(tid: &str, path: &Path, sent: Option<&str>, before: Option<(u64, i64)>, secs: impl Fn() -> u64) {

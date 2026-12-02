@@ -1,9 +1,10 @@
-/* The console's verify of a .p5z, an .exfat and an .ffpkg for src/verify.rs and src/receive.rs: the MaxPack engine's
- * quick verify (mp_p5z_verify_quick, `maxpack verify --quick`; of an .exfat, mp_exfat_verify_quick; of an .ffpkg,
- * mp_ffpkg_verify_quick), its report as JSON, and its own full verify (mp_verify_p5z, what `maxpack verify` runs on
- * the PC; of an .exfat, mp_verify_exfat; of an .ffpkg, mp_verify_ffpkg) with the engine's progress hook and cancel
- * flag. Each kind has its own entry points, and nothing here chooses by what the file holds. It also serves the check
- * of a whole image (.exfat or .ffpkg): its SHA-256, with the engine's SHA (mp_sha256_*). C does the calls so Rust
+/* The console's verify of a .p5z and of an image (.exfat, .ffpkg, .ffpfs, .ffpfsc) for src/verify.rs and
+ * src/receive.rs: the MaxPack engine's quick verify (mp_p5z_verify_quick, `maxpack verify --quick`; of an image,
+ * mp_exfat_verify_quick, mp_ffpkg_verify_quick, mp_ffpfs_verify_quick, mp_ffpfsc_verify_quick), its report as JSON,
+ * and its own full verify (mp_verify_p5z, what `maxpack verify` runs on the PC; of an image, mp_verify_exfat,
+ * mp_verify_ffpkg, mp_verify_ffpfs, mp_verify_ffpfsc) with the engine's progress hook and cancel flag. Each kind has
+ * its own entry points, and nothing here chooses by what the file holds. It also serves the check of a whole image:
+ * its SHA-256, with the engine's SHA (mp_sha256_*). C does the calls so Rust
  * never mirrors the layout of mp_err, mp_qv_report, mp_verify_result, mp_progress_hook or mp_sha256. */
 #include <errno.h>
 #include <stdint.h>
@@ -12,6 +13,7 @@
 #include <string.h>
 
 #include "mp_exfat.h"
+#include "mp_ffpfs.h"
 #include "mp_ffpkg.h"
 #include "mp_hash.h"
 #include "mp_pack.h"
@@ -43,7 +45,7 @@ static size_t hex(char *dst, const uint8_t *src, size_t n) {
  * {"result":0,"ok":true|false,"bytes":N,"total":N,"nbad":N,"nlisted":N,"version":N,"volumes":N,"files":N,
  *  "bad":[{"kind":1|2,"volume":N,"path_hex":"...","expected":"<64 hex>","found":"<64 hex>"|"","why":"..."}]}
  * when it checked; {"result":-1,"error_hex":"..."} when it could not (the engine's message); {"result":-2} when
- * cancel said stop; {"result":-3} for an image (.exfat or .ffpkg) without maxpack.sums (MP_QV_NOT_MAXPACK). Paths
+ * cancel said stop; {"result":-3} for an image without maxpack.sums (MP_QV_NOT_MAXPACK). Paths
  * and the message are hex, so any bytes in them survive. r is freed. malloc'd (maxpack_verify_free), NULL when out
  * of memory. */
 static char *quick_json(int rc, mp_qv_report *r, const mp_err *e) {
@@ -106,32 +108,44 @@ char *maxpack_verify_quick(const char *p5z, maxpack_quick_progress progress, max
     return quick_json(rc, &r, &e);
 }
 
-/* The engine's quick verify of the .exfat at path (mp_exfat_verify_quick: its layout, then each file maxpack.sums
- * lists against its SHA-256, read without mounting it, then the files it does not list), as maxpack_verify_quick's
- * JSON, plus {"result":-3} for an image without maxpack.sums. progress, cancel and ctx as maxpack_verify_quick's; no
- * global of the engine. */
-char *maxpack_verify_quick_exfat(const char *path, maxpack_quick_progress progress, maxpack_quick_cancel cancel,
-                                 void *ctx) {
+typedef int (*quick_fn)(const char *, const mp_qv_progress *, const mp_qv_cancel *, mp_qv_report *, mp_err *);
+
+/* An image's quick verify by its kind's engine entry point (fn), as quick_json says: each file maxpack.sums lists
+ * against its SHA-256, read without mounting the image, then the files it does not list; {"result":-3} for an image
+ * without maxpack.sums. progress, cancel and ctx as maxpack_verify_quick's; no global of the engine. */
+static char *quick_image(quick_fn fn, const char *path, maxpack_quick_progress progress, maxpack_quick_cancel cancel,
+                         void *ctx) {
     mp_qv_progress pr = {progress, ctx};
     mp_qv_cancel ca = {cancel, ctx};
     mp_qv_report r;
     mp_err e = {{0}};
-    int rc = mp_exfat_verify_quick(path, progress ? &pr : NULL, cancel ? &ca : NULL, &r, &e);
+    int rc = fn(path, progress ? &pr : NULL, cancel ? &ca : NULL, &r, &e);
     return quick_json(rc, &r, &e);
 }
 
-/* The engine's quick verify of the .ffpkg at path (mp_ffpkg_verify_quick: its UFS2 layout, then each file maxpack.sums
- * lists against its SHA-256, read through the engine's UFS2 reader without mounting it, then the files it does not
- * list), as maxpack_verify_quick_exfat's JSON, {"result":-3} included. progress, cancel and ctx as
- * maxpack_verify_quick's; no global of the engine. */
+/* The quick verify of the .exfat at path (mp_exfat_verify_quick, through the engine's exFAT reader). */
+char *maxpack_verify_quick_exfat(const char *path, maxpack_quick_progress progress, maxpack_quick_cancel cancel,
+                                 void *ctx) {
+    return quick_image(mp_exfat_verify_quick, path, progress, cancel, ctx);
+}
+
+/* The quick verify of the .ffpkg at path (mp_ffpkg_verify_quick, through the engine's UFS2 reader). */
 char *maxpack_verify_quick_ffpkg(const char *path, maxpack_quick_progress progress, maxpack_quick_cancel cancel,
                                  void *ctx) {
-    mp_qv_progress pr = {progress, ctx};
-    mp_qv_cancel ca = {cancel, ctx};
-    mp_qv_report r;
-    mp_err e = {{0}};
-    int rc = mp_ffpkg_verify_quick(path, progress ? &pr : NULL, cancel ? &ca : NULL, &r, &e);
-    return quick_json(rc, &r, &e);
+    return quick_image(mp_ffpkg_verify_quick, path, progress, cancel, ctx);
+}
+
+/* The quick verify of the .ffpfs at path (mp_ffpfs_verify_quick, through the engine's PFS reader). */
+char *maxpack_verify_quick_ffpfs(const char *path, maxpack_quick_progress progress, maxpack_quick_cancel cancel,
+                                 void *ctx) {
+    return quick_image(mp_ffpfs_verify_quick, path, progress, cancel, ctx);
+}
+
+/* The quick verify of the .ffpfsc at path (mp_ffpfsc_verify_quick: the PFS reader through the container, then the
+ * image inside it). */
+char *maxpack_verify_quick_ffpfsc(const char *path, maxpack_quick_progress progress, maxpack_quick_cancel cancel,
+                                  void *ctx) {
+    return quick_image(mp_ffpfsc_verify_quick, path, progress, cancel, ctx);
 }
 
 void maxpack_verify_free(char *p) { free(p); }
@@ -207,7 +221,7 @@ int maxpack_sha256_file(const char *path, uint64_t size, maxpack_quick_progress 
 /* mp_sha256_accel: 1 when the engine's SHA-256 runs on the CPU's SHA instructions, 0 on its portable code. */
 int maxpack_sha256_accel(void) { return mp_sha256_accel(); }
 
-/* What mp_verify_result counts (its own struct, not the engine's). files_skipped: an image's (.exfat or .ffpkg)
+/* What mp_verify_result counts (its own struct, not the engine's). files_skipped: an image's
  * replaced originals, which only a .p5z keeps (0 for a .p5z). */
 typedef struct {
     uint64_t files_ok, files_bad, bytes_checked;
@@ -220,7 +234,8 @@ static void set_err(char *err, size_t errlen, const char *msg) {
     if (err && errlen) snprintf(err, errlen, "%s", msg && msg[0] ? msg : "the engine gave no reason");
 }
 
-/* The engine's full verify of the file at path, by which: 0 mp_verify_p5z, 1 mp_verify_exfat, 2 mp_verify_ffpkg. 0
+/* The engine's full verify of the file at path, by which: 0 mp_verify_p5z, 1 mp_verify_exfat, 2 mp_verify_ffpkg,
+ * 3 mp_verify_ffpfs, 4 mp_verify_ffpfsc. 0
  * (counts filled), or -1 with the engine's reason in err, whatever the engine's own code (an image without
  * maxpack.sums, one it cannot read, a cancel). The callers say the rest. */
 static int full(const char *path, int which, unsigned threads, maxpack_verify_progress progress, void *ctx,
@@ -236,7 +251,9 @@ static int full(const char *path, int which, unsigned threads, maxpack_verify_pr
     mp_verify_result r;
     memset(&r, 0, sizeof r);
     unsigned n = threads ? threads : 1;
-    int rc = which == 2   ? mp_verify_ffpkg(path, n, 0, &r, &e)
+    int rc = which == 4   ? mp_verify_ffpfsc(path, n, 0, &r, &e)
+             : which == 3 ? mp_verify_ffpfs(path, n, 0, &r, &e)
+             : which == 2 ? mp_verify_ffpkg(path, n, 0, &r, &e)
              : which == 1 ? mp_verify_exfat(path, n, 0, &r, &e)
                           : mp_verify_p5z(path, n, 0, &r, &e);
     mp_progress_set_hook(NULL);
@@ -282,6 +299,22 @@ int maxpack_verify_full_exfat(const char *path, unsigned threads, maxpack_verify
 int maxpack_verify_full_ffpkg(const char *path, unsigned threads, maxpack_verify_progress progress, void *ctx,
                               maxpack_verify_counts *counts, char *err, size_t errlen) {
     return full(path, 2, threads, progress, ctx, counts, err, errlen);
+}
+
+/* The full verify of the .ffpfs at path (mp_verify_ffpfs), as maxpack_verify_full_ffpkg: each stored file against
+ * maxpack.sums through the engine's PFS reader, then each packed original decoded from the image's packs; a replaced
+ * original is counted in files_skipped. An image without maxpack.sums or one it cannot read as one MaxPack made is -1
+ * with the engine's reason in err. */
+int maxpack_verify_full_ffpfs(const char *path, unsigned threads, maxpack_verify_progress progress, void *ctx,
+                              maxpack_verify_counts *counts, char *err, size_t errlen) {
+    return full(path, 3, threads, progress, ctx, counts, err, errlen);
+}
+
+/* The full verify of the .ffpfsc at path (mp_verify_ffpfsc), as maxpack_verify_full_ffpfs, through the container to
+ * the image inside it. */
+int maxpack_verify_full_ffpfsc(const char *path, unsigned threads, maxpack_verify_progress progress, void *ctx,
+                               maxpack_verify_counts *counts, char *err, size_t errlen) {
+    return full(path, 4, threads, progress, ctx, counts, err, errlen);
 }
 
 /* mp_cancel_request: the running verify stops at its next check (-1, "cancelled"). */

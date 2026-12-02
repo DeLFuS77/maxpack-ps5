@@ -47,9 +47,10 @@ printf '%s\n' "${engine_libs[@]}" > "$eng/libs.txt"
 # src/installer.rs's side of it: the console's env and the ShadowMountPlus client (ps5/installer.c).
 "$cc" -O2 -Wall -Wextra -Werror -Ivendor/maxpack/src/core -Ivendor/maxpack/src/net \
   -Ivendor/maxpack/src/install -Ivendor/maxpack/src/web -c ps5/installer.c -o "$out/shim/installer.o"
-# src/verify.rs's and src/receive.rs's side of the console's verify of a .p5z, an .exfat and an .ffpkg: the quick
-# verify of each (mp_p5z_verify_quick, mp_exfat_verify_quick, mp_ffpkg_verify_quick), the full one with its progress
-# hook (mp_verify_p5z, mp_verify_exfat, mp_verify_ffpkg), and the SHA-256 of a whole image (.exfat or .ffpkg) with the
+# src/verify.rs's and src/receive.rs's side of the console's verify of a .p5z and of an image (.exfat, .ffpkg, .ffpfs,
+# .ffpfsc): the quick verify of each (mp_p5z_verify_quick, mp_exfat_verify_quick, mp_ffpkg_verify_quick,
+# mp_ffpfs_verify_quick, mp_ffpfsc_verify_quick), the full one with its progress hook (mp_verify_p5z,
+# mp_verify_exfat, mp_verify_ffpkg, mp_verify_ffpfs, mp_verify_ffpfsc), and the SHA-256 of a whole image with the
 # engine's SHA (mp_sha256_*).
 "$cc" -O2 -Wall -Wextra -Werror -Ivendor/maxpack/src/core -Ivendor/maxpack/src/analyze -Ivendor/maxpack/src/pack \
   -Ivendor/maxpack/third_party/zstd/lib -c ps5/verify.c -o "$out/shim/verify.o"
@@ -93,7 +94,8 @@ llvm-readelf -h -d "$out/maxpack.elf" > "$out/maxpack.elf.txt"
   # engine's too.
   for sym in mp_api_call mp_inst_install mp_play_open mp_verify_p5z mp_p5z_verify_quick mp_source_open maxpack_image_open \
     maxpack_sha256_file mp_exfat_verify_quick mp_verify_exfat \
-    mp_ffpkg_verify_quick mp_verify_ffpkg; do
+    mp_ffpkg_verify_quick mp_verify_ffpkg mp_ffpfs_verify_quick mp_ffpfsc_verify_quick mp_verify_ffpfs \
+    mp_verify_ffpfsc mp_source_levels mp_source_inner_name; do
     line=$(grep -E "[[:space:]]$sym\$" "$out/maxpack.map" | head -n 1 || true)
     [[ -n "$line" ]] || { echo "build.sh: $sym is not in maxpack.elf ($out/maxpack.map)" >&2; exit 1; }
     echo "$line" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g'

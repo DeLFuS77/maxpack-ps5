@@ -43,7 +43,7 @@ pub enum QuickOutcome {
     /// It could not check: not a .p5z, its header, footer or index damaged, cut short, an I/O error.
     Error(String),
     Cancelled,
-    /// An `.exfat` without maxpack.sums (the quick verify of an `.exfat` only): another tool made it, and there is
+    /// An image without maxpack.sums (the quick verify of an image only): another tool made it, and there is
     /// nothing to check it against.
     NotMaxpack,
 }
@@ -121,7 +121,7 @@ fn sha_hex(s: &str) -> Option<String> {
 
 /// ps5/verify.c's JSON of a quick verify: `{"result":0, ok, bytes, total, nbad, nlisted, version, volumes, files,
 /// bad:[{kind, volume, path_hex, expected, found, why}]}`, `{"result":-1,"error_hex":...}`, `{"result":-2}` or (an
-/// `.exfat` without maxpack.sums) `{"result":-3}`.
+/// image without maxpack.sums) `{"result":-3}`.
 /// Paths and the engine's message come hex-encoded, so any bytes survive. Err for anything else.
 pub fn parse_quick(json: &str) -> Result<QuickOutcome, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("quick verify: bad report: {e}"))?;
@@ -205,7 +205,7 @@ pub enum What {
     /// A `.pkg` or a folder: not verified on the console.
     Other,
     P5z,
-    /// A game in an image (`.exfat` or `.ffpkg`): whether the PC sent a SHA-256 of the whole file (while it is the
+    /// A game in an image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`): whether the PC sent a SHA-256 of the whole file (while it is the
     /// file it was sent with, `sent_sha`), and whether its root has maxpack.sums (`images::has_sums`; an image the
     /// probe cannot read counts as having it, and the engine says otherwise when it runs).
     Exfat { sent_sha: bool, sums: bool },
@@ -227,7 +227,7 @@ pub enum Refusal {
     BadRequest,
     NotFound,
     NotP5z,
-    /// An image (`.exfat` or `.ffpkg`) with neither a SHA-256 sent from the PC nor maxpack.sums: there is nothing to
+    /// An image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`) with neither a SHA-256 sent from the PC nor maxpack.sums: there is nothing to
     /// check it against.
     NotVerifiable,
     Busy(Busy),
@@ -258,7 +258,7 @@ impl Refusal {
         match self {
             Refusal::BadRequest => "expected the body quick or full",
             Refusal::NotFound => "not a game of the library",
-            Refusal::NotP5z => "only a .p5z, an .exfat or an .ffpkg is verified on the console",
+            Refusal::NotP5z => "only a .p5z or an image (.exfat, .ffpkg, .ffpfs, .ffpfsc) is verified on the console",
             Refusal::NotVerifiable => {
                 "this image cannot be verified: MaxPack did not make it (it has no maxpack.sums) and it was not sent from the PC"
             }
@@ -268,7 +268,7 @@ impl Refusal {
     }
 }
 
-/// The checks, in this order: in the library, a `.p5z` or an image (`.exfat` or `.ffpkg`) there is something to check
+/// The checks, in this order: in the library, a `.p5z` or an image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`) there is something to check
 /// against, no other job of the engine, no game running; then the check `kind` runs (Ruling R13). A `.p5z` runs the
 /// one asked for. An image, quickly: its whole file against the SHA-256 it was sent with, else each stored file against
 /// maxpack.sums. Fully: the engine's full verify when it has maxpack.sums, else the whole file, which is all there is
@@ -294,7 +294,7 @@ pub fn gate(f: &Facts, kind: Kind) -> Result<Check, Refusal> {
     Ok(check)
 }
 
-/// What a verify of an image (`.exfat` or `.ffpkg`) does when the engine says `not_maxpack` (the image has no
+/// What a verify of an image (`.exfat`, `.ffpkg`, `.ffpfs` or `.ffpfsc`) does when the engine says `not_maxpack` (the image has no
 /// maxpack.sums after all, which the gate could not know when the probe could not read it, Ruling R14): the whole file
 /// against the SHA-256 the PC sent when there is one, else nothing to check against (`NotVerifiable`).
 pub fn on_not_maxpack(sent_sha: bool) -> Result<Check, Refusal> {
@@ -551,7 +551,8 @@ mod tests {
 
     #[test]
     fn image_verify_texts() {
-        assert_eq!(Refusal::NotP5z.detail(), "only a .p5z, an .exfat or an .ffpkg is verified on the console");
+        assert_eq!(Refusal::NotP5z.detail(),
+            "only a .p5z or an image (.exfat, .ffpkg, .ffpfs, .ffpfsc) is verified on the console");
         assert_eq!(Refusal::NotVerifiable.detail(),
             "this image cannot be verified: MaxPack did not make it (it has no maxpack.sums) and it was not sent from the PC");
     }
