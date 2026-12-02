@@ -47,11 +47,12 @@ only into a cache's `fakelib/`, never into `/data/maxpack/ampr/`.
   `v0.5.1-maxpack.2`; Cache: `ng_gate`). While a journal (`<name>.p5z.maxpack-append`) says an append on the PC was
   cut short, the engine reads the file as it was before it (or as it grew, when that append had ended before its
   journal went); the console never cuts it nor deletes the journal (recovery is the PC's).
-- **Image** (`.exfat`): an exFAT game image (`maxpack pack --exfat`, Dump Forge, ps5upload, Alembic, or one a
-  ShadowMountPlus user has) in a scan root, or one level below it. MaxPack reads it without mounting it, attaches it
-  and mounts it read-only on `/mnt/maxpack/<name>`, and plays the game in it as a folder; the game is never copied, and
-  an image that is not exFAT, is cut short or holds no game is listed with why. See Images. The other images of
-  ShadowMountPlus (`.ffpkg`, `.ffpfs`, `.ffpfsc`) are only listed.
+- **Image** (`.exfat` or `.ffpkg`): a game image, exFAT or UFS2 (`maxpack pack --exfat`, Dump Forge, ps5upload,
+  Alembic, `mkufs2.sh`, or one a ShadowMountPlus user has) in a scan root, or one level below it. MaxPack reads it
+  without mounting it, attaches it and mounts it read-only on `/mnt/maxpack/<name>`, and plays the game in it as a
+  folder; the game is never copied, and an image that is not of its extension's filesystem, is cut short or holds no
+  game is listed with why. See Images. `.ffpkg` is new in 1.3.0 and has not been tried on a console yet. The other
+  images of ShadowMountPlus (`.ffpfs`, `.ffpfsc`) are only listed.
 - Any drive. The cache is always on the internal SSD.
 
 ## Paths
@@ -59,7 +60,7 @@ only into a cache's `fakelib/`, never into `/data/maxpack/ampr/`.
 |---|---|
 | `/data/maxpack/config.toml` | settings (created on first start: the defaults, plus the scan roots the other mounters had; see Settings) |
 | `/data/maxpack/caches/<TID>/` | per-game cache |
-| `/mnt/maxpack/<name>` | where an `.exfat` image is mounted, read-only (`<stem>_<hash>`, see Images); never a scan root |
+| `/mnt/maxpack/<name>` | where an `.exfat` or `.ffpkg` image is mounted, read-only (`<stem>_<hash>`, see Images); never a scan root |
 | `/data/maxpack/image-mounts/<name>` | the record of that mount: `<unit>\n<image path>` |
 | `/data/maxpack/ampr.bundled` | `<version> <len> <crc32>` of the `libSceAmpr.sprx` we last wrote, bundled or downloaded (v0.4.0 builds wrote `<len> <crc32>`: ours, version unknown; outside `ampr/`, whose files all go into fakelib) |
 | `/data/maxpack/ampr/` | ampr-emu-ng files (`libSceAmpr.sprx`, ...), copied on top of every game's `fakelib/` in its cache (chmod 0777 at start; a `libkernel.sprx` there is never copied and logs a warning) |
@@ -323,17 +324,42 @@ is ignored as a whole). The web UI edits the same file.
   that mounts.
 
 ## Images (`src/image.rs`, `src/image/probe.rs`, `ps5/image.c`, `maxpack_logic::images` and `image_mount`)
-An `.exfat` image in a scan root (directly in it or one level below, as the other sources) is a game source of its
-own. It is never put in a cache: MaxPack attaches it, mounts it read-only on its own folder and plays the game inside
+An `.exfat` or `.ffpkg` image in a scan root (directly in it or one level below, as the other sources) is a game
+source of its own. It is never put in a cache: MaxPack attaches it, mounts it read-only on its own folder and plays the game inside
 as a plain folder (`Kind::Folder`, `Source.image` = the file, `Source.path` = the game folder in the mount). Only
-`.exfat` is played: `.ffpkg`, `.ffpfs` and `.ffpfsc` stay in `images`, listed and left to ShadowMountPlus. The mounting
-is ported by hand from Kraken Mount v0.4.2 (THIRD_PARTY_NOTICES). Nothing about `.pkg`, `.p5z` or folders changes.
+`.exfat` and `.ffpkg` are played: `.ffpfs` and `.ffpfsc` stay in `images`, listed and left to ShadowMountPlus. The
+mounting is ported by hand from Kraken Mount v0.4.2 (THIRD_PARTY_NOTICES); the UFS2 profile is ShadowMountPlus's
+(`sm_mount_defs.h`), as Kraken Mount ports it. Nothing about `.ffpkg` has been tried on a console yet. Nothing about
+`.pkg`, `.p5z` or folders changes.
+
+**The kind** (`images::ImageFs`, as ShadowMountPlus decides it): the extension, in any case, says the filesystem:
+`.exfat` is exFAT, `.ffpkg` is UFS2. The engine must then read the file as that kind (`mp_source_kind_name` says
+`"exfat"` or `"ufs2"`); otherwise the image is refused with its kind's code (`not_exfat`, `not_ufs2`) and the text
+`not an exFAT image (the engine reads it as <kind>)` or `not a UFS2 image (the engine reads it as <kind>)`. The two
+profiles:
+
+| | `.exfat` | `.ffpkg` |
+|---|---|---|
+| Pre-check in Rust | the boot sector (below) | the UFS2 superblock (below) |
+| `nmount` `fstype` | `exfatfs` | `ufs` |
+| nmount options | the ten below, and `MNT_RDONLY` | `fstype`, `from`, `fspath`, `budgetid=game`, `async`, `noatime`, `automounted`; `MNT_RDONLY`, and `MNT_NOATIME` away from `/data` and `/user` |
+| Under `/data` or `/user` | LVD type 5, flags 0x1c, unit 0x10000 | LVD type 5, flags 0x1c, unit 0x10000 |
+| Anywhere else (USB, M.2 slot) | LVD type 0, flags 0x1c, unit 0x10000 | LVD type 7, flags 0x1e, unit = the sector |
+| Sector | 512, or the backing filesystem's `f_bsize` (else `f_iosize`) when 1..511 | 4096, or the same when 1..4095 |
 
 **The probe** (`src/image/probe.rs`, `ps5/image.c`). The scan reads an image before it attaches anything.
-- Rust reads the first 512 bytes: `EXFAT   ` at byte 3 and a FAT of at most 256 MiB, `(ClusterCount + 2) * 4`
-  (`images::boot_check`). So a renamed `.pkg` is never decrypted and a huge FAT is never loaded.
+- Rust reads the first 512 bytes of an `.exfat`: `EXFAT   ` at byte 3 and a FAT of at most 256 MiB,
+  `(ClusterCount + 2) * 4` (`images::boot_check`). So a renamed `.pkg` is never decrypted and a huge FAT is never
+  loaded.
+- **The UFS2 pre-check** (`images::ufs2_check`). Of an `.ffpkg` Rust reads 1376 bytes at offset 65536 (FreeBSD's
+  `SBLOCK_UFS2`, where `newfs`, `makefs` and `mkufs2.sh` write the superblock) and requires `fs_magic` (u32 at 1372)
+  `0x19540119`, `fs_sblockloc` (i64 at 1000) 65536 and `fs_bsize` (u32 at 48) a power of two from 4096 to 65536, the
+  engine's own bound. UFS1's magic `0x00011954` says `a UFS1 image: MaxPack plays UFS2 only`; a file too short, or any
+  other superblock, is `not_ufs2` with its text. This happens before the engine opens the file, so a renamed `.pkg`
+  or `.exfat` is never decrypted or read as an image and never attached. The engine's other superblock places (0,
+  8192, 262144) are not offered for play: no UFS2 tool writes them.
 - Then the engine's own reader (`mp_source_open`, through the thin C shim `ps5/image.c`, which uses only `mp_source.h`'s
-  public calls, so Rust never mirrors `mp_err` or `mp_entry`) lists the files; its kind must be `"exfat"`. The game
+  public calls, so Rust never mirrors `mp_err` or `mp_entry`) lists the files (an `.ffpkg` through its UFS2 reader); its kind must be the extension's, `"exfat"` or `"ufs2"`. The game
   folder is the image root when it holds `eboot.bin` and `sce_sys/param.json`, else the first folder in the root
   (sorted, not starting with `.`) that holds both (`images::game_of`); its `param.json` is read (at most 4 MiB) and
   parsed by `parse_param`; the packing comes from the file list (`images::packing_of`: `ampr_zstd.index`, else
@@ -344,10 +370,10 @@ is ported by hand from Kraken Mount v0.4.2 (THIRD_PARTY_NOTICES). Nothing about 
   again next pass". A pass forgets the images it did not probe (`end_probe_pass`), so one whose drive was unplugged is
   read again when it is back. An image still being copied (`stability_wait_seconds`, or a name with a `.maxpack-recv`
   suffix) is neither read nor attached; it is listed with its file name's `[TID]`, if any, and no code.
-- Refusals, as `code` of the `images` entry: `not_exfat`, `unreadable`, `no_game`, `bad_param` (the game's param.json)
+- Refusals, as `code` of the `images` entry: `not_exfat` (for an `.exfat`) or `not_ufs2` (for an `.ffpkg`), `unreadable`, `no_game`, `bad_param` (the game's param.json)
   and `mount_failed` (below).
 
-**The profile and the mount.** Kraken's exFAT row (`image_mount::exfat_profile`):
+**The profile and the mount.** Kraken's exFAT row (`image_mount::exfat_profile`; the `.ffpkg` column of the table above is `image_mount::ufs2_profile`):
 - LVD attach through `/dev/lvdctl` with `LVD_IOC_ATTACH_V0` only (no MD backend); sector 512, or the backing
   filesystem's `f_bsize` (else `f_iosize`) when that is between 1 and 511; secondary unit 0x10000, or the sector when
   0x10000 is not a multiple of it; flags 0x1c; image type 5 under `/data` or `/user`, else 0 (internal M.2 included:
@@ -366,7 +392,9 @@ is ported by hand from Kraken Mount v0.4.2 (THIRD_PARTY_NOTICES). Nothing about 
 - `/mnt/maxpack` is never a scan root or a source (`roots::Forbidden::ImageMounts`), so our mounts are never scanned
   as folder games.
 - The log line is `<image>: mounted /dev/lvd<N> on /mnt/maxpack/<name> (exfatfs, read-only, lvd type <5|0> sector <S>
-  unit 0x10000)`.
+  unit 0x10000)`; of an `.ffpkg`, `(ufs, read-only, lvd type <5|7> sector <S> unit <0x10000|S>)`. The same game as an
+  `.exfat` and an `.ffpkg` (MaxPack for the PC makes both) has two mount points, since the hash is of the path, and
+  one copy wins the title as any two copies do (`dups::wins`): the other is a duplicate, never attached.
 
 **When it is attached.** Only while `state.mounts() && !state.paused()` (the scan's `may_mount`), asked right before each
 attach; `ensure` returns `Ok(None)` for "not now", and the image keeps its place as an image to try again
@@ -404,7 +432,7 @@ image file.
   drive goes away and comes back (a pass forgets what it did not try, and a drive mounted again gives another device),
   or the payload restarts. A busy release never counts. A believed failure is listed as `mount_failed` with its reason.
 
-**Other tools' mounts** (`image_mount::foreign_mount`, `hold`). A live mount counts as another tool's when it comes from
+**Other tools' mounts** (`image_mount::foreign_mount`, `hold`; an `.ffpkg` ShadowMountPlus left mounted is held like an `.exfat`). A live mount counts as another tool's when it comes from
 `/dev/lvd*` or `/dev/md*`, sits directly in one of those tools' mount folders (ShadowMountPlus's, with its `pfsc` subfolder, and Kraken Mount's; `maxpack_logic::image_mount::foreign_bases`), and its
 name ends in `_<fnv1a32(image path):08x>`. That image is *held* (`Source.held_by` = `ShadowMount+` or `Kraken Mount`):
 it stays a game entry with `status "error"` and `error_code "image_held"`, and it is never attached, built, registered or
@@ -424,16 +452,17 @@ before the system's eject. The installer's uninstall names the image file too (`
 the next pass.
 
 **Deliberate shortcuts** (Kraken Mount's "ponytail" list, as it applies to `.exfat`):
-- Only `.exfat`: `.ffpkg`, `.ffpfs` and `.ffpfsc`, their nesting and an image inside an image are not read or mounted.
+- Only `.exfat` and `.ffpkg`: `.ffpfs` and `.ffpfsc`, their nesting and an image inside an image are not read or mounted.
 - One game per image (the first folder holding `eboot.bin` and `sce_sys/param.json`), at most one level deep.
-- `LVD_IOC_ATTACH_V0` and the single-image profile only, no MD backend, no writable mount.
+- `LVD_IOC_ATTACH_V0` and the single-image profile only (both kinds), no MD backend, no writable mount.
 - A mount name keeps only ASCII; two images whose names differ elsewhere differ by the hash.
 - A unit whose mount went without its detach (a failed detach, the payload killed in between) stays attached until a
   reboot: its number alone cannot tell.
 - Shutting down or rebinding the port can end the process in the middle of a mount.
-- An `.exfat` inside an excluded folder or root is never seen, so purge may act on its title.
-- The engine's installer still hands an installed `.exfat` to ShadowMountPlus (`smp_pending`), so such an image may
-  show as held by ShadowMount+ until that hand-off is decided.
+- An image inside an excluded folder or root is never seen, so purge may act on its title.
+- The engine's installer still hands an installed image (`.exfat` or `.ffpkg`) to ShadowMountPlus (`smp_pending`),
+  and probes an `.ffpkg` by its `[TID]` name as it does an `.exfat`, so such an image may show as held by ShadowMount+
+  until that hand-off is decided.
 
 ## Flow (`src/main.rs`)
 Start: `umask(0)` first, so every dir/file the payload creates is 0777/0666 (as SMP, which mkdirs
@@ -670,7 +699,7 @@ pub fn ejectable(mount: &str) -> bool;                      // /mnt/usb0..7, /mn
 // scan.rs
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum Packing { Plain, Zstd, Lz4 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum Kind { Pkg, Folder(Packing), P5z }
-pub fn kind_names(kind: Kind) -> (&'static str, Option<&'static str>); // /api/state kind and packing, maxpack_logic's names; an image game stays "folder" here (/api/state and the report say "exfat")
+pub fn kind_names(kind: Kind) -> (&'static str, Option<&'static str>); // /api/state kind and packing, maxpack_logic's names; an image game stays "folder" here (/api/state and the report say "exfat" or "ffpkg")
 #[derive(Clone, Debug)]
 pub struct Source { pub path: std::path::PathBuf, pub kind: Kind, pub title_id: String, pub title_name: String,
   pub version: String, /* param.json contentVersion, or empty */
@@ -687,7 +716,7 @@ pub struct ScanResult { pub games: Vec<Source>, pub duplicates: Vec<Source>, pub
   pub unplayable: Vec<(std::path::PathBuf, maxpack_logic::p5z::Unplayable)> } // .p5z files the engine refuses: not games
 pub fn scan(roots: &[String], exclude: &[String], backports: bool, stability_wait: u64, may_mount: &dyn Fn() -> bool) -> ScanResult;  // memoizes pkg param reads, believed .p5z verdicts and .exfat probes by (path, size, mtime); `may_mount` is asked right before each .exfat attach
 pub struct Image { pub path: std::path::PathBuf, pub kind: &'static str /* "ffpkg"|"exfat"|"ffpfs"|"ffpfsc" */, pub title_id: Option<String>,
-  pub code: Option<&'static str> /* "not_exfat"|"unreadable"|"no_game"|"bad_param"|"mount_failed": only on an .exfat MaxPack does not play */, pub detail: Option<String> /* the English reason */ }
+  pub code: Option<&'static str> /* "not_exfat"|"not_ufs2"|"unreadable"|"no_game"|"bad_param"|"mount_failed": only on an .exfat or .ffpkg MaxPack does not play */, pub detail: Option<String> /* the English reason */ }
 pub fn excluded(path: &std::path::Path, exclude: &[String]) -> bool; // path is an exclude entry or under one (whole components); backports too
 pub fn still_written(paths: &[std::path::PathBuf], wait: u64) -> Option<u64>; // age in s of the youngest max(mtime, ctime) under wait; None = stable
 pub fn parse_param(json: &[u8]) -> std::io::Result<(String, String, String)>; // (title_id, title_name, version); name: see below
@@ -704,7 +733,7 @@ pub fn mounts() -> Vec<(PathBuf, PathBuf)>;               // our mounts by their
 pub fn release_unused(keep: &HashSet<String>, running: &[String]); // after the scan: every mount of ours not kept and not under a running title
 
 // receive.rs (v4: the pure rules are maxpack_logic::receive)
-pub enum RecvKind { P5z, Exfat }                         // kind_of(name): by the extension, any ASCII case; min_size(kind): 96 or 1 MiB
+pub enum RecvKind { P5z, Exfat, Ffpkg }                 // kind_of(name): by the extension, any ASCII case; min_size(kind): 96, or 1 MiB for both images
 pub fn parse_finish(body: &[u8], kind: RecvKind) -> Result<Option<String>, Refusal>;  // the finish body's sha256; Refusal::BadSha256 (400 bad_sha256)
 pub fn sha_verdict(name: &str, size: u64, expected: &str, found: &str) -> Result<VerifyProgress, (VerifyProgress, String)>;
 pub fn exfat_arrival(name: &str, size: u64, f: &ExfatFound) -> Arrival;   // HashAgain | ReadGame | ChecksOut | Failed {verify, error, failed_check, from_zero, unread, log} | Stopped
@@ -875,7 +904,7 @@ minute):
   `GET /maxpack.appcache` the AppCache manifest (version + page hash). These three are `no-cache`,
   the rest `no-store`.
 - `GET /api/state`:
-  `{version, update:{version, size, tls_passed}|null (a newer release found at start, see Self-update), tls_check:{passed?, at?, version?, running} (the secure-connection self-test), busy, paused, waiting:"kstuff"|"other:<process>"|null, running:[TID], images:[{path, kind:"ffpkg"|"exfat"|"ffpfs"|"ffpfsc", title_id?, code?, detail?}] (images found where a source could be that are not games: the other ShadowMountPlus kinds, never mounted, and each `.exfat` MaxPack does not play; `title_id` from the `.exfat`'s own param.json when it was read, else from a `[TITLE_ID]` in the file name, absent otherwise; `code` only on an `.exfat` MaxPack does not play: `not_exfat`, `unreadable`, `no_game`, `bad_param` or `mount_failed`, with `detail`, the English reason; an `.exfat` still being copied has neither), games:[{title_id, title_name, version, path, kind:"pkg"|"folder"|"p5z"|"exfat", packing:"plain"|"zstd"|"lz4"|null (the game folder's, for an `exfat`),
+  `{version, update:{version, size, tls_passed}|null (a newer release found at start, see Self-update), tls_check:{passed?, at?, version?, running} (the secure-connection self-test), busy, paused, waiting:"kstuff"|"other:<process>"|null, running:[TID], images:[{path, kind:"ffpkg"|"exfat"|"ffpfs"|"ffpfsc", title_id?, code?, detail?}] (images found where a source could be that are not games: the other ShadowMountPlus kinds, never mounted, and each `.exfat` MaxPack does not play; `title_id` from the `.exfat`'s own param.json when it was read, else from a `[TITLE_ID]` in the file name, absent otherwise; `code` only on an `.exfat` or `.ffpkg` MaxPack does not play: `not_exfat`, `not_ufs2`, `unreadable`, `no_game`, `bad_param` or `mount_failed`, with `detail`, the English reason; an `.exfat` still being copied has neither), games:[{title_id, title_name, version, path, kind:"pkg"|"folder"|"p5z"|"exfat"|"ffpkg" (an image game's is its extension), packing:"plain"|"zstd"|"lz4"|null (the game folder's, for an `exfat`),
   image (the `.exfat` that holds the game, else null; `path` is then its game folder in `/mnt/maxpack/<name>`, or the image file itself for a held or duplicate image, which is never mounted here), held_by (`"ShadowMount+"`|`"Kraken Mount"` when that tool has the image mounted, with status "error" and error_code `image_held`; else null),
   drive, size (an image game's: the image's bytes), status:"pending"|"checking"|"building"|"ready"|"error"|"duplicate", error, installed_copy (the path that
   shows this title id installed on the console, with status "error": MaxPack leaves it alone; else null), error_code ("image_held" for an `.exfat` another tool has mounted, "no_space" for a .p5z that does not fit, "old_ng" for a .p5z that grew and an ampr-emu-ng that does not play it (Cache), with status "error"; else null), missing_bytes (bytes short, margin included, with `no_space`; else null), cache_size, cache_built, backport,
@@ -1005,18 +1034,18 @@ minute):
   409 text while another run is under way. Behind the same Host and Origin checks as every POST.
 - `POST /api/verify/<TID>`, body exactly `quick` or `full` -> 204 and the verify runs (Verify on the console, below); else
   `{code, detail}` (`maxpack_logic::verify::Refusal`): 400 `bad_request`, 404 `not_found` (not a library title), 409
-  `not_p5z` (any other kind than a `.p5z` or an `.exfat`), `not_verifiable` (an `.exfat` with neither a SHA-256 sent from
+  `not_p5z` (any other kind than a `.p5z`, an `.exfat` or an `.ffpkg`; its detail is `only a .p5z, an .exfat or an .ffpkg is verified on the console`), `not_verifiable` (an image with neither a SHA-256 sent from
   the PC nor `maxpack.sums`, before any job starts), `install_running`, `verify_running`, `receive_running` or `game_running`.
   `POST /api/verify/cancel` -> 204,
   409 when none runs. `/api/state` `verify`: `{state:"running"|"done"|"failed"|"cancelled", cancelling, title_id, path
-  (the image file for an `.exfat`), kind, phase:"quick"|"full"|"sha256", done, total, mbps, elapsed_ms, error}` of this
+  (the image file for an image), kind, phase:"quick"|"full"|"sha256", done, total, mbps, elapsed_ms, error}` of this
   run, or null; each `.p5z` or image game has `verified`:
   `{kind, at, ok, files_ok, files_bad, bad:[{what, name}]}` (`kind` is `"exfat_sha256"` for a whole-file check) while its
   file is the one verified, else null.
 - `/api/receive/*`: the PC's routes (Receive from the PC, below), each behind the switch, the pairing code and its lockout,
   answered in JSON (`{error, detail}` on a refusal; the Host and Origin checks above answer 403 `{error:"forbidden"}`).
-  Receive v4 (1.2.0): `start` takes `*.p5z` and `*.exfat` names (400 `bad_size` under 96 bytes for a `.p5z`, under 1048576
-  for an `.exfat`); `finish` takes the body `{"sha256":"<64 lowercase hex>"}`, required for an `.exfat` (else 400
+  Receive v4 (1.2.0): `start` takes `*.p5z`, `*.exfat` and `*.ffpkg` names (400 `bad_size` under 96 bytes for a `.p5z`, under 1048576
+  for an image); `finish` takes the body `{"sha256":"<64 lowercase hex>"}`, required for an image (else 400
   `bad_sha256`) and optional for a `.p5z`. A failed `.exfat` has `status` `failed` with `verify` = `{bytes, total, nbad:1,
   bad:[{path:<name>, why:"sha256", expected, found}]}` and `error` "the whole file's SHA-256 is not the one the PC sent
   (expected ..., found ...)", or, for an image that is no game, `nbad` 0 and `error` "it is not a game image MaxPack can
@@ -1189,19 +1218,19 @@ verify keeping its file; a receive's PUT ends with the process and its bytes sta
 of that file or drive (409), and eject for a receive writing on that drive.
 
 ## Verify on the console (`src/verify.rs`, `ps5/verify.c`, `maxpack_logic::verify`)
-A library `.p5z`'s or `.exfat` game's sheet has "Verify quickly" and "Verify fully" (`POST /api/verify/<TID>`, body `quick`
+A library `.p5z`'s, `.exfat`'s or `.ffpkg` game's sheet has "Verify quickly" and "Verify fully" (`POST /api/verify/<TID>`, body `quick`
 or `full`). The gate (`verify::gate`, with `What`, `Facts` and `Check`, in this order): a library title (404), a `.p5z`
-or an `.exfat` (409 `not_p5z` for any other kind), an `.exfat` that can be verified (409 `not_verifiable`), no other job
+an `.exfat` or an `.ffpkg` (409 `not_p5z` for any other kind), an image that can be verified (409 `not_verifiable`), no other job
 of the engine, no game running. The job runs on its own thread, its progress, MB/s (`job::Rate`, over 10 s) and Cancel on
-the sheet. An `.exfat` is never mounted for a verify: the engine reads the file as it is, and a verify and a receive
+the sheet. An image is never mounted for a verify: the engine reads the file as it is, and a verify and a receive
 exclude each other. **Which check runs** (`verify::Check`, `/api/state` `verify.phase`: `"sha256"`, `"quick"`, `"full"`):
 - a `.p5z`: as below (quick, or full);
-- an `.exfat`, Verify quickly: `sha256` when the PC sent a SHA-256 with it, else `quick` (each stored file against
+- an `.exfat` or `.ffpkg`, Verify quickly: `sha256` when the PC sent a SHA-256 with it, else `quick` (each stored file against
   `maxpack.sums`);
-- an `.exfat`, Verify fully: `full` when it has `maxpack.sums`, else `sha256` when a SHA-256 was sent: there is no
+- an `.exfat` or `.ffpkg`, Verify fully: `full` when it has `maxpack.sums`, else `sha256` when a SHA-256 was sent: there is no
   list of originals to check then, and the whole file is all there is;
-- an `.exfat` with neither (another tool's image copied by FTP): 409 `not_verifiable`, before any job starts, and the
-  page says so ("This .exfat cannot be verified ...").
+- an image with neither (another tool's image copied by FTP, such as one `mkufs2.sh` made): 409 `not_verifiable`,
+  before any job starts, and the page says so ("This .exfat cannot be verified ...", with its own extension).
 Whether an image has `maxpack.sums` comes from the probe memo (`Probe.sums`, `images::has_sums`: its root has exactly
 `maxpack.sums`); an image the probe cannot answer for counts as having it, and the engine's `not_maxpack` answer then runs the
 whole-file check against the SHA-256 sent when there is one (`verify::on_not_maxpack`), else ends the job as failed. The three checks:
@@ -1223,12 +1252,14 @@ whole-file check against the SHA-256 sent when there is one (`verify::on_not_max
   mounting it) and `maxpack_verify_full_exfat` (`mp_verify_exfat`: the stored files, then each packed original of the
   dump decoded from the image's packs). `maxpack_verify_quick` and `maxpack_verify_full` keep their signatures and
   their engine calls, and nothing dispatches by content, so a `.p5z` that is really an exFAT image is never verified as
-  an image. Full runs the quick check first, as for a `.p5z`. The replaced originals an image does not keep (only a
+  an image. An `.ffpkg` has its own two, `maxpack_verify_quick_ffpkg` (`mp_ffpkg_verify_quick`) and
+  `maxpack_verify_full_ffpkg` (`mp_verify_ffpkg`), which read it through the engine's UFS2 reader, never mounted. Full
+  runs the quick check first, as for a `.p5z`. The replaced originals an image does not keep (only a
   `.p5z` keeps them: the engine's `files_skipped`) are counted and logged, not shown on the page.
 - **`sha256`.** The whole file read with the engine's SHA-256 (`engine_sha256`, `maxpack_sha256_file`, 4 MiB pieces
   through the file's own 4 MiB stream buffer, whatever the libc, with progress and cancel), compared with the SHA-256
   the PC sent. The log says `<TID>: SHA-256 of <image>: OK|damaged in <S> s (<N> MB, <how>)`; the full one `<TID>: full
-  verify of <image>: OK|damaged in <S> s: <a> files OK, <b> failed, <k> skipped (not in the .exfat: only a .p5z keeps
+  verify of <image>: OK|damaged in <S> s: <a> files OK, <b> failed, <k> skipped (not in the .exfat or .ffpkg: only a .p5z keeps
   them) (<N> MB checked)`.
 The result is kept in `/data/maxpack/verified.json` (`verify::Store`, by path, at most 500, the oldest go): kind, date by
 the console's clock, ok, the counts (the quick one counts volumes and files) and what failed by name; it shows on the
@@ -1237,7 +1268,7 @@ sheet says "Verified on <date>: all N files match", or "Damaged (...): B of N do
 on the PC with its repair data (PAR2) or copy it again. "Copy report" has `Verified on the console: <kind>, OK|damaged on
 <date> ...` (`verify::report_line`): counts, and only volume names, which are the packs' own (`ampr_zstd-NNN.pak`), never
 a file of the game. A `.p5z` received from the PC is recorded as verified quickly when it arrives.
-An `.exfat` is recorded by the whole-file check as kind `exfat_sha256` (the sheet says "Verified on <date>: the whole file
+An image (`.exfat` or `.ffpkg`) is recorded by the whole-file check as kind `exfat_sha256` (the name stays: it is persisted) (the sheet says "Verified on <date>: the whole file
 matches the SHA-256 it was sent with", or "Damaged (...): the whole file does not match ...", and the report line
 `exfat_sha256, OK on <date> (the whole file)`), at its arrival and by each such verify. The SHA-256 that was sent is
 `Record.sha256` (serde default, omitted when None: 1.1.0's file reads): it stays with the file while its size and mtime
@@ -1248,9 +1279,9 @@ that no longer has it and falls back to `maxpack.sums`. It is not shown in `/api
 is set for an image game too (looked up by the image file).
 
 ## Receive from the PC (`src/receive.rs`, `maxpack_logic::receive`)
-MaxPack on the PC sends a `.p5z` or an `.exfat` with `maxpack send <game.p5z|game.exfat> <ps5-ip> --code <6 digits> [--drive <id>]`.
+MaxPack on the PC sends a `.p5z`, an `.exfat` or an `.ffpkg` with `maxpack send <game.p5z|game.exfat|game.ffpkg> <ps5-ip> --code <6 digits> [--drive <id>]`.
 The routes are on the page's server (port 8095), as the shared contract of both sides says (v4 since 1.2.0, which
-adds the `.exfat` names, the finish body and the arrival check of an image; a `.p5z` goes as in v3.1):
+adds the image names (`.ffpkg` too, from 1.3.0, with no change of the contract), the finish body and the arrival check of an image; a `.p5z` goes as in v3.1):
 - **The switch and the code.** Settings > "Receive games from the PC" (`receive_from_pc`, off by default) and the pairing
   code (`receive_code`: six digits made when the switch is first turned on, `receive::code_from` evenly over the million
   codes from `/dev/urandom`). `POST /api/pairing` turns the switch on and off at once; "New code", `POST
@@ -1274,11 +1305,11 @@ adds the `.exfat` names, the finish body and the arrival check of an image; a `.
   `ext0`..`ext1` (`/mnt/<id>`) when mounted and their `homebrew` is listed by the scan (`receive::scanned`: a scan root, or
   one level under a root that is not a drive's own root; not excluded) and is a folder or not there yet, never a link.
 - `POST /api/receive/start`, `{"name","size","drive"}` -> 200 `{"id","have"}` (`receive::start_gate`, in this order):
-  400 `bad_request`; 400 `bad_name` (`receive::valid_name`: 1 to 200 bytes ending in `.p5z` or `.exfat`, in any ASCII case
+  400 `bad_request`; 400 `bad_name` (`receive::valid_name`: 1 to 200 bytes ending in `.p5z`, `.exfat` or `.ffpkg`, in any ASCII case
   (`receive::kind_of`, `RecvKind`), no `/`, `\`, `..`, control
   or Unicode format character (bidi overrides and isolates, zero-width characters, the soft hyphen, tags), none of
   `"*:<>?|`, no leading dot; no limit on the stem, since other tools' images may be sent too); 400 `bad_size` (under 96
-  bytes for a `.p5z`, under 1 MiB, 1048576 bytes, for an `.exfat`: `receive::min_size`); 404 `no_drive`; 400 `fat32` (`fs` `msdosfs` and the like,
+  bytes for a `.p5z`, under 1 MiB, 1048576 bytes, for an image: `receive::min_size`); 404 `no_drive`; 400 `fat32` (`fs` `msdosfs` and the like,
   or a drive where a write failed with EFBIG in this run, and a size of 4 GiB or more); 409 `exists` (anything at
   `<homebrew>/<name>`, or something that is not a file at `<name>.maxpack-recv`); the receive under way of the same name,
   drive and size goes on (its token, its `have`), any other under way is 409 `busy`, as is a job of the engine; 507
@@ -1325,15 +1356,15 @@ adds the `.exfat` names, the finish body and the arrival check of an image; a `.
     (`receive::parse_finish`, checked after `finish_check`, so an incomplete receive still answers `incomplete` first).
     An empty body (ASCII white space only), `{}` and `"sha256": null` carry none; other keys are ignored; a body that
     is not a JSON object is 400 `bad_request`; a `sha256` that is not a string of exactly 64 characters from `0-9a-f`
-    (uppercase, 63 or 65 digits, a number) is 400 `bad_sha256`. An `.exfat` without one is 400 `bad_sha256` too, before
+    (uppercase, 63 or 65 digits, a number) is 400 `bad_sha256`. An image without one is 400 `bad_sha256` too, before
     anything is read. A `.p5z` takes none, and one that comes well-formed is logged and not used: the quick verify
     checks a `.p5z` against its own index.
-  - **The arrival check of an `.exfat`** (`receive::exfat_arrival` decides every outcome; `exfat_received` in
+  - **The arrival check of an image, `.exfat` or `.ffpkg`** (`receive::exfat_arrival` decides every outcome; `exfat_received` in
     `src/receive.rs` runs it on its own thread), in this order: `fsync`; the file's length (it must be exactly the
     receive's size); the whole file's SHA-256, read back with the engine's SHA (`engine_sha256`, 4 MiB pieces, the
     progress after each and the cancel asked before each, so the banner shows MB/s) and compared with the one the PC
     sent (`receive::sha_verdict`); then the game in it, through `image::read_game`: read now and never memoized, the
-    boot sector, the exFAT kind, `game_of`'s rule (a game one folder down is accepted, as it is played) and a
+    boot sector or UFS2 superblock, the file's kind, `game_of`'s rule (a game one folder down is accepted, as it is played) and a
     `param.json` with a valid title id. Nothing is probed or mounted before the rename.
   - **How it fails.** A SHA-256 that is not the PC's: `failed`, `verify` = `{bytes, total, nbad:1, bad:[{path:<name>,
     why:"sha256", expected, found}]}` and `error` "the whole file's SHA-256 is not the one the PC sent (expected ..., found
@@ -1362,7 +1393,7 @@ adds the `.exfat` names, the finish body and the arrival check of an image; a `.
     verified`); `<how>` is `on the CPU's SHA instructions` or `with the portable SHA-256 code`
     (`verify::sha_how`, the engine's `mp_sha256_accel`).
 - `POST /api/receive/cancel?id=`: the file deleted, `cancelled`; a verify under way stops first (up to 3 s); a receive that
-  is `done` is 409 `state` (its `.p5z` or `.exfat` is the library's). A cancel deletes only the file of the receive it was asked for
+  is `done` is 409 `state` (its `.p5z` or image is the library's). A cancel deletes only the file of the receive it was asked for
   (told by its `seq`): a start that comes while it waits for a PUT to end keeps its file. A cancelled receive's `error`
   says only why what arrived is still there (its delete failed; the OS error), null once it is deleted.
 - `POST /api/receive/discard`, `{"name","drive"}` (`drive` as in start, `internal` when missing; the contract's v3)
@@ -1396,7 +1427,7 @@ adds the `.exfat` names, the finish body and the arrival check of an image; a `.
   stopped it on the console). Every "same file" check (start's resume and unpause, discard, the failed-verify list, the
   leftovers) compares the name without regard to ASCII case. A token this run does not know (after a
   restart, or once another receive took its place) is 404 `unknown_id`, and the PC starts again.
-- **The page.** A receive shows in a banner over every screen (for a failed `.exfat` the page tells the two failures
+- **The page.** A receive shows in a banner over every screen (for a failed image the page tells the two failures
   apart by `receive.failed_check`, which the PC's status does not carry): progress and MB/s, the verify, how it ended. While it is
   under way, "Stop (keep what arrived)" (`POST /api/pairing/stop`) pauses it (a verify under way stops first, the file
   kept); "Delete what arrived" (`POST /api/pairing/cancel`, the receive of this run, paused or failed too) asks first; the
@@ -1406,7 +1437,7 @@ adds the `.exfat` names, the finish body and the arrival check of an image; a `.
   the file of a receive under way, in any ASCII case), each with Delete behind a confirmation (`POST /api/pairing/left`, body
   the path: only a path the list has now, `receive::may_delete_leftover`; it holds the jobs gate, as a start and a discard,
   so a start never resumes a file it deleted meanwhile).
-- Nothing else is written: the bytes go only to `<drive>/homebrew/<name>.maxpack-recv` and its rename (an `.exfat`'s
+- Nothing else is written: the bytes go only to `<drive>/homebrew/<name>.maxpack-recv` and its rename (an image's
   SHA-256 goes to `verified.json`, which the verify results already use).
 
 ## Library page (`src/ui.html`)
@@ -1417,14 +1448,14 @@ of the query, case and accents ignored (`/` focuses it, Escape clears it). Hidde
 grid and the chip counts; once one is hidden, a "Show hidden (n)" switch shows beside the search box, and on it lists
 them dimmed with "Hidden" on their badge (a per-browser choice, `localStorage` `maxpack.showHidden`). The empty state
 says which filter left nothing.
-An `.exfat` game (kind `exfat`) has an EXFAT chip (L2/R2 move over it like the others) and badge, whatever the packing of
+An `.exfat` game (kind `exfat`) has an EXFAT chip, and an `.ffpkg` game (kind `ffpkg`) an FFPKG one, (L2/R2 move over it like the others) and badge, whatever the packing of
 its game folder (held and duplicate images too); the sheet's Type reads `EXFAT (.exfat, ZSTD)` for a packed one, Path
 is the image file, and "Mounted at" (the game folder in `/mnt/maxpack`) follows it when the game is mounted; Delete
 confirms with the image's path ("The .exfat image and its cache will be deleted..."). A ready image game whose `.exfat`
 is being written again (it is in `images` with no `code`) shows as pending until a pass mounts it again. A held image
 (`error_code image_held`) says which tool has it and that restarting the console lets MaxPack play it; its Delete is off.
-The images list under the grid is titled "Images MaxPack does not play": an `.exfat` with its reason (`code`, then the
-English `detail` on a line of its own), one still being copied as pending, and the other formats "for now, with
+The images list under the grid is titled "Images MaxPack does not play": an `.exfat` or `.ffpkg` with its reason (`code`, then the
+English `detail` on a line of its own), one still being copied as pending, and the other formats (`.ffpfs`, `.ffpfsc`) "for now, with
 ShadowMountPlus". The game sheet's buttons: Play (`POST /api/launch`: a ready title while no game runs
 and MaxPack mounts; after a launch it stays off up to 10 s, until the watcher reports the game), Rebuild cache (off while
 `rebuild_queued`, pending, checking or building, and for an image another tool holds), Copy report (the report is fetched when the sheet opens and when
@@ -1484,7 +1515,7 @@ an extra one, changes a `{placeholder}` or keeps the English text.
 | `src/launch.rs` | launch watcher: the fakelib overlay, writable `/app0`, `/app0/kraken` or `/app0/p5z`, the console fonts |
 | `src/crash.rs` | a game's crash dump at its exit, the last crash per title in `/data/maxpack/crashes.json` |
 | `src/p5z.rs` | the engine's `mp_play_*` (describe a `.p5z`, extract its loose files) |
-| `src/image.rs`, `src/image/probe.rs`, `ps5/image.c` | `.exfat` games: the read without mounting (the engine's exFAT reader), the LVD attach, the read-only mount on `/mnt/maxpack`, reuse and release |
+| `src/image.rs`, `src/image/probe.rs`, `ps5/image.c` | `.exfat` and `.ffpkg` games: the read without mounting (the engine's exFAT reader), the LVD attach, the read-only mount on `/mnt/maxpack`, reuse and release |
 | `src/web.rs`, `src/ui.html` | HTTP server and the single-file UI |
 | `src/installer.rs`, `ps5/installer.c` | the phase-2 installer (MaxPack engine in C) behind `/api/inst/*` |
 | `src/jobs.rs` | one job of the engine at a time: the console's verify and receive, the installer's jobs |
@@ -1496,7 +1527,7 @@ an extra one, changes a `{placeholder}` or keeps the English text.
 | `src/update.rs` | self-update: the latest release looked at once per start, `POST /api/self_update` |
 | `src/recommended.rs`, `data/recommended.json` | the recommended per-game settings: the bundled list, the cached download, the once-per-start refresh, the effective settings, the notice at launch |
 | `src/i18n.rs` | toast texts in the console language (the UI's 11 languages) |
-| `crates/maxpack-logic` | pure logic tested on the host (`images`, `image_mount`: the `.exfat` rules) (`cargo test -p maxpack-logic`) |
+| `crates/maxpack-logic` | pure logic tested on the host (`images`, `image_mount`: the `.exfat` and `.ffpkg` rules) (`cargo test -p maxpack-logic`) |
 | `crates/kraken-mount-pkg` | FPKG reader and its Kraken decoder (`decoder` module) |
 | `vendor/maxpack` | copy of the MaxPack engine sources (with zstd, zlib and lz4) the payload links |
 | `vendor/ampr-emu-ng`, `vendor/dlc_emu`, `vendor/pgo_stub` | the bundled sprx files, each with `VERSION` and `SHA256SUMS` |

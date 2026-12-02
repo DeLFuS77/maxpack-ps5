@@ -10,7 +10,8 @@ Where to look:
   `crash` and `rebuild_queued`; `verified` for a `.p5z`), `images` and `unplayable` (the `.p5z` files that cannot
   be played), `verify` (a verify on the console, section 12), `receive` and `pairing` (a game from the PC, 13), and the
   `.exfat` images (section 14: `kind == "exfat"`, `image`, `held_by`, and `code` and `detail` in `images`; section
-  15: `receive.failed_check` and, in `verified`, `kind == "exfat_sha256"` for an image checked by its whole file);
+  15: `receive.failed_check` and, in `verified`, `kind == "exfat_sha256"` for an image checked by its whole file; section
+  16: the same for `.ffpkg` images, `kind == "ffpkg"` and the code `not_ufs2`);
 - a game's report, `http://<console-ip>:8095/api/report/<TITLE_ID>` (section 7);
 - the installer's state, `http://<console-ip>:8095/api/inst/state`: `job`, `pending`, `installed`
   and `last`;
@@ -1253,3 +1254,34 @@ pairing code. The sheet's lines are on the game's sheet; the log lines are in `/
   - With ShadowMount+ running: ShadowMount+ plays it, and MaxPack mounts nothing.
   - With ShadowMount+ not running: MaxPack plays it, as in 14.1.
 - [ ] **15.10. The version.** Settings > About says 1.2.0, and it names ps5upload and LZ4.
+
+## 16. Play, receive and verify .ffpkg images
+
+Nothing in this section has been tried on a console yet: it is the first pass. With a build of this version (Settings > About says 1.2.0-beta.2 or the next one), the pairing code (13.2), MaxPack for the PC with `Convert > To .ffpkg` and the Console tab, a test dump of a game (a plain folder is enough), and, for 16.5, ShadowMountPlus's `mkufs2.sh` (on FreeBSD, or on Linux with `makefs`). The examples use "Copper Vale" and the ids `PPSA01234` and `TEST00001`; use your own test game. Note the firmware (13.60) and each drive. The sheet's lines are on the game's sheet; the log lines are in `/data/maxpack/maxpack.log`; the state is `http://<console-ip>:8095/api/state` (`kind == "ffpkg"`, and `code` `not_ufs2` in `images`).
+
+- [ ] **16.1. An image from MaxPack, copied by FTP.**
+  - Make `Copper Vale [PPSA01234].ffpkg` with MaxPack for the PC (`Convert > To .ffpkg`) from the test dump, and copy it to `/data/homebrew/` over FTP (binary mode).
+  - Expected: a card with the FFPKG badge (and under the FFPKG chip), Ready. The log has `<image>: mounted /dev/lvdN on /mnt/maxpack/CopperValePPSA01234_<hash> (ufs, read-only, lvd type 5 sector 4096 unit 0x10000)`. `/api/state` has `kind "ffpkg"`, `image` the file and `held_by null`. The game starts and plays.
+  - Open its sheet. Expected: Path is the image file, "Mounted at" is `/mnt/maxpack/...`, and the Type says `FFPKG (.ffpkg` (with the packing of the game inside, if packed).
+- [ ] **16.2. The same file, sent from the PC.**
+  - Delete the game from its sheet (the image goes). Then send the same file from the PC's Console tab to the internal drive (or `maxpack send "Copper Vale [PPSA01234].ffpkg" <ip> --code <code>`).
+  - Expected: the PC shows progress, the console's banner says "Checking <name> as it arrived", and the log has `receive: <name>: checks out (the whole file's SHA-256 is the PC's ...)`. The game appears in the library and plays.
+  - Write down the MB/s of the send and of the check.
+- [ ] **16.3. A restart of the payload.**
+  - Send `maxpack.elf` again, with no reboot.
+  - Expected: the log has `reusing /dev/lvdN on /mnt/maxpack/...` once, with no new attach (no new `mounted` line); the game still starts.
+- [ ] **16.4. Verify, quickly and fully.**
+  - On the sent game's sheet press "Verify quickly", then "Verify fully".
+  - Expected: quick is "Verified ... the whole file matches the SHA-256 it was sent with" (the `sha256` check: the SHA-256 the PC sent survived the mount and the restart); the log has `<TID>: SHA-256 of <image>: OK in S s ...`. Full is OK with its file counts, and no `mounted` line for either check: the image is read as it is.
+- [ ] **16.5. An image from another tool.**
+  - Make `Copper Vale [TEST00001].ffpkg` with `mkufs2.sh` from a plain test dump folder, and copy it over FTP to `/data/homebrew/`.
+  - Expected: it plays (it is mounted as in 16.1). Press "Verify quickly": it answers that it cannot be verified (`POST /api/verify/<TID>` is 409 `not_verifiable`: no `maxpack.sums`, and it was not sent), and nothing runs.
+- [ ] **16.6. An image on a USB drive.**
+  - Copy the image of 16.1 to `homebrew/` of a USB drive. If the internal copy is still there, take it out of the scan folders first: two copies of one game are duplicates, and the internal one would win.
+  - Expected: the log has `(ufs, read-only, lvd type 7 sector 4096 unit 0x1000)`; it plays. The pill's Unmount (Eject) releases the image's mount first, and the drive goes.
+- [ ] **16.7. A file named `.ffpkg` that is not a UFS2 image.**
+  - Rename a `.pkg` to `Renamed [TEST00001].ffpkg` in `/data/homebrew/`.
+  - Expected: it is listed under "Images MaxPack does not play" as "Not a UFS2 image", `/api/state` has `code "not_ufs2"` for it, and the log never says it was mounted.
+- [ ] **16.8. Optional, only if you agree: ShadowMountPlus plays it too.**
+  - Stop MaxPack, and start ShadowMountPlus with the image of 16.1.
+  - Expected: it plays (that is ShadowMountPlus's own `.ffpkg` support, and the reference of MaxPack's profile). Then restart the console before using MaxPack again, since MaxPack leaves another tool's mounts alone (the game shows as held until then).

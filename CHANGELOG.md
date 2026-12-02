@@ -5,6 +5,33 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+Not tried on a console yet: the `.ffpkg` support below has passed its tests on the PC, and its pass through the
+console checklist (section 16) is still to do.
+
+### Added
+
+- **Play `.ffpkg` images.** MaxPack plays the `.ffpkg` (UFS2) images of any tool: its own `Convert > To .ffpkg` and
+  ShadowMountPlus's `mkufs2.sh`, for example. Each one is read first, without mounting it (its UFS2 superblock, then the
+  engine's UFS2 reader, so a renamed `.pkg` or `.exfat` is never mounted), and then mounted read-only with
+  ShadowMountPlus's UFS2 profile, as an `.exfat` is, and played as a folder. The game has an FFPKG badge and chip.
+  The log line says `(ufs, read-only, lvd type <5|7> sector <S> unit <0x10000|S>)`. `.ffpfs` and `.ffpfsc` are still
+  only listed.
+- **Receive `.ffpkg` images from the PC.** `maxpack send` takes an `.ffpkg` as it takes an `.exfat`: the same receive
+  protocol v4 (at least 1 MiB, and a finish that carries the SHA-256 of the whole file), the same check of the whole
+  file and of the game inside.
+- **Verify `.ffpkg` images on the console.** The game's sheet has **Verify quickly** and **Verify fully** as an
+  `.exfat`'s does, without mounting the image, through the engine's UFS2 reader.
+- **`/api/state` names the new kind:** a game's `kind` is `"ffpkg"`, and the `images` list has the code `not_ufs2` for
+  an `.ffpkg` that is not a UFS2 image (a renamed `.pkg`, a UFS1 image, one cut short).
+
+### Changed
+
+- **The engine is `motor-consola-7`** (MaxPack 1.4.0 for the PC), with its `.ffpkg` reader and verify.
+- **The verify refusal texts name images:** `not_p5z` says `only a .p5z, an .exfat or an .ffpkg is verified on the
+  console`, and the skipped-originals line of a full verify names the image's extension.
+- **Copy report** says `UFS2 image` for an `.ffpkg` game, and its fakelib line follows the folder inside, as an
+  `.exfat`'s does.
+
 ## 1.2.0-beta.2 - 2026-12-01
 
 A pre-release: the `.exfat` support below has passed its tests on the PC and in CI, and has not been
