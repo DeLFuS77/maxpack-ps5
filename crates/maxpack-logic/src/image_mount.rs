@@ -475,6 +475,30 @@ pub fn container_of(mp: &str, image: &str) -> Option<String> {
         .then(|| outer_mount_point(image))
 }
 
+/// Whether the container of the `.ffpfsc` `image` may be released now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ContainerRelease {
+    /// Yes: this mount point (`outer_mount_point`).
+    Release(String),
+    /// Something is still at the image's `mount_point` (live or dead, recorded or not): the container stays for a
+    /// later pass. Never left to the kernel refusing the unmount.
+    InnerMounted,
+    /// The pass keeps the image's mount (`keep`, mount points): its container stays.
+    Kept,
+}
+
+/// Whether the container of `image` is released, `inner` being what is at its `mount_point` and `keep` the mount
+/// points the pass keeps (empty when the release is asked for, not found by a pass).
+pub fn container_release(image: &str, inner: &Live, keep: &HashSet<String>) -> ContainerRelease {
+    if keep.contains(&mount_point(image)) {
+        ContainerRelease::Kept
+    } else if *inner != Live::Absent {
+        ContainerRelease::InnerMounted
+    } else {
+        ContainerRelease::Release(outer_mount_point(image))
+    }
+}
+
 /// The image in a mounted container, from its root's entries (name, whether it is a regular file): exactly one
 /// regular file, else why not. `<n>` counts every entry, and a lone entry that is no regular file counts as none.
 pub fn container_file<N: Clone>(entries: &[(N, bool)]) -> Result<N, String> {
@@ -1022,6 +1046,23 @@ mod tests {
         for other in [IMG, "/mnt/usb0/a.ffpkg", "/mnt/usb0/a.ffpfs"] { assert_eq!(container_of(&mount_point(other), other), None, "{other}"); }
         assert_eq!(container_of(&outer_mount_point(img), img), None);
         assert_eq!(container_of("/mnt/usb0", img), None);
+    }
+    #[test] fn when_a_container_goes() {
+        use crate::images::outer_mount_point;
+        let img = "/mnt/usb0/homebrew/Copper Vale [PPSA01234].ffpfsc";
+        let none = HashSet::new();
+        assert_eq!(container_release(img, &Live::Absent, &none), ContainerRelease::Release(outer_mount_point(img)));
+        // Anything still at the inner mount point, live or dead, with or without its record: the container stays.
+        for live in [Live::Mounted("/dev/lvd4".into()), Live::Mounted("/dev/md1".into()), Live::Dead] {
+            assert_eq!(container_release(img, &live, &none), ContainerRelease::InnerMounted, "{live:?}");
+        }
+        // A kept image's container stays, whatever is at its inner mount point.
+        let keep: HashSet<String> = [mount_point(img)].into();
+        assert_eq!(container_release(img, &Live::Absent, &keep), ContainerRelease::Kept);
+        assert_eq!(container_release(img, &Live::Dead, &keep), ContainerRelease::Kept);
+        // Another image kept does not keep it.
+        let other: HashSet<String> = [mount_point("/mnt/usb0/b.ffpfsc")].into();
+        assert_eq!(container_release(img, &Live::Absent, &other), ContainerRelease::Release(outer_mount_point(img)));
     }
     #[test] fn the_file_in_a_container() {
         let f = |n: &str, file: bool| (n.to_string(), file);

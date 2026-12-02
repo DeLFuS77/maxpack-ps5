@@ -20,9 +20,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use maxpack_logic::image_mount::{
-    backs_a_mount, container_file, container_of, decide_seen, fs_options, live_of, mounted_line, orphan_containers,
+    backs_a_mount, container_file, container_of, container_release, decide_seen, fs_options, live_of, mounted_line, orphan_containers,
     parse_record, pfsc_inner_profile, pfsc_outer_profile, profile, record_dir, record_text, recordable, release_list,
-    titles_on, unit_to_release, FileStamp, Live, LvdProfile, MountAction, MountFailures, MountLayer, Repeats, Statfs,
+    titles_on, unit_to_release, ContainerRelease, FileStamp, Live, LvdProfile, MountAction, MountFailures, MountLayer, Repeats, Statfs,
     MNT_NOATIME, STATE_DIR, STATE_DIR_PFSC,
 };
 use maxpack_logic::images::{mount_point, outer_mount_point, ImageFs, MOUNT_BASE, PFSC_BASE};
@@ -146,7 +146,7 @@ fn ours(mp: &Path) -> io::Result<String> {
     if record_dir(&text).is_some() {
         return Ok(text.into_owned());
     }
-    Err(Error::new(ErrorKind::InvalidInput, format!("{text}: not a mount point under {MOUNT_BASE}")))
+    Err(Error::new(ErrorKind::InvalidInput, format!("{text}: not a mount point under {MOUNT_BASE} or {PFSC_BASE}")))
 }
 
 /// The mount table as (on, from).
@@ -385,7 +385,7 @@ fn attach_or_reuse_pfsc(image: &Path, img: &str, inside: ImageFs, stamp: FileSta
         }
     }
     let drop_container = || {
-        if let Err(r) = release(omp) {
+        if let Err(r) = release_container(img, &HashSet::new()) {
             log!("{img}: release: {r}");
         }
     };
@@ -618,15 +618,23 @@ pub fn outer_mounts() -> Vec<(PathBuf, PathBuf)> {
 
 /// Releases `mp`, one of our mount points (anything else is refused before a title is touched), with everything on
 /// top of it: the titles (/system_ex/app/<TID>) mounted from it (maxpack_logic::image_mount::titles_on), then `mp`
-/// itself, then, when its record names an `.ffpfsc`, that image's container (maxpack_logic::image_mount::container_of).
-/// An image inside a container that does not unmount (busy) leaves the container mounted. `table` is the mount table
+/// itself, then, when its record names an `.ffpfsc`, that image's container (`release_container`). An `.ffpfsc`
+/// container's own mount point goes through `release_container` too, by the image its record names. An image inside a
+/// container that does not unmount (busy) leaves the container mounted. `table` is the mount table
 /// (web::mount_table); an empty one unmounts no title.
 pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()> {
     let on = ours(mp)?;
-    let container = recorded(mp).and_then(|(_, image)| container_of(&on, &image));
+    let image = recorded(mp).map(|(_, image)| image);
+    if record_dir(&on) == Some(STATE_DIR_PFSC) {
+        // ponytail: a container without its record cannot name its image's mount point; released as BASE releases.
+        return match image {
+            Some(image) => release_container(&image, &HashSet::new()),
+            None => release_titles_and(mp, table),
+        };
+    }
     release_titles_and(mp, table)?;
-    match container {
-        Some(omp) => release_if_any(Path::new(&omp)),
+    match image.filter(|image| container_of(&on, image).is_some()) {
+        Some(image) => release_container(&image, &HashSet::new()),
         None => Ok(()),
     }
 }
@@ -635,11 +643,26 @@ pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()
 /// then, for an `.ffpfsc`, its container even when the record of the image inside is gone (pre-flight F2): what
 /// /api/delete releases before the file goes.
 pub fn release_image(image: &Path, table: &[(String, String, u64)]) -> io::Result<()> {
-    let mp = mount_point(utf8(image)?);
+    let img = utf8(image)?;
+    let mp = mount_point(img);
     release_tree(Path::new(&mp), table)?;
-    match container_of(&mp, utf8(image)?) {
-        Some(omp) => release_if_any(Path::new(&omp)),
+    match container_of(&mp, img) {
+        Some(_) => release_container(img, &HashSet::new()),
         None => Ok(()),
+    }
+}
+
+/// Releases the container of the `.ffpfsc` `img` (when anything of it is there) only once nothing is at its image's
+/// mount point, and not while the pass keeps that mount point (`keep`; empty outside a pass)
+/// (maxpack_logic::image_mount::container_release). Err when the image inside is still there: the container stays
+/// for a later pass, never left to the kernel refusing the unmount.
+fn release_container(img: &str, keep: &HashSet<String>) -> io::Result<()> {
+    let mp = mount_point(img);
+    match container_release(img, &what_is_at(Path::new(&mp))?.live, keep) {
+        ContainerRelease::Release(omp) => release_if_any(Path::new(&omp)),
+        ContainerRelease::Kept => Ok(()),
+        ContainerRelease::InnerMounted => Err(Error::new(ErrorKind::ResourceBusy,
+            format!("{}: the image inside it is still at {mp}; the container stays", outer_mount_point(img)))),
     }
 }
 
@@ -667,7 +690,8 @@ fn release_if_any(mp: &Path) -> io::Result<()> {
 /// being written, a duplicate or no longer a game), with the titles on it (maxpack_logic::image_mount::release_list).
 /// A mount under a `running` title is left alone. A failure (busy) is tried again next pass, and logged when its
 /// message changes. Then every `.ffpfsc` container left without the image inside it (released just now, or by a copy
-/// of the payload stopped in between) is released (maxpack_logic::image_mount::orphan_containers).
+/// of the payload stopped in between) is released (maxpack_logic::image_mount::orphan_containers), unless the pass
+/// keeps its image's mount point or something is still there (`release_container`).
 pub fn release_unused(keep: &HashSet<String>, running: &[String]) {
     let strings = |v: Vec<(PathBuf, PathBuf)>| -> Vec<(String, String)> {
         v.into_iter().filter_map(|(mp, image)| Some((mp.to_str()?.to_string(), image.to_str()?.to_string()))).collect()
@@ -697,7 +721,8 @@ pub fn release_unused(keep: &HashSet<String>, running: &[String]) {
         return;
     }
     for omp in orphan_containers(&outers, &strings(mounts())) {
-        if let Err(e) = release(Path::new(&omp)) {
+        let Some((_, image)) = outers.iter().find(|(o, _)| *o == omp) else { continue };
+        if let Err(e) = release_container(image, keep) {
             log_repeat(&format!("release {omp}"), &format!("{omp}: release: {e}"));
         }
     }
