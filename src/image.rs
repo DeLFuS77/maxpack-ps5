@@ -1,9 +1,11 @@
-//! Game images (DESIGN.md "Images"): an `.exfat` in a scan root, read first without attaching it (`probe`), is
-//! attached through /dev/lvdctl as /dev/lvdN and mounted read-only (exfatfs) on /mnt/maxpack/<name>; the game inside
+//! Game images (DESIGN.md "Images"): an `.exfat` (exfatfs) or an `.ffpkg` (ufs) in a scan root, read first without
+//! attaching it (`probe`), is attached through /dev/lvdctl as /dev/lvdN with its filesystem's LVD profile and mounted
+//! read-only on /mnt/maxpack/<name> with its filesystem's nmount options; the game inside
 //! is then an ordinary folder source. /data/maxpack/image-mounts/<mount name> records `<unit>\n<image path>` so a later
 //! copy of the payload (no reboot) finds, reuses or releases its mounts. Nothing is released when the payload quits:
 //! the mounts outlive it on purpose, and the next copy reuses them.
 //! Ported from Kraken Mount v0.4.2 src/image.rs (sakulsol, quer3q), itself a port of ShadowMountPlus sm_image.c / sm_mount_device.c.
+//! The UFS profile and options are ShadowMountPlus's (include/sm_mount_defs.h).
 mod probe;
 
 pub use probe::{end_probe_pass, probe, read_game, Probe, ProbeError};
@@ -16,10 +18,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use maxpack_logic::image_mount::{
-    backs_a_mount, decide_seen, exfat_profile, live_of, parse_record, record_text, recordable, release_list, titles_on,
-    unit_to_release, FileStamp, Live, LvdProfile, MountAction, MountFailures, Repeats, Statfs, STATE_DIR,
+    backs_a_mount, decide_seen, fs_options, live_of, parse_record, record_text, recordable, release_list, titles_on,
+    unit_to_release, profile, FileStamp, Live, LvdProfile, MountAction, MountFailures, Repeats, Statfs, MNT_NOATIME, STATE_DIR,
 };
-use maxpack_logic::images::{mount_of, mount_point, MOUNT_BASE};
+use maxpack_logic::images::{mount_of, mount_point, ImageFs, MOUNT_BASE};
 
 const LVD_CTRL: &str = "/dev/lvdctl";
 const LVD_IOC_ATTACH_V0: libc::c_ulong = 0xC028_6D00;
@@ -211,6 +213,8 @@ fn backing_bsize(image: &Path) -> u64 {
 /// its drive is mounted again, its mount point is cleared, or the payload restarts.
 pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Result<Option<PathBuf>> {
     use std::os::unix::fs::MetadataExt;
+    let fs = image.file_name().and_then(|n| n.to_str()).and_then(ImageFs::of_name)
+        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "not an image MaxPack mounts"))?;
     let img = utf8(image)?;
     if !recordable(img) {
         return Err(Error::new(ErrorKind::InvalidInput, "its path cannot be recorded (a line break in it)"));
@@ -222,7 +226,7 @@ pub fn ensure(image: &Path, game: &str, may_attach: &dyn Fn() -> bool) -> io::Re
     if let Some(why) = failures().believed(&key, stamp) {
         return Err(Error::other(why));
     }
-    match attach_or_reuse(image, img, game, stamp, may_attach) {
+    match attach_or_reuse(image, img, fs, game, stamp, may_attach) {
         Ok(dir) => {
             if dir.is_some() {
                 failures().mounted(&key);
@@ -252,7 +256,7 @@ enum Failed {
 }
 
 /// `ensure` for an image whose failures are not believed: `stamp` is its stamp now.
-fn attach_or_reuse(image: &Path, img: &str, game: &str, stamp: FileStamp, may_attach: &dyn Fn() -> bool)
+fn attach_or_reuse(image: &Path, img: &str, fs: ImageFs, game: &str, stamp: FileStamp, may_attach: &dyn Fn() -> bool)
     -> Result<Option<PathBuf>, Failed> {
     let mp = PathBuf::from(mount_point(img));
     let at = what_is_at(&mp).map_err(Failed::Before)?;
@@ -291,7 +295,7 @@ fn attach_or_reuse(image: &Path, img: &str, game: &str, stamp: FileStamp, may_at
         MountAction::Mount => {}
     }
     let attached = action != MountAction::Reuse;
-    if attached && !mount(image, img, stamp, &mp, may_attach).map_err(Failed::Attach)? {
+    if attached && !mount(image, img, fs, stamp, &mp, may_attach).map_err(Failed::Attach)? {
         return Ok(None);
     }
     let dir = if game.is_empty() { mp.clone() } else { mp.join(game) };
@@ -357,15 +361,16 @@ fn detach(unit: i32) -> io::Result<()> {
     if rc != 0 { Err(e) } else { Ok(()) }
 }
 
-/// Attaches `image` (`img`, its path as text; `stamp`, its device, size and mtime) and mounts it on `mp`, then records
+/// Attaches `image` (`img`, its path as text; `fs`, its kind; `stamp`, its device, size and mtime) and mounts it on `mp`, then records
 /// it. Ok(false): `may_attach` said not now, and nothing was attached. Every failure after the attach detaches that
 /// unit again (`fail`: it is the one this call attached), once nothing is mounted at `mp` any more.
-fn mount(image: &Path, img: &str, stamp: FileStamp, mp: &Path, may_attach: &dyn Fn() -> bool) -> io::Result<bool> {
+fn mount(image: &Path, img: &str, fs: ImageFs, stamp: FileStamp, mp: &Path, may_attach: &dyn Fn() -> bool)
+    -> io::Result<bool> {
     fs::create_dir_all(mp)?;
     fs::create_dir_all(STATE_DIR)?;
     // Nothing is mounted at `mp` now: a record left there (from before a reboot) never goes with the new unit.
     let _ = fs::remove_file(state_file(mp));
-    let p = exfat_profile(img, backing_bsize(image));
+    let p = profile(fs, img, backing_bsize(image));
     if !may_attach() {
         return Ok(false);
     }
@@ -390,14 +395,12 @@ fn mount(image: &Path, img: &str, stamp: FileStamp, mp: &Path, may_attach: &dyn 
         return Err(fail(Error::new(ErrorKind::TimedOut, format!("{dev} did not appear"))));
     }
     let fspath = mp.to_string_lossy();
-    // SMP perform_image_nmount iov_exfat (without errmsg/force).
-    let opts: [(&str, Option<&str>); 10] = [
-        ("from", Some(&dev)), ("fspath", Some(&fspath)), ("fstype", Some("exfatfs")),
-        ("budgetid", Some("game")), ("large", Some("yes")), ("timezone", Some("static")),
-        ("async", None), ("noatime", None), ("ignoreacl", None), ("automounted", None),
-    ];
-    if let Err(e) = crate::sys::nmount_opt(&opts, libc::MNT_RDONLY) {
-        return Err(fail(Error::new(e.kind(), format!("nmount exfatfs {dev} -> {fspath}: {e}"))));
+    // SMP perform_image_nmount: from and fspath, then the filesystem's options (without errmsg/force).
+    let mut opts: Vec<(&str, Option<&str>)> = vec![("from", Some(&dev)), ("fspath", Some(&fspath))];
+    opts.extend_from_slice(fs_options(fs));
+    let flags = libc::MNT_RDONLY | if p.noatime { MNT_NOATIME } else { 0 };
+    if let Err(e) = crate::sys::nmount_opt(&opts, flags) {
+        return Err(fail(Error::new(e.kind(), format!("nmount {} {dev} -> {fspath}: {e}", fs.fstype()))));
     }
     // A mount that went wrong: the unit is detached only once the unmount worked or found nothing there (EINVAL);
     // otherwise a later pass releases what is left (no record: ReleaseOther, with the live mount's own unit).
@@ -418,8 +421,8 @@ fn mount(image: &Path, img: &str, stamp: FileStamp, mp: &Path, may_attach: &dyn 
         return Err(undo(Error::new(e.kind(), format!("write {}: {e}", state_file(mp).display()))));
     }
     remember(mp, stamp);
-    log!("{img}: mounted {dev} on {fspath} (exfatfs, read-only, lvd type {} sector {} unit {:#x})",
-        p.image_type, p.sector, p.secondary);
+    log!("{img}: mounted {dev} on {fspath} ({}, read-only, lvd type {} sector {} unit {:#x})",
+        fs.fstype(), p.image_type, p.sector, p.secondary);
     Ok(true)
 }
 

@@ -1,4 +1,4 @@
-//! Mounted `.exfat` images: the mount record, when a mount is reused, released or detached, the LVD
+//! Mounted `.exfat` or `.ffpkg` images: the mount record, when a mount is reused, released or detached, the LVD
 //! profile of an image and the mounts other tools hold. Pure rules, tested on the PC; the payload
 //! does the real mounting on top of them. The bases of other tools' mounts are read, never written.
 use crate::images::{bracket_title_id, fnv1a32, mount_point, ImageFs, MOUNT_BASE};
