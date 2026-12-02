@@ -1,7 +1,7 @@
 //! Mounted `.exfat` images: the mount record, when a mount is reused, released or detached, the LVD
 //! profile of an image and the mounts other tools hold. Pure rules, tested on the PC; the payload
 //! does the real mounting on top of them. The bases of other tools' mounts are read, never written.
-use crate::images::{bracket_title_id, fnv1a32, mount_point, MOUNT_BASE};
+use crate::images::{bracket_title_id, fnv1a32, mount_point, ImageFs, MOUNT_BASE};
 use crate::mounter::display_name;
 use crate::titles::valid_tid;
 use std::collections::{HashMap, HashSet};
@@ -13,6 +13,14 @@ pub const STATE_DIR: &str = "/data/maxpack/image-mounts";
 pub const LVD_FLAGS_SINGLE_RO: u16 = 0x1c;
 pub const LVD_TYPE_SINGLE: u16 = 0;
 pub const LVD_TYPE_SAVE_DATA: u16 = 5;
+/// The legacy UFS attach of an image outside `/data` and `/user` (ShadowMountPlus's DOWNLOAD_DATA type).
+pub const LVD_TYPE_DOWNLOAD_DATA: u16 = 7;
+/// LVD flags of that attach: `LVD_FLAGS_SINGLE_RO` | DOWNLOAD_DATA_PROFILE (0x02).
+pub const LVD_FLAGS_DD_RO: u16 = 0x1e;
+/// The sector of a UFS2 attach unless the backing filesystem's block size is smaller.
+pub const UFS_SECTOR: u32 = 4096;
+/// The nmount flag a legacy UFS mount adds to `MNT_RDONLY`.
+pub const MNT_NOATIME: i32 = 0x1000_0000;
 pub const SECONDARY_UNIT: u32 = 0x10000;
 
 const APP_DIR: &str = "/system_ex/app/";
@@ -271,6 +279,8 @@ pub struct LvdProfile {
     pub secondary: u32,
     pub image_type: u16,
     pub flags: u16,
+    /// Whether the nmount adds `MNT_NOATIME` to `MNT_RDONLY` (the legacy UFS profile).
+    pub noatime: bool,
 }
 
 fn under(path: &str, dir: &str) -> bool {
@@ -289,6 +299,46 @@ pub fn exfat_profile(image: &str, backing_bsize: u64) -> LvdProfile {
         secondary,
         image_type: if save { LVD_TYPE_SAVE_DATA } else { LVD_TYPE_SINGLE },
         flags: LVD_FLAGS_SINGLE_RO,
+        noatime: false,
+    }
+}
+
+/// The LVD attach profile of a UFS2 image, as ShadowMountPlus's `sm_mount_defs.h` has it: sector 4096 or the backing
+/// filesystem's block size when that is 1..=4095; under `/data` or `/user` type 5, flags 0x1c, secondary unit 0x10000
+/// (the sector itself when it does not divide it); elsewhere (a USB or M.2 drive) the legacy type 7, flags 0x1e,
+/// secondary unit = the sector and `MNT_NOATIME`.
+pub fn ufs2_profile(image: &str, backing_bsize: u64) -> LvdProfile {
+    let sector = if (1..u64::from(UFS_SECTOR)).contains(&backing_bsize) { backing_bsize as u32 } else { UFS_SECTOR };
+    if under(image, "/data") || under(image, "/user") {
+        let secondary = if SECONDARY_UNIT % sector == 0 { SECONDARY_UNIT } else { sector };
+        LvdProfile { sector, secondary, image_type: LVD_TYPE_SAVE_DATA, flags: LVD_FLAGS_SINGLE_RO, noatime: false }
+    } else {
+        LvdProfile { sector, secondary: sector, image_type: LVD_TYPE_DOWNLOAD_DATA, flags: LVD_FLAGS_DD_RO, noatime: true }
+    }
+}
+
+/// The LVD attach profile of an image of kind `fs`.
+pub fn profile(fs: ImageFs, image: &str, backing_bsize: u64) -> LvdProfile {
+    match fs {
+        ImageFs::Exfat => exfat_profile(image, backing_bsize),
+        ImageFs::Ufs2 => ufs2_profile(image, backing_bsize),
+    }
+}
+
+/// The nmount options of each filesystem after `from` and `fspath`: `(name, value)`, a flag having none.
+pub fn fs_options(fs: ImageFs) -> &'static [(&'static str, Option<&'static str>)] {
+    match fs {
+        ImageFs::Exfat => &[
+            ("fstype", Some("exfatfs")),
+            ("budgetid", Some("game")),
+            ("large", Some("yes")),
+            ("timezone", Some("static")),
+            ("async", None),
+            ("noatime", None),
+            ("ignoreacl", None),
+            ("automounted", None),
+        ],
+        ImageFs::Ufs2 => &[("fstype", Some("ufs")), ("budgetid", Some("game")), ("async", None), ("noatime", None), ("automounted", None)],
     }
 }
 
@@ -477,8 +527,8 @@ mod tests {
     }
     #[test] fn profiles() {
         let p = exfat_profile;
-        assert_eq!(p("/data/homebrew/a.exfat", 32768), LvdProfile { sector: 512, secondary: 0x10000, image_type: 5, flags: 0x1c });
-        assert_eq!(p("/mnt/usb0/homebrew/a.exfat", 65536), LvdProfile { sector: 512, secondary: 0x10000, image_type: 0, flags: 0x1c });
+        assert_eq!(p("/data/homebrew/a.exfat", 32768), LvdProfile { sector: 512, secondary: 0x10000, image_type: 5, flags: 0x1c, noatime: false });
+        assert_eq!(p("/mnt/usb0/homebrew/a.exfat", 65536), LvdProfile { sector: 512, secondary: 0x10000, image_type: 0, flags: 0x1c, noatime: false });
         assert_eq!([p("/user/data/a.exfat", 0), p("/mnt/ext1/a.exfat", 0), p("/database/a.exfat", 0)].map(|x| x.image_type), [5, 0, 0]);
         assert_eq!([p("/data/a.exfat", 0), p("/data/a.exfat", 256), p("/data/a.exfat", 384)].map(|x| (x.sector, x.secondary)),
                    [(512, 0x10000), (256, 0x10000), (384, 384)]);
@@ -747,5 +797,28 @@ mod tests {
         assert_eq!(left_alone(&["TEST00001"], &[], &["TEST00001"]).foreign, ["TEST00001"]);
         let left = left_alone(&[], &[], &[]);
         assert!(left.spare.is_empty() && left.foreign.is_empty());
+    }
+    #[test] fn ufs2_profiles() {
+        let p = ufs2_profile;
+        assert_eq!(p("/data/homebrew/a.ffpkg", 32768), LvdProfile { sector: 4096, secondary: 0x10000, image_type: 5, flags: 0x1c, noatime: false });
+        assert_eq!(p("/user/a.ffpkg", 0), LvdProfile { sector: 4096, secondary: 0x10000, image_type: 5, flags: 0x1c, noatime: false });
+        assert_eq!(p("/mnt/usb0/homebrew/a.ffpkg", 65536), LvdProfile { sector: 4096, secondary: 4096, image_type: 7, flags: 0x1e, noatime: true });
+        assert_eq!([p("/mnt/ext1/a.ffpkg", 0), p("/database/a.ffpkg", 0), p("/datax/a.ffpkg", 0)].map(|x| x.image_type), [7, 7, 7]);
+        assert_eq!([p("/data/a.ffpkg", 512), p("/data/a.ffpkg", 3000), p("/mnt/usb0/a.ffpkg", 512)].map(|x| (x.sector, x.secondary)),
+                   [(512, 0x10000), (3000, 3000), (512, 512)]);
+        assert_eq!(profile(ImageFs::Exfat, "/data/a.exfat", 0), exfat_profile("/data/a.exfat", 0));
+        assert_eq!(profile(ImageFs::Ufs2, "/data/a.ffpkg", 0), p("/data/a.ffpkg", 0));
+        assert!(!exfat_profile("/mnt/usb0/a.exfat", 0).noatime);
+    }
+    #[test] fn nmount_options() {
+        assert_eq!(fs_options(ImageFs::Ufs2), &[("fstype", Some("ufs")), ("budgetid", Some("game")), ("async", None), ("noatime", None), ("automounted", None)]);
+        assert_eq!(fs_options(ImageFs::Exfat), &[("fstype", Some("exfatfs")), ("budgetid", Some("game")), ("large", Some("yes")),
+            ("timezone", Some("static")), ("async", None), ("noatime", None), ("ignoreacl", None), ("automounted", None)]);
+    }
+    #[test] fn foreign_ffpkg_mount() {
+        let img = "/mnt/usb0/homebrew/Copper Vale [PPSA01234].ffpkg";
+        let theirs = format!("/mnt/shadowmnt/CopperValePPSA01234_{:08x}", fnv1a32(img.as_bytes()));
+        assert_eq!(foreign_mount(img, &[(theirs.clone(), "/dev/lvd2".into())]), Some("ShadowMount+"));
+        assert_eq!(foreign_mount(&img.replace(".ffpkg", ".exfat"), &[(theirs, "/dev/lvd2".into())]), None);
     }
 }

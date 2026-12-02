@@ -16,6 +16,101 @@ pub fn is_exfat_name(file_name: &str) -> bool {
     smp_image_kind(file_name) == Some("exfat")
 }
 
+/// The filesystem of an image MaxPack plays, decided by the file's extension as ShadowMountPlus does
+/// (`sm_mount_defs.h`): `.exfat` is exFAT, `.ffpkg` is UFS2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageFs {
+    Exfat,
+    Ufs2,
+}
+
+impl ImageFs {
+    /// The kind of a file name (any case); None for every other name, `.ffpfs` and `.ffpfsc` included.
+    pub fn of_name(file_name: &str) -> Option<ImageFs> {
+        match smp_image_kind(file_name)? {
+            "exfat" => Some(ImageFs::Exfat),
+            "ffpkg" => Some(ImageFs::Ufs2),
+            _ => None,
+        }
+    }
+
+    /// The extension, as `smp_image_kind` names the kind.
+    pub fn ext(self) -> &'static str {
+        match self {
+            ImageFs::Exfat => "exfat",
+            ImageFs::Ufs2 => "ffpkg",
+        }
+    }
+
+    /// What the engine's `mp_source_kind_name` says of such an image.
+    pub fn engine_kind(self) -> &'static str {
+        match self {
+            ImageFs::Exfat => "exfat",
+            ImageFs::Ufs2 => "ufs2",
+        }
+    }
+
+    /// The `fstype` the image is mounted with.
+    pub fn fstype(self) -> &'static str {
+        match self {
+            ImageFs::Exfat => "exfatfs",
+            ImageFs::Ufs2 => "ufs",
+        }
+    }
+
+    /// The refusal code of a file that is not an image of this kind.
+    pub fn not_code(self) -> &'static str {
+        match self {
+            ImageFs::Exfat => "not_exfat",
+            ImageFs::Ufs2 => "not_ufs2",
+        }
+    }
+}
+
+/// The file is an image MaxPack plays by its name (`.exfat` or `.ffpkg`, any case).
+pub fn is_played_image_name(file_name: &str) -> bool {
+    ImageFs::of_name(file_name).is_some()
+}
+
+/// Where FreeBSD's `SBLOCK_UFS2` puts the superblock: what `newfs`, `makefs` and `mkufs2.sh` write.
+pub const UFS2_SBLOCK: u64 = 65536;
+/// The bytes of the superblock read for `ufs2_check`: through `fs_magic`.
+pub const UFS2_SB_BYTES: usize = 1376;
+
+/// Checks the superblock read at `UFS2_SBLOCK` before the engine opens an `.ffpkg`: UFS2's `fs_magic`, a
+/// `fs_sblockloc` that says it is there, and a block size a UFS2 image uses. Returns `fs_bsize`.
+pub fn ufs2_check(sb: &[u8]) -> Result<u32, String> {
+    if sb.len() < UFS2_SB_BYTES {
+        return Err("not a UFS2 image (shorter than its superblock)".to_string());
+    }
+    let magic = u32::from_le_bytes([sb[1372], sb[1373], sb[1374], sb[1375]]);
+    match magic {
+        0x1954_0119 => {}
+        0x0001_1954 => return Err("a UFS1 image: MaxPack plays UFS2 only".to_string()),
+        _ => return Err("not a UFS2 image".to_string()),
+    }
+    let loc = i64::from_le_bytes(sb[1000..1008].try_into().expect("8 bytes"));
+    if loc != UFS2_SBLOCK as i64 {
+        return Err(format!("not a UFS2 image (its superblock says it is at {loc})"));
+    }
+    let bsize = u32::from_le_bytes([sb[48], sb[49], sb[50], sb[51]]);
+    if !bsize.is_power_of_two() || !(4096..=65536).contains(&bsize) {
+        return Err(format!("its block size {bsize} is not one a UFS2 image uses"));
+    }
+    Ok(bsize)
+}
+
+/// Whether the engine reads the file as the kind its extension names (`mp_source_kind_name`); else the refusal text.
+pub fn kind_matches(fs: ImageFs, engine_kind: &str) -> Result<(), String> {
+    if engine_kind == fs.engine_kind() {
+        return Ok(());
+    }
+    Err(match fs {
+        ImageFs::Exfat => format!("not an exFAT image (the engine reads it as {engine_kind})"),
+        ImageFs::Ufs2 => format!("not a UFS2 image (the engine reads it as {engine_kind})"),
+    })
+}
+
 /// 32-bit FNV-1a, the hash ShadowMountPlus (`sm_fnv1a32`) and Kraken Mount put in a mount name.
 pub fn fnv1a32(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0x811c_9dc5u32, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
@@ -189,7 +284,7 @@ impl<P: Eq + Hash + Clone, T: Clone> ProbeMemo<P, T> {
     }
 }
 
-/// ShadowMountPlus image kind by file extension (case-insensitive). MaxPack mounts and plays `.exfat` only.
+/// ShadowMountPlus image kind by file extension (case-insensitive). MaxPack mounts and plays `.exfat` and `.ffpkg`.
 pub fn smp_image_kind(file_name: &str) -> Option<&'static str> {
     let (stem, ext) = file_name.rsplit_once('.')?;
     if stem.is_empty() {
@@ -452,5 +547,33 @@ mod tests {
         assert_eq!(packing_of(&v(&["A/eboot.bin", "A/ampr_assets.index"]), "A"), "lz4");
         assert_eq!(packing_of(&v(&["ampr_zstd.index", "A/eboot.bin"]), "A"), "plain");
         assert_eq!(packing_of(&v(&["eboot.bin"]), ""), "plain");
+    }
+    #[test] fn played_image_kinds() {
+        for (n, fs) in [("Copper Vale [PPSA01234].ffpkg", ImageFs::Ufs2), ("A.FFPKG", ImageFs::Ufs2), ("a.b.exfat", ImageFs::Exfat)] {
+            assert_eq!(ImageFs::of_name(n), Some(fs), "{n}"); assert!(is_played_image_name(n)); }
+        for n in [".ffpkg", "ffpkg", "x.ffpfs", "x.ffpfsc", "x.ffpkg.maxpack-recv", "x.p5z", "x.pkg"] { assert_eq!(ImageFs::of_name(n), None, "{n}"); }
+        assert_eq!([ImageFs::Exfat, ImageFs::Ufs2].map(|f| (f.ext(), f.engine_kind(), f.fstype(), f.not_code())),
+                   [("exfat", "exfat", "exfatfs", "not_exfat"), ("ffpkg", "ufs2", "ufs", "not_ufs2")]);
+        assert_ne!(mount_point("/data/homebrew/Copper Vale [PPSA01234].exfat"), mount_point("/data/homebrew/Copper Vale [PPSA01234].ffpkg"));
+        assert!(mount_point(&format!("/mnt/usb0/{}.ffpkg", "x".repeat(300))).len() < 88);
+        assert!(is_exfat_name("a.exfat") && !is_exfat_name("a.ffpkg"));   // unchanged
+    }
+    #[test] fn ufs2_superblock_check() {
+        let sb = |magic: u32, loc: i64, bsize: u32| { let mut b = vec![0u8; UFS2_SB_BYTES];
+            b[1372..1376].copy_from_slice(&magic.to_le_bytes()); b[1000..1008].copy_from_slice(&loc.to_le_bytes());
+            b[48..52].copy_from_slice(&bsize.to_le_bytes()); b };
+        assert_eq!(ufs2_check(&sb(0x1954_0119, 65536, 65536)), Ok(65536));
+        assert_eq!(ufs2_check(&sb(0x1954_0119, 65536, 4096)), Ok(4096));
+        assert_eq!(ufs2_check(&sb(0x0001_1954, 65536, 65536)).unwrap_err(), "a UFS1 image: MaxPack plays UFS2 only");
+        assert_eq!(ufs2_check(&sb(0, 65536, 65536)).unwrap_err(), "not a UFS2 image");
+        assert_eq!(ufs2_check(&sb(0x1954_0119, 8192, 65536)).unwrap_err(), "not a UFS2 image (its superblock says it is at 8192)");
+        for b in [0, 2048, 3000, 131072] { assert!(ufs2_check(&sb(0x1954_0119, 65536, b)).is_err(), "{b}"); }
+        assert_eq!(ufs2_check(&sb(0x1954_0119, 65536, 65536)[..1375]).unwrap_err(), "not a UFS2 image (shorter than its superblock)");
+    }
+    #[test] fn engine_kind_must_match() {
+        assert_eq!(kind_matches(ImageFs::Ufs2, "ufs2"), Ok(()));
+        assert_eq!(kind_matches(ImageFs::Ufs2, "exfat").unwrap_err(), "not a UFS2 image (the engine reads it as exfat)");
+        assert_eq!(kind_matches(ImageFs::Exfat, "ufs2").unwrap_err(), "not an exFAT image (the engine reads it as ufs2)");
+        assert!(kind_matches(ImageFs::Ufs2, "pfsc").is_err());
     }
 }
