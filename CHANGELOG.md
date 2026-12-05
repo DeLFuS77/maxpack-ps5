@@ -5,6 +5,10 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+## 1.4.0 - 2026-12-05
+
+The first stable version since 1.1.0, with the same code as 1.4.0-beta.1: everything in the pre-releases 1.2.0-beta.2 to 1.4.0-beta.1 below. The self-update and `payloads.json` now offer it. The `.exfat`, `.ffpkg`, `.ffpfs` and `.ffpfsc` support has passed its tests on the PC and in CI, and has not been tried on a console yet.
+
 ## 1.4.0-beta.1 - 2026-12-02
 
 A pre-release, not tried on a console yet: the `.ffpfs` and `.ffpfsc` support below has passed its tests on the PC, and its pass through the console checklist (section 17) is still to do.
