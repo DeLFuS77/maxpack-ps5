@@ -50,9 +50,35 @@ pub fn below<'a>(lower: &'a str, dir: &str) -> Option<&'a str> {
     lower.strip_prefix(dir)?.strip_prefix('/')
 }
 
+/// The bits fix_access adds to a folder game's dirs: the game and the system services read them
+/// with another uid than the payload.
+pub const FOLDER_DIR_BITS: u32 = 0o555;
+/// The bits fix_access adds to a folder game's files: read for everyone, and execute, since the
+/// PS5 loader refuses an eboot.bin or a module without it ("cannot start the game"); a folder
+/// installed from a .p5z or sent by FTP can come with 0644.
+pub const FOLDER_FILE_BITS: u32 = 0o555;
+
+/// `mode` with the `want` bits added, or None when none is missing (fix_access only adds bits).
+pub fn add_bits(mode: u32, want: u32) -> Option<u32> {
+    let mode = mode & 0o7777;
+    (mode & want != want).then_some(mode | want)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_files_get_execute_bits() {
+        // The PS5 loader refuses an eboot.bin or a module without execute bits ("cannot start");
+        // a folder installed by MaxPack or sent by FTP can have 0644.
+        assert_eq!(add_bits(0o100644, FOLDER_FILE_BITS), Some(0o755));
+        assert_eq!(add_bits(0o600, FOLDER_FILE_BITS), Some(0o755));
+        assert_eq!(add_bits(0o755, FOLDER_FILE_BITS), None);
+        assert_eq!(add_bits(0o777, FOLDER_FILE_BITS), None);
+        assert_eq!(add_bits(0o700, FOLDER_DIR_BITS), Some(0o755));
+        assert_eq!(add_bits(0o4644, FOLDER_FILE_BITS), Some(0o4755));
+    }
 
     #[test]
     fn reserved_and_below() {

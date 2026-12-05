@@ -5,6 +5,11 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- **A game installed from a `.p5z`, or a game folder with no execute permission, now starts.** The install wrote `eboot.bin` and the modules with mode 0644, and the console refused to start them ("The game or app cannot be started"). Each scan now adds the execute bits to every file of a folder game that lacks them, so games already installed start too, as do folders sent by FTP with 0644.
+
+
 ## 1.4.0 - 2026-12-05
 
 The first stable version since 1.1.0, with the same code as 1.4.0-beta.1: everything in the pre-releases 1.2.0-beta.2 to 1.4.0-beta.1 below. The self-update and `payloads.json` now offer it. The `.exfat`, `.ffpkg`, `.ffpfs` and `.ffpfsc` support has passed its tests on the PC and in CI, and has not been tried on a console yet.

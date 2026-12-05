@@ -22,7 +22,7 @@ use crate::scan::{Kind, Source};
 use kraken_mount_pkg::{Entry, Pkg, PRead};
 // The names of a cache dir (`.done`, `.built`, `.ampr`, the images, the mount dirs, the lib dirs):
 // maxpack_logic::cache, which reserves every one of them from a .p5z's loose files (loose_dest).
-use maxpack_logic::cache::{below, AMPR_STATE, BUILT, FAKELIB, FAKELIB2, LIB_DIRS, P5Z_IMAGE, PKG_IMAGE};
+use maxpack_logic::cache::{add_bits, below, AMPR_STATE, FOLDER_DIR_BITS, FOLDER_FILE_BITS, BUILT, FAKELIB, FAKELIB2, LIB_DIRS, P5Z_IMAGE, PKG_IMAGE};
 pub use maxpack_logic::cache::{DONE, P5Z_MOUNT_DIR, PKG_MOUNT_DIR};
 use maxpack_logic::fakelib;
 use maxpack_logic::fresh::{self, Input};
@@ -319,12 +319,6 @@ pub fn purge(keep: &[String], go_on: &dyn Fn() -> bool) -> Result<bool> {
     Ok(true)
 }
 
-/// `mode` with the `want` bits added, or None when none is missing (fix_access only adds bits).
-fn add_bits(mode: u32, want: u32) -> Option<u32> {
-    let mode = mode & 0o7777;
-    (mode & want != want).then_some(mode | want)
-}
-
 /// fix_access's tally: modes fixed, chmods failed and the first failure.
 #[derive(Default)]
 struct Access {
@@ -365,7 +359,8 @@ impl Access {
 /// never follows symlinks: the cache dir (dirs 0777: /app0 is writable; files +0444); a pkg's
 /// .pkg (+0444) and its folder (+0555, the /app0/kraken nullfs; ng falls back to LZ4 mode when it
 /// cannot open the .pkg), a .p5z and its folder the same (the /app0/p5z nullfs); a folder game's
-/// tree (dirs +0555, files +0444), but not an image game's (only its cache dir). Never fails: one
+/// tree (dirs +0555, files +0555: the loader refuses an eboot.bin or a module without execute
+/// bits), but not an image game's (only its cache dir). Never fails: one
 /// log line per title when something was fixed or failed (exFAT USB, read-only), with the first
 /// failure.
 /// ponytail: one lstat walk of the cache and the game folder per run (main.rs calls it once per
@@ -386,7 +381,7 @@ pub fn fix_access(src: &Source) {
         }
         // A read-only image mount: chmod would only fail (EROFS).
         Kind::Folder(_) if src.image.is_some() => {}
-        Kind::Folder(_) => a.tree(&src.path, 0o555, 0o444),
+        Kind::Folder(_) => a.tree(&src.path, FOLDER_DIR_BITS, FOLDER_FILE_BITS),
     }
     if a.fixed + a.failed == 0 {
         return;
