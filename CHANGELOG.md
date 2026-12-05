@@ -5,6 +5,10 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+## 1.4.1 - 2026-12-05
+
+Tested on a console (firmware 13.60) with a game installed from a `.p5z`: it now starts.
+
 ### Fixed
 
 - **A game installed from a `.p5z`, or a game folder with no execute permission, now starts.** The install wrote `eboot.bin` and the modules with mode 0644, and the console refused to start them ("The game or app cannot be started"). Each scan now adds the execute bits to every file of a folder game that lacks them, so games already installed start too, as do folders sent by FTP with 0644.
