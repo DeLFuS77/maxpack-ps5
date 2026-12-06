@@ -7407,7 +7407,7 @@ function keepTabInside(e, list) {
 var TAB_SLOT = 'maxpackTabs', tabKeyAt = 0;
 function tabSlot(s) { return s && s[TAB_SLOT] === 1 && (s.slot === -2 || s.slot === -1 || s.slot === 0 || s.slot === 1 || s.slot === 2) ? s.slot : null; }
 function tabMark(slot) { var o = { slot: slot }; o[TAB_SLOT] = 1; return o; }
-// The two entries after the middle one, made again: a link followed from the page (the Kraken Mount credit)
+// The two entries after the middle one, made again: a link followed from the page (the credit in the header)
 // drops them, and Forward would then leave for that page.
 function tabAhead() {
   history.pushState(tabMark(1), '');
