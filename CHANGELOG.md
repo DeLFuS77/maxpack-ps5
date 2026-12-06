@@ -8,6 +8,8 @@ What changed in each version of MaxPack for the console. The format follows
 ### Changed
 
 - **A new layout for the page on the console.** The header shows the version, whether the page reaches MaxPack, and the language (moved there from Settings). **L1/R1 switch between Library, Install and Settings** on the PS5 (and PageUp/PageDown on a keyboard), and a bar along the bottom shows the controller's keys. Settings has a side menu of sections (Overview, System, Library, Paths, From the PC, Log) that **L2/R2** step through, with the settings grouped in cards, switches in place of tick boxes, and one Save bar that says when there is a change not saved yet. Overview shows each drive's free space with a bar. Install shows where to install and the Install button beside the list of games, always in sight. The phone layout and Arabic (right to left) follow it. The settings and what they do have not changed.
+- **A new icon** for the tile, the notifications and the page: a package pressed flat by two arrows, on MaxPack's blue to violet light. Its drawing is `ps5/icon.svg`.
+- **A lighter page for the PS5's browser.** A poll that finds nothing new no longer rewrites the page, only the language in use is kept in memory, the covers load as they come near the screen and fade in, and the page asks less often while it is not on screen. New motion, all of it on the GPU: the cards come in one after the other, the open section's marker slides, and the keycaps answer a press.
 
 ## 1.4.1 - 2026-12-05
 

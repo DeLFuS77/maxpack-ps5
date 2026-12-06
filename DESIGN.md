@@ -1652,7 +1652,7 @@ an extra one, changes a `{placeholder}` or keeps the English text.
 | `crates/kraken-mount-pkg` | FPKG reader and its Kraken decoder (`decoder` module) |
 | `vendor/maxpack` | copy of the MaxPack engine sources (with zstd, zlib and lz4) the payload links |
 | `vendor/ampr-emu-ng`, `vendor/dlc_emu`, `vendor/pgo_stub` | the bundled sprx files, each with `VERSION` and `SHA256SUMS` |
-| `ps5/` | Docker build, linker, C shims (`compat.c` holds PS5 libc adapters, `appdb.c` writes app.db through the SQLite amalgamation the Dockerfile fetches), `make-payloads-json.sh` (the release's catalog for ps5-payload-manager) |
+| `ps5/` | the icon (`icon.svg`, drawn as `icon0.png`, 512 x 512 RGB: the tile, the notifications and the page), Docker build, linker, C shims (`compat.c` holds PS5 libc adapters, `appdb.c` writes app.db through the SQLite amalgamation the Dockerfile fetches), `make-payloads-json.sh` (the release's catalog for ps5-payload-manager) |
 | `tools/` | `check_identity.sh` (CI), `sync_maxpack.sh`, `mock_ui.js` (the page without a console), `recommended_key.js` (a title id's key in `data/recommended.json`) |
 
 ## Vendored components
