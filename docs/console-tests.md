@@ -1342,3 +1342,54 @@ Two words used below. The **scan folders** are the folders MaxPack looks for gam
 - [ ] **17.9. Optional, only if you agree: ShadowMountPlus with the `.ffpfsc`.**
   - Stop MaxPack, and start ShadowMountPlus instead with the `.ffpfsc` of 17.2.
   - Expected: note whether ShadowMountPlus mounts it (MaxPack's `.ffpfsc` is made to be mounted by ShadowMountPlus; this step only records what happens, whichever way). Then restart the console before using MaxPack again, since MaxPack leaves another tool's mounts alone (the game shows as held until then).
+
+## 18. The new page: screens, Settings in sections and the controller
+
+Nothing in this section has been tried on a console yet: it is the first pass. It needs no game of a new kind: any
+game the library already has will do.
+
+What you need:
+- a build of this version on the console, and the page open in the console's own browser (the MaxPack tile);
+- a phone or a PC on the same network, for 18.9.
+
+- [ ] **18.1. The header and the tile.**
+  - Open the page.
+  - Expected: on the left the new icon, "MaxPack" and the version; on the right a green dot with "Connected", the
+    language and Stop. The tile on the home screen has the new icon too (the home screen may keep the old one until
+    the console restarts: that is not a failure). A notification of MaxPack shows the new icon.
+- [ ] **18.2. L1 and R1 switch the screens.**
+  - Press R1 three times, then L1 three times.
+  - Expected: one screen per press (Library, Install, Settings and back to Library, then the other way round), the
+    keycap pressed flashes, and the page never leaves. If a press goes to another page or reloads this one, write down
+    which press it was.
+- [ ] **18.3. L1 and R1 after a link.**
+  - Press the GitHub icon in the header (its page opens), then come back to MaxPack (Circle, or the browser's Back).
+  - Expected: R1 and L1 still switch the screens; R1 does not open the GitHub page again.
+- [ ] **18.4. The sections of Settings.**
+  - Open Settings. Press R2 five times, then L2 five times; then open each section with the cursor.
+  - Expected: Overview, System, Library, Paths, From the PC and Log, one per press; the white pill slides to the open
+    one and its cards come in. Overview shows each drive's free space with a bar, and the versions of MaxPack and
+    ampr-emu-ng. Log shows the last lines of the log.
+- [ ] **18.5. Save, and a change not saved yet.**
+  - In Paths, change "Scan interval" (say from 10 to 15). Press R1 twice and L1 twice to leave Settings and come
+    back. Then press Save, and reload the page.
+  - Expected: after the change the bar under the cards has an amber dot and "Changes not saved yet"; coming back, the
+    15 is still there; Save says "Saved." and the dot turns grey; after the reload Paths shows 15
+    (`/data/maxpack/config.toml` has `scan_interval_seconds = 15`). Put it back to 10 and Save.
+- [ ] **18.6. Every control with the cursor.**
+  - In each section, press Cross on each switch, each number box and each button that is safe to press (not Purge
+    cache, not Rebuild all).
+  - Expected: each switch slides and turns blue or grey; a number box opens the keyboard; nothing needs the D-pad's
+    focus to be reached. The switch "Receive games from the PC" acts at once and needs no Save.
+- [ ] **18.7. Install in two columns.**
+  - Open Install and choose a game in the list.
+  - Expected: its name and size show on the right, over "Where to install"; the right column and Install stay in
+    sight while the list scrolls.
+- [ ] **18.8. Smooth on the PS5.**
+  - Move the cursor across the cards of the library, change the filter with L2/R2 and open the sections of Settings.
+  - Expected: no stutter. The first cards come in one after the other only when the page opens and on a new filter.
+    Write down anything that jerks.
+- [ ] **18.9. On a phone.**
+  - Open `http://<console-ip>:8095` on a phone.
+  - Expected: no bar of keys at the bottom, no L1/R1 keycaps; in Settings the sections are a row that scrolls
+    sideways, and the cards are one under the other.
