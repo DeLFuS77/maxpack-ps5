@@ -1337,7 +1337,10 @@ its drive must still be mounted with room (unplugged meanwhile, its mount could 
 to a drive counts what the copies already queued there, and the rest of the one at work, will still write. A cancel
 that comes before the rename leaves nothing; one after it keeps the original. The original goes only when the copy's
 folder was flushed after the rename and the file at its path is still the one read (device, inode, length, mtime),
-and the scan is woken once more after the stability wait, since the rename makes the copy look just changed. Kept, an
+and the scan is woken once more after the stability wait, since the rename makes the copy look just changed. Until
+that pass (the wait and a few seconds) the copy is a source still being copied: its title has no game in the library
+and starting it fails, but nothing is unregistered (auto-remove waits `auto_remove_delay_secs`, 300 s by default) and
+the cache stays; then `Fresh::Moved` relinks it. Kept, an
 original that the copy now comes before in scan order makes the copy the game and its cache is built again.
 `/api/state` `copy.drives` lists the drives a copy may go to; the page offers only those in that mode.
 

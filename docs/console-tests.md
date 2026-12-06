@@ -1400,12 +1400,19 @@ What you need:
     covers under it. After the ×, the third is gone from the queue; after Cancel, "Cancelling..." and then the second
     game starts, the first leaves nothing under "Unfinished installs", and the third never installs. Write down the
     time between Cancel and the next game starting.
-- [ ] **18.7c. Copy a .p5z to another drive.**
-  - In Install press a small `.p5z` that is on a USB drive, choose "Copy the .p5z", pick Internal, leave "Delete the
-    original" on and press Copy. Then open the library.
-  - Expected: the layer shows "Copying ... as it is", then "Checking the copy of ...", then the note "... moved to
-    Internal"; `/data/homebrew` has the `.p5z` and the USB drive no longer does. The game stays in the library and
-    starts, and the log says `moved ... relinking` (nothing extracted again). No `.maxpack-copy` file is left anywhere.
+- [ ] **18.7c. Copy a .p5z to another drive.** The first time on a console: keep the previous `maxpack.elf` at hand
+  to put back, and do the steps in this order.
+  - Open the page and leave it a minute: it stays "Connected" (the state now carries the copies).
+  - A copy that keeps the original: in Install press a small `.p5z` on the internal SSD, choose "Copy the .p5z", turn
+    "Delete the original" off, pick a USB drive and press Copy. Expected: "Copying ... as it is", then "Checking the
+    copy of ...", then "... copied to USB ..."; the USB drive's `homebrew` has the `.p5z`, the internal one still
+    has it, and the library lists the USB one as a duplicate. Delete that copy by FTP.
+  - A move: press a small `.p5z` on a USB drive, choose "Copy the .p5z", pick Internal, leave "Delete the original"
+    on and press Copy. Expected: the note "... moved to Internal"; `/data/homebrew` has the `.p5z` and the USB drive
+    no longer does. About 15 seconds later the game is back in the library and starts, and the log says
+    `moved ... relinking` (nothing extracted again). No `.maxpack-copy` file is left anywhere. If the note says "it
+    changed since it was copied" although nothing touched the file, write it down: that drive's file numbers are not
+    stable.
 - [ ] **18.8. Smooth on the PS5.**
   - Move the cursor across the cards of the library, change the filter with L2/R2 and open the sections of Settings.
   - Expected: no stutter. The first cards come in one after the other only when the page opens and on a new filter.
