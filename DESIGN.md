@@ -1534,9 +1534,12 @@ The header: the icon with "MaxPack" and the version, the three screens (Library,
 keycaps, and on the right whether the page reaches MaxPack (amber until the first `/api/state`, then green, or red
 while the offline banner shows), the page's language (a per-browser choice, `localStorage` `maxpack.lang`), Stop
 and the Kraken Mount credit. L1/R1 step the screens, round: the PS5 browser sends them as Back and Forward, so on a
-PS5 the page keeps three entries of its own in the history, the middle one current, and a step either way opens the
-screen before or after and returns to the middle (`tabHistory`): the history never grows and the page is never left;
-keydown 166/167 switch at once and the history step after them only returns. PageUp/PageDown do the same on a
+PS5 the page keeps five entries of its own in the history (slots -2 to 2), the middle one current, and a step either
+way opens the screen before or after and returns to the middle (`tabHistory`): the history never grows and the page is
+never left, even by a second press before the return lands; the two entries ahead are made again when the page loads
+on the middle one or is shown again from the browser's cache (a link followed from the page drops them);
+keydown 166/167 switch at once and the history step after them only returns. In Arabic L1/R1 step by screen side, as
+L2/R2 do. PageUp/PageDown do the same on a
 keyboard, and on a PC a controller's buttons 4/5 (Gamepad API, standard mapping). Nothing switches while the game
 sheet or a dialog is open. On the TV and the PC a key bar along the bottom shows Cross Select, Circle Back, L1/R1
 Screens and L2/R2 Filter (Library) or Section (Settings); a phone (860 px wide or less) has neither the bar nor the

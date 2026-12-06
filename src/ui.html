@@ -729,6 +729,8 @@ button.inst-item[aria-checked="true"] {
   -webkit-transition: -webkit-transform 0.25s var(--ease); transition: transform 0.25s var(--ease);
 }
 .row input[type="checkbox"]:checked { background: var(--grad); }
+/* Off (Receive while the page is not the console's own, say): greyed, as a disabled button is. */
+.row input[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
 .row input[type="checkbox"]:checked:before { -webkit-transform: translateX(1.35rem); transform: translateX(1.35rem); }
 
 /* ---------- Install: the job, then what (left) and where (right, in sight), then what is installed ---------- */
@@ -1051,7 +1053,7 @@ button.inst-item[aria-checked="true"] {
           </div>
           <div class="cards-col">
             <div class="card2"><h3>ampr-emu-ng</h3>
-              <div class="row"><span><span class="lbl" id="amprstatus">ampr-emu-ng</span><span class="hint" id="amprtls" data-i18n="amprNeedsTls" hidden>ampr-emu-ng updates (at start or with this button) stay off until the secure-connection check below passes on this console.</span><span class="hint" id="amprmsg"></span></span><button id="amprupdate" type="button" data-i18n="amprUpdateNow">Update ampr-emu-ng now</button></div>
+              <div class="row"><span><span class="lbl" id="amprstatus">ampr-emu-ng</span><span class="hint" id="amprtls" data-i18n="amprNeedsTls" hidden>ampr-emu-ng updates (at start or with this button) stay off until the secure-connection check (Settings › System) passes on this console.</span><span class="hint" id="amprmsg"></span></span><button id="amprupdate" type="button" data-i18n="amprUpdateNow">Update ampr-emu-ng now</button></div>
               <label class="row"><span><span class="lbl" data-i18n="amprAutoUpdate">Auto-update ampr-emu-ng (checked once at start)</span><span class="hint" data-i18n="amprAutoUpdateHint">Off by default. It installs only MaxPack's own ampr-emu-ng releases, checked against their SHA256SUMS, and only after the secure-connection check.</span></span><input type="checkbox" id="f_ampr_auto_update"></label>
               <label class="row"><span><span class="lbl" data-i18n="recommendedUpdate">Download updated recommended settings</span><span class="hint" data-i18n="recommendedUpdateHint">Only data, checked before it is used. Needs the secure connection check.</span></span><input type="checkbox" id="f_recommended_update"></label></div>
           </div>
@@ -1360,7 +1362,7 @@ var MSG = {
     amprReplaceTitle: "Replace the hand-placed ampr-emu-ng?",
     amprReplaceText: "The latest release replaces it. Your file is moved to {backup}.",
     amprReplaceYes: "Replace",
-    amprNeedsTls: "ampr-emu-ng updates (at start or with this button) stay off until the secure-connection check below passes on this console.",
+    amprNeedsTls: "ampr-emu-ng updates (at start or with this button) stay off until the secure-connection check (Settings › System) passes on this console.",
     amprFail_checksum: "the download does not match the release's SHA256SUMS: nothing was installed.",
     amprFail_older: "the latest release is older than the ampr-emu-ng MaxPack uses now, so nothing was installed: a .p5z that grew on the PC would no longer start with it.",
     backports: 'Apply backports',
@@ -1588,7 +1590,7 @@ var MSG = {
     amprReplaceTitle: "Заменить ampr-emu-ng, положенный вручную?",
     amprReplaceText: "Его заменит последний релиз. Ваш файл будет перемещён в {backup}.",
     amprReplaceYes: "Заменить",
-    amprNeedsTls: "Обновления ampr-emu-ng (при запуске или этой кнопкой) отключены, пока на этой консоли не пройдена проверка защищённых соединений ниже.",
+    amprNeedsTls: "Обновления ampr-emu-ng (при запуске или этой кнопкой) отключены, пока на этой консоли не пройдена проверка защищённых соединений (Настройки › Система).",
     amprFail_checksum: "загрузка не совпадает с SHA256SUMS релиза: ничего не установлено.",
     amprFail_older: "последний релиз старее ampr-emu-ng, который сейчас использует MaxPack, поэтому ничего не установлено: с ним не запустится .p5z, дополненный на ПК.",
     backports: 'Применять бэкпорты',
@@ -1922,7 +1924,7 @@ var MSG = {
     amprReplaceTitle: "替换手动放置的 ampr-emu-ng？",
     amprReplaceText: "将由最新版本替换。你的文件会移动到 {backup}。",
     amprReplaceYes: "替换",
-    amprNeedsTls: "在这台主机通过下方的安全连接检查之前，ampr-emu-ng 的更新（启动时或用此按钮）保持关闭。",
+    amprNeedsTls: "在这台主机通过安全连接检查（设置 › 系统）之前，ampr-emu-ng 的更新（启动时或用此按钮）保持关闭。",
     amprFail_checksum: "下载内容与该版本的 SHA256SUMS 不符：未安装任何内容。",
     amprFail_older: "最新发布的版本比 MaxPack 当前使用的 ampr-emu-ng 更旧，因此未安装任何内容：在电脑上扩充过的 .p5z 用它将无法启动。",
     backports: '应用向下移植',
@@ -2265,7 +2267,7 @@ var MSG = {
     amprReplaceTitle: "Von Hand abgelegtes ampr-emu-ng ersetzen?",
     amprReplaceText: "Die neueste Version ersetzt es. Deine Datei wird nach {backup} verschoben.",
     amprReplaceYes: "Ersetzen",
-    amprNeedsTls: "Updates von ampr-emu-ng (beim Start oder mit dieser Schaltfläche) bleiben aus, bis die Prüfung sicherer Verbindungen unten auf dieser Konsole bestanden ist.",
+    amprNeedsTls: "Updates von ampr-emu-ng (beim Start oder mit dieser Schaltfläche) bleiben aus, bis die Prüfung sicherer Verbindungen (Einstellungen › System) auf dieser Konsole bestanden ist.",
     amprFail_checksum: "der Download passt nicht zu den SHA256SUMS des Releases: nichts wurde installiert.",
     amprFail_older: "das neueste Release ist älter als das ampr-emu-ng, das MaxPack gerade nutzt, daher wurde nichts installiert: eine am PC erweiterte .p5z würde damit nicht mehr starten.",
     backports: 'Backports anwenden',
@@ -2674,7 +2676,7 @@ var MSG = {
     amprReplaceTitle: "¿Reemplazar el ampr-emu-ng colocado a mano?",
     amprReplaceText: "La última versión lo reemplaza. Tu archivo se mueve a {backup}.",
     amprReplaceYes: "Reemplazar",
-    amprNeedsTls: "Las actualizaciones de ampr-emu-ng (al arrancar o con este botón) siguen desactivadas hasta que esta consola pase la comprobación de conexiones seguras de abajo.",
+    amprNeedsTls: "Las actualizaciones de ampr-emu-ng (al arrancar o con este botón) siguen desactivadas hasta que esta consola pase la comprobación de conexiones seguras (Ajustes › Sistema).",
     amprFail_checksum: "lo descargado no coincide con el SHA256SUMS de la versión: no se ha instalado nada.",
     amprFail_older: "la última versión publicada es más antigua que el ampr-emu-ng que usa ahora MaxPack, así que no se ha instalado nada: con ella no arrancaría un .p5z que creció en el PC.",
     backports: 'Aplicar backports',
@@ -2896,7 +2898,7 @@ var MSG = {
     amprReplaceTitle: "Remplacer l'ampr-emu-ng placé à la main ?",
     amprReplaceText: "La dernière version le remplace. Votre fichier est déplacé vers {backup}.",
     amprReplaceYes: "Remplacer",
-    amprNeedsTls: "Les mises à jour d'ampr-emu-ng (au démarrage ou avec ce bouton) restent désactivées tant que le test des connexions sécurisées ci-dessous n'a pas réussi sur cette console.",
+    amprNeedsTls: "Les mises à jour d'ampr-emu-ng (au démarrage ou avec ce bouton) restent désactivées tant que le test des connexions sécurisées (Paramètres › Système) n'a pas réussi sur cette console.",
     amprFail_checksum: "le téléchargement ne correspond pas au SHA256SUMS de la version : rien n'a été installé.",
     amprFail_older: "la dernière version publiée est plus ancienne que l'ampr-emu-ng qu'utilise MaxPack, rien n'a donc été installé : un .p5z agrandi sur le PC ne démarrerait plus avec elle.",
     backports: 'Appliquer les backports',
@@ -3232,7 +3234,7 @@ var MSG = {
     amprReplaceTitle: "手動で配置した ampr-emu-ng を置き換えますか？",
     amprReplaceText: "最新リリースで置き換えます。元のファイルは {backup} に移動されます。",
     amprReplaceYes: "置き換える",
-    amprNeedsTls: "この本体が下の安全な接続のチェックに合格するまで、ampr-emu-ng のアップデート（起動時またはこのボタン）はオフのままです。",
+    amprNeedsTls: "この本体が安全な接続のチェック（設定 › システム）に合格するまで、ampr-emu-ng のアップデート（起動時またはこのボタン）はオフのままです。",
     amprFail_checksum: "ダウンロードがリリースの SHA256SUMS と一致しません。何もインストールしていません。",
     amprFail_older: "最新リリースは MaxPack が今使っている ampr-emu-ng より古いため、何もインストールしませんでした。PC で拡張された .p5z はそれでは起動しなくなります。",
     backports: 'バックポートを適用',
@@ -3575,7 +3577,7 @@ var MSG = {
     amprReplaceTitle: "Substituir o ampr-emu-ng colocado manualmente?",
     amprReplaceText: "A versão mais recente o substitui. Seu arquivo é movido para {backup}.",
     amprReplaceYes: "Substituir",
-    amprNeedsTls: "As atualizações do ampr-emu-ng (ao iniciar ou com este botão) ficam desativadas até a verificação de conexões seguras abaixo passar neste console.",
+    amprNeedsTls: "As atualizações do ampr-emu-ng (ao iniciar ou com este botão) ficam desativadas até a verificação de conexões seguras (Configurações › Sistema) passar neste console.",
     amprFail_checksum: "o download não confere com o SHA256SUMS da versão: nada foi instalado.",
     amprFail_older: "a versão mais recente publicada é mais antiga que o ampr-emu-ng que o MaxPack usa agora, por isso nada foi instalado: um .p5z que cresceu no PC não iniciaria mais com ela.",
     backports: 'Aplicar backports',
@@ -3919,7 +3921,7 @@ var MSG = {
     amprReplaceTitle: "Sostituire l'ampr-emu-ng messo a mano?",
     amprReplaceText: "L'ultima versione lo sostituisce. Il tuo file viene spostato in {backup}.",
     amprReplaceYes: "Sostituisci",
-    amprNeedsTls: "Gli aggiornamenti di ampr-emu-ng (all'avvio o con questo pulsante) restano disattivati finché il controllo delle connessioni sicure qui sotto non viene superato su questa console.",
+    amprNeedsTls: "Gli aggiornamenti di ampr-emu-ng (all'avvio o con questo pulsante) restano disattivati finché il controllo delle connessioni sicure (Impostazioni › Sistema) non viene superato su questa console.",
     amprFail_checksum: "il download non corrisponde allo SHA256SUMS della release: non è stato installato nulla.",
     amprFail_older: "l'ultima release è più vecchia dell'ampr-emu-ng che MaxPack usa ora, quindi non è stato installato nulla: un .p5z ampliato sul PC non partirebbe più con essa.",
     backports: 'Applica i backport',
@@ -4254,7 +4256,7 @@ var MSG = {
     amprReplaceTitle: "수동으로 넣은 ampr-emu-ng을 바꿀까요?",
     amprReplaceText: "최신 릴리스로 바꿉니다. 기존 파일은 {backup}(으)로 옮겨집니다.",
     amprReplaceYes: "바꾸기",
-    amprNeedsTls: "이 콘솔이 아래의 보안 연결 검사를 통과할 때까지 ampr-emu-ng 업데이트(시작 시 또는 이 버튼)는 꺼진 상태로 유지됩니다.",
+    amprNeedsTls: "이 콘솔이 보안 연결 검사(설정 › 시스템)를 통과할 때까지 ampr-emu-ng 업데이트(시작 시 또는 이 버튼)는 꺼진 상태로 유지됩니다.",
     amprFail_checksum: "다운로드한 파일이 릴리스의 SHA256SUMS와 일치하지 않습니다. 아무것도 설치하지 않았습니다.",
     amprFail_older: "최신 릴리스가 MaxPack이 지금 쓰는 ampr-emu-ng보다 오래되어 아무것도 설치하지 않았습니다. PC에서 확장된 .p5z는 그것으로는 시작되지 않습니다.",
     backports: '백포트 적용',
@@ -4596,7 +4598,7 @@ var MSG = {
     amprReplaceTitle: "استبدال ampr-emu-ng الموضوع يدويًا؟",
     amprReplaceText: "سيستبدله أحدث إصدار. يُنقل ملفك إلى {backup}.",
     amprReplaceYes: "استبدال",
-    amprNeedsTls: "تبقى تحديثات ampr-emu-ng (عند البدء أو بهذا الزر) متوقفة حتى ينجح فحص الاتصالات الآمنة أدناه على هذا الجهاز.",
+    amprNeedsTls: "تبقى تحديثات ampr-emu-ng (عند البدء أو بهذا الزر) متوقفة حتى ينجح فحص الاتصالات الآمنة (الإعدادات › النظام) على هذا الجهاز.",
     amprFail_checksum: "التنزيل لا يطابق SHA256SUMS الخاص بالإصدار: لم يُثبَّت شيء.",
     amprFail_older: "أحدث إصدار منشور أقدم من ampr-emu-ng الذي يستخدمه MaxPack الآن، لذا لم يُثبَّت شيء: ملف .p5z الذي تمت زيادته على الكمبيوتر لن يعمل معه.",
     backports: 'تطبيق الباكبورت',
@@ -5484,8 +5486,9 @@ function makeCard(id) {
   return { el: button, cover: cover, name: name, sub: sub, status: status, running: running };
 }
 function updateCard(c, g) {
-  // The same game as the last poll (its record, whether it runs, its art's hue, the language): nothing to do.
-  var sig = lang + '|' + isRunning(g) + '|' + gameColor(g) + '|' + JSON.stringify(g);
+  // The same game as the last poll (its record, the status shown, which also reads state.images, whether it
+  // runs, its art's hue, the language): nothing to do.
+  var sig = lang + '|' + isRunning(g) + '|' + gameColor(g) + '|' + shownStatus(g) + '|' + JSON.stringify(g);
   if (c.sig === sig) return;
   c.sig = sig;
   var name = gameName(g), status = shownStatus(g), label = statusLabel(status);
@@ -6692,6 +6695,7 @@ function setView(v) {
   else if (v !== 'settings') settingsRequest++;
   instView(v === 'install');
   logOpen = v === 'settings' && section === 'log';
+  if (logOpen) $('log').scrollTop = $('log').scrollHeight;
   placeTabInd();
   placeNavInd();
   renderPadbar();
@@ -6705,6 +6709,8 @@ var VIEWS = ['library', 'install', 'settings'];
 function stepView(d) {
   if (modalOpen() || !$('confirm').hidden) return;
   flashKey(d < 0 ? 'L1' : 'R1');
+  // L1/R1 step by screen side, as L2/R2 do: the tabs run right to left in RTL.
+  if (isRtl()) d = -d;
   var a = document.activeElement, next = VIEWS[(VIEWS.indexOf(currentView()) + d + VIEWS.length) % VIEWS.length];
   setView(next);
   // Focus left on a screen that is now hidden would be lost: the new screen's tab takes it.
@@ -7393,29 +7399,43 @@ function keepTabInside(e, list) {
     list[e.shiftKey ? list.length - 1 : 0].focus();
   }
 }
-// L1/R1 on the PS5: its browser takes them as Back and Forward. The page keeps three entries of its own in the
-// history, the middle one current: a step back or forward opens the screen before or after and returns to the
-// middle, so the history never grows and the page is never left. A Back/Forward key the page sees first
-// (keydown 166/167, below) switches at once; the history step that may follow it then only returns.
+// L1/R1 on the PS5: its browser takes them as Back and Forward. The page keeps five entries of its own in the
+// history (slots -2 to 2), the middle one current: a step back or forward opens the screen before or after and
+// returns to the middle, so the history never grows and the page is never left; a second press before that
+// return lands is still on the page's own entries. A Back/Forward key the page sees first (keydown 166/167,
+// below) switches at once; the history step that may follow it then only returns.
 var TAB_SLOT = 'maxpackTabs', tabKeyAt = 0;
-function tabSlot(s) { return s && s[TAB_SLOT] === 1 && (s.slot === -1 || s.slot === 0 || s.slot === 1) ? s.slot : null; }
+function tabSlot(s) { return s && s[TAB_SLOT] === 1 && (s.slot === -2 || s.slot === -1 || s.slot === 0 || s.slot === 1 || s.slot === 2) ? s.slot : null; }
+function tabMark(slot) { var o = { slot: slot }; o[TAB_SLOT] = 1; return o; }
+// The two entries after the middle one, made again: a link followed from the page (the Kraken Mount credit)
+// drops them, and Forward would then leave for that page.
+function tabAhead() {
+  history.pushState(tabMark(1), '');
+  history.pushState(tabMark(2), '');
+  history.go(-2);
+}
 function tabHistory() {
   if (!PS || !window.history || !history.pushState) return;
   window.addEventListener('popstate', function (e) {
     var d = tabSlot(e.state);
     if (d === null || d === 0) return;
-    if (Date.now() - tabKeyAt > 400) stepView(d);
+    if (Date.now() - tabKeyAt > 400) stepView(d < 0 ? -1 : 1);
     history.go(-d);
+  });
+  // Back on the page from the link without a reload (the browser kept it): its entries ahead are gone.
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted && tabSlot(history.state) === 0) { try { tabAhead(); } catch (err) { /* keycaps */ } }
   });
   try {
     var cur = tabSlot(history.state);
-    // A reload (a new payload's page) keeps the entries: back to the middle one.
-    if (cur !== null) { if (cur !== 0) history.go(-cur); return; }
-    var mark = function (slot) { var o = { slot: slot }; o[TAB_SLOT] = 1; return o; };
-    history.replaceState(mark(-1), '');
-    history.pushState(mark(0), '');
-    history.pushState(mark(1), '');
-    history.back();
+    // A reload (a new payload's page, or back from the link) keeps the entries before: the ones ahead are made
+    // again, or the page returns to the middle one.
+    if (cur === 0) { tabAhead(); return; }
+    if (cur !== null) { history.go(-cur); return; }
+    history.replaceState(tabMark(-2), '');
+    history.pushState(tabMark(-1), '');
+    history.pushState(tabMark(0), '');
+    tabAhead();
   } catch (err) { /* The L1/R1 keycaps still switch screens. */ }
 }
 // A controller on a PC (Gamepad API, standard mapping): L1/R1 (buttons 4, 5) step the screens, L2/R2 (6, 7) the
@@ -7463,7 +7483,8 @@ document.addEventListener('keydown', function (e) {
     return;
   }
   if (k === 'BrowserBack' || k === 'BrowserForward') {
-    if (PS) { e.preventDefault(); tabKeyAt = Date.now(); stepView(k === 'BrowserBack' ? -1 : 1); }
+    // The time is taken again once the screen switched: a slow switch must not let the history step switch too.
+    if (PS) { e.preventDefault(); tabKeyAt = Date.now(); stepView(k === 'BrowserBack' ? -1 : 1); tabKeyAt = Date.now(); }
     return;
   }
   // PageUp/PageDown: L1/R1 on a keyboard.
@@ -7516,6 +7537,7 @@ function renderAll() {
   ['offline', 'lowspace', 'paused', 'waiting', 'smsg', 'eject', 'i-msg'].forEach(function (id) { if ($(id)._live) live($(id), $(id)._live); });
   renderUpdate();
   renderReceive();
+  renderAmpr();
   $('i-path').placeholder = t('iManualPh');
   setAttr($('i-path'), 'aria-label', t('iManualAria'));
   if (inst) renderInst(true);
