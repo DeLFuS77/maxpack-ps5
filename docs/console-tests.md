@@ -87,7 +87,7 @@ one game of each kind of source: an unpacked folder, one packed with zstd, one w
   - Expected: after 300 s (`auto_remove_delay_seconds`), `<TID>: source <path> missing for N s,
     removed from the home screen`, and the game leaves the menu. Before that it stays in the menu.
   - Put the folder back: the game is registered again on the next pass.
-- [ ] **B.8. Eject a USB drive.** In the library, "Unmount" on the USB drive's pill. Expected:
+- [ ] **B.8. Eject a USB drive.** In the library, Unmount (the ⏏ icon) on the USB drive's pill. Expected:
   "USB 1 unmounted. You can disconnect it now.", its games leave the library, and they come back when
   you plug it in again.
 - [ ] **B.9. The language of the notices.** Change the console's language to English and then to
@@ -603,7 +603,7 @@ note it in [`compatibility.md`](compatibility.md) (7.3's report has the row read
   - Type part of a name (lowercase, with no accents) or of a `TITLE_ID` in "Search games". Expected:
     only the matches show; with none, "No games match "...""; Escape clears it.
   - Press a drive's pill (Internal, USB 1). Expected: it turns solid and only that drive's games
-    show; another press shows them all. "Unmount" keeps working.
+    show; another press shows them all. Unmount (⏏) keeps working.
 - [ ] **7.6. Rebuild cache, only once.**
   - Press "Rebuild cache" and confirm. Expected: the button stays off while it is queued, while it is
     built and while it is registered, and comes back when the game is "Ready"; in the log, a single
@@ -1383,10 +1383,15 @@ What you need:
     cache, not Rebuild all).
   - Expected: each switch slides and turns blue or grey; a number box opens the keyboard; nothing needs the D-pad's
     focus to be reached. The switch "Receive games from the PC" acts at once and needs no Save.
-- [ ] **18.7. Install in two columns.**
-  - Open Install and choose a game in the list.
-  - Expected: its name and size show on the right, over "Where to install"; the right column and Install stay in
-    sight while the list scrolls.
+- [ ] **18.7. Install fits the screen.**
+  - Open Install and choose a game in the list. Press R2 and L2. Then put the cursor over the list and scroll it with
+    the right stick, down to the last game.
+  - Expected: the whole of Install is on the screen at once, nothing below the bottom bar; the page itself does not
+    scroll. R2 and L2 switch between "Games to install", "Installed with MaxPack" (and "Unfinished installs" when
+    there is one). The chosen game's name and size show on the right, over "Where to install", with the drives two a
+    row. The list moves inside its card and reaches the last game; the right column and Install stay where they are.
+    If the right stick scrolls nothing, or the last games cannot be reached, write it down: it is the one thing this
+    layout needs from the PS5's browser.
 - [ ] **18.8. Smooth on the PS5.**
   - Move the cursor across the cards of the library, change the filter with L2/R2 and open the sections of Settings.
   - Expected: no stutter. The first cards come in one after the other only when the page opens and on a new filter.

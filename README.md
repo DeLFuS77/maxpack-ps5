@@ -278,12 +278,12 @@ The whole flow, from packing on the PC:
 
 ### A library you can browse from anywhere
 
-<p align="center"><img src="docs/img/console-library.jpg" alt="The library: type filters, drive pills with free space, search, and game cards with their state"></p>
+<p align="center"><img src="docs/img/console-library.jpg" alt="The library: type filters, four drive pills with their free space, search, and game cards with their state"></p>
 
 - **Every source in one grid:** debug FPKG (`.pkg`), folders (unpacked, or packed with zstd or LZ4) and
   `.p5z` files, each card with its type and state (Ready, Building, Pending, Error).
 - **Type filters** (L2/R2 to move between them), **drive pills** with free space that filter the grid,
-  and **Unmount** on a USB pill to unplug it safely.
+  and **Unmount** (the ⏏ icon) on a USB pill to unplug it safely.
 - **Search** by any part of the name or the `TITLE_ID` (case and accents ignored).
 - **Hide** games you do not want to see: they stay mounted and on the home screen; **Show hidden**
   brings them back, dimmed.
@@ -325,7 +325,7 @@ The whole flow, from packing on the PC:
 
 ### An installer with space checks and resume
 
-<p align="center"><img src="docs/img/console-install.jpg" alt="The Install tab: an install in progress, an unfinished one to resume, games to install with their savings, and the drives to choose"></p>
+<p align="center"><img src="docs/img/console-install.jpg" alt="The Install tab, all on one screen: the install in progress in one line, the games to install with their savings (L2/R2 switch to the games installed and the unfinished installs), and the drives to choose, two a row, beside Install"></p>
 
 - **Installs** `.p5z` files (the packs are copied as they are, only the small loose files are
   decompressed), game folders, and `.exfat`, `.ffpkg`, `.ffpfs` and `.ffpfsc` images as they are.
@@ -334,7 +334,7 @@ The whole flow, from packing on the PC:
 - **Checks space first:** each drive says whether the game fits, and if it does not, the copy does not
   start.
 - **Pause and resume:** an install cut by a removed USB drive or rest mode waits under **Unfinished
-  installs**, with **Resume** and **Discard**.
+  installs** (L2/R2 or its chip, beside the games to install), with **Resume** and **Discard**.
 - **Replace safely:** the page says what will be deleted and asks; the old copy goes only when the new
   one is installed and verified.
 - **Verify and uninstall** what you installed, and optionally delete the `.p5z` once the game is

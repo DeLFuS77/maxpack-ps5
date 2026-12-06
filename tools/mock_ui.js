@@ -31,6 +31,9 @@
 // Install), --job on (a .p5z being copied, ~2 % a second), --last none. --last grown: the last
 // install refused a .p5z that grew (the engine's grown_p5z).
 // --empty: no games, images, found items or installs (the empty states).
+// --drives 1|2|4|6: Internal only; USB 1 and Internal (the default); also USB 2 and Extended 2 (an M.2 inside the
+// console); also USB 3 and Extended 1. /mock?drives= changes it at run time. --many: more games to install and
+// installed, so Install's lists scroll in place. Only the drive lists change: the games keep their paths.
 // --update: a newer release found at start (state.update), so the page shows its notice with
 // Update and Later; Update (POST /api/self_update) "installs" it: 3 s later the mock answers with
 // that version and the page reloads. --update-fail answers Update with that error code instead
@@ -109,6 +112,8 @@ const mock = {
   image: arg('image', 'ready'),
   image_fs: arg('image-fs', 'exfat'),
   image_verify: arg('image-verify', 'sent'),
+  drives: Number(arg('drives', '2')),
+  many: args.includes('--many'),
   // maxpack_logic::receive::DISCARD_QUIET_MS (60 s); /mock?receive_quiet_ms= shortens it to try the discard of a
   // receive the PC left without saying so.
   receive_quiet_ms: 60000,
@@ -383,10 +388,7 @@ function apiState(req) {
       // Made by a newer MaxPack for the PC (its index version 3): listed as such, never as damaged.
       { path: '/mnt/usb0/homebrew/Future Pack [PPSA00005].p5z', code: 'newer', detail: '3' },
     ],
-    drives: [
-      { mount: '/mnt/usb0', label: 'USB 1', kind: 'usb', total: 1000 * GB, free: 412 * GB, ejectable: true },
-      { mount: '/data', label: 'Internal', kind: 'internal', total: 825 * GB, free: 311 * GB, ejectable: false },
-    ],
+    drives: stateDrives(),
     cache: { path: '/data/maxpack/caches', size: 2 * GB, free: 311 * GB, low_space: false, ampr_present: true },
     verify: verifyJob,
     receive: recvState(),
@@ -402,6 +404,21 @@ const settings = {
   scan_interval_seconds: 10, stability_wait_seconds: 10, auto_remove_missing: true,
   auto_remove_delay_seconds: 300, low_space_gb: 20, notify: true, log: true, debug: false,
 };
+
+// /api/state drives (--drives): Internal last, as the payload sends them.
+function stateDrives() {
+  const list = mock.drives >= 2 ? [{ mount: '/mnt/usb0', label: 'USB 1', kind: 'usb', total: 1000 * GB, free: 412 * GB, ejectable: true }] : [];
+  if (mock.drives >= 6) {
+    list.push({ mount: '/mnt/usb2', label: 'USB 3', kind: 'usb', total: 500 * GB, free: 87 * GB, ejectable: true });
+    list.push({ mount: '/mnt/ext0', label: 'Extended 1', kind: 'ext', total: 2000 * GB, free: 1210 * GB, ejectable: false });
+  }
+  if (mock.drives >= 4) {
+    list.push({ mount: '/mnt/usb1', label: 'USB 2', kind: 'usb', total: 2000 * GB, free: 1460 * GB, ejectable: true });
+    list.push({ mount: '/mnt/ext1', label: 'Extended 2', kind: 'ext', total: 1000 * GB, free: 940 * GB, ejectable: false });
+  }
+  list.push({ mount: '/data', label: 'Internal', kind: 'internal', total: 825 * GB, free: 311 * GB, ejectable: false });
+  return list;
+}
 
 // ---- the installer (/api/inst/<x>: the engine's /api/<x>, vendor/maxpack src/web/mp_api.h) ----
 const found = [
@@ -428,6 +445,17 @@ let installed = [
   { title_id: 'PPSA06790', name: 'Image Example', version: '01.000.000', dir: '/data/homebrew/Image Example [PPSA06790].exfat',
     kind: 'image', smp_pending: true, smp_why: 'ShadowMountPlus no responde' },
 ];
+// --many: a longer list of each, as a console with a few USB drives full of games has.
+if (mock.many) {
+  ['Amber Coast', 'Quiet Orbit', 'Paper Lanterns', 'Iron Meadow', 'Glass Tide', 'North Signal'].forEach((name, i) => {
+    found.push({ path: '/mnt/usb1/homebrew/' + name + '.p5z', kind: 'p5z', packed: true, title_id: 'PPSA2' + (1000 + i),
+      version: '01.000.000', name, p5z_size: (14 + 5 * i) * GB, install_size: (17 + 6 * i) * GB, original_size: (29 + 9 * i) * GB });
+  });
+  ['Slate Runner', 'Velvet Keys', 'Moss Harbor', 'Cinder Path'].forEach((name, i) => {
+    installed.push({ title_id: 'PPSA3' + (1000 + i), name, version: '01.000.000', dir: '/mnt/ext1/homebrew/PPSA3' + (1000 + i),
+      kind: 'p5z', smp_pending: false, smp_why: '' });
+  });
+}
 let pending = [
   { title_id: 'PPSA09234', source: '/mnt/usb1/Half Done.p5z', dest: '/data', bytes: 7 * GB },
 ];
@@ -462,7 +490,7 @@ function instState() {
   const job = currentJob();
   return {
     ok: true, version: '0.0.1',
-    drives: [{ root: '/data', internal: true, free: 311 * GB }, { root: '/mnt/usb0', internal: false, free: 412 * GB }],
+    drives: stateDrives().reverse().map((d) => ({ root: d.mount, internal: d.mount === '/data', free: d.free })),
     installed: mock.empty ? [] : installed,
     pending: mock.empty ? [] : pending,
     found: mock.empty ? [] : found,
@@ -900,6 +928,7 @@ http.createServer((req, res) => {
     if (p === '/mock') {
       for (const k of ['waiting', 'job', 'last', 'update', 'update_fail', 'tls', 'tls_result', 'ampr_fail', 'image', 'image_fs', 'image_verify']) if (url.searchParams.has(k)) mock[k] = url.searchParams.get(k);
       if (url.searchParams.has('empty')) mock.empty = url.searchParams.get('empty') === '1';
+      if (url.searchParams.has('drives')) mock.drives = Number(url.searchParams.get('drives')) || 2;
       if (url.searchParams.has('receive_delete_fail')) mock.receive_delete_fail = url.searchParams.get('receive_delete_fail') === '1';
       if (url.searchParams.has('receive_quiet_ms')) mock.receive_quiet_ms = Number(url.searchParams.get('receive_quiet_ms')) || 0;
       if (url.searchParams.has('job')) { extraJob = null; jobStart = Date.now(); }

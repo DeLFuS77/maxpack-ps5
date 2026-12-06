@@ -1546,10 +1546,11 @@ keydown 166/167 switch at once and the history step after them only re-seats. In
 as L2/R2 do. PageUp/PageDown do the same on a
 keyboard, and on a PC a controller's buttons 4/5 (Gamepad API, standard mapping). Nothing switches while the game
 sheet or a dialog is open. On the TV and the PC a key bar along the bottom shows Cross Select, Circle Back, L1/R1
-Screens and L2/R2 Filter (Library) or Section (Settings); a phone (860 px wide or less) has neither the bar nor the
-keycaps. On a PS5 the arrows stay with the browser's cursor, as before.
+Screens and L2/R2 Filter (Library), List (Install) or Section (Settings); a phone (860 px wide or less) has neither
+the bar nor the keycaps. On a PS5 the arrows stay with the browser's cursor, as before.
 Settings is a side menu of sections (L2/R2 step through them) and the open section's cards: Overview (each drive
-with its share used, the cache, the versions of MaxPack and ampr-emu-ng, Rescan, Rebuild all and Purge cache, About),
+with its share used, two a row, and the cache, then Rescan, Rebuild all and Purge cache on the left; the versions of
+MaxPack and ampr-emu-ng and About on the right),
 System (notifications, the low space warning, the secure-connection check), Library (the emulators, ampr-emu-ng's
 update and status, the recommended settings, backports and auto-remove), Paths (scan and excluded paths, the scan
 interval and the stability wait), From the PC (the receive switch, the pairing code, what sends left) and Log
@@ -1557,12 +1558,23 @@ interval and the stability wait), From the PC (the receive switch, the pairing c
 them (`POST /api/settings` with the same keys as before); its dot turns amber while the form differs from what was
 loaded or last saved, and Settings left with such a change keeps it when it opens again instead of loading the file.
 What acts at once (the receive switch, New code, the checks and updates) stays as it was. On a phone the menu is a row
-that scrolls sideways. Install has the running job across the top; on the left the unfinished installs, the games to
-install and the path box; on the right, in sight while the list scrolls, the chosen game, where to install, "Delete
-the .p5z" and Install; under them what MaxPack installed.
+that scrolls sideways.
+No screen but the library's grid runs past the bottom of a 1920x1080 TV, with four drives or six. Install is as tall
+as the window under the header and the notices over the screens, above the key bar (`fitInstall`, measured on each
+of its polls since the notices come and go); the running job is one line across the top. On the left one list at a
+time, chosen with its chips or L2/R2: the games to install (with Search again and the path box), what MaxPack
+installed (Verify, Uninstall) and the unfinished installs (Resume, Discard; its chip, with an amber count, shows only
+while there is one). Only the open list scrolls, inside its card. On the right, always in sight: the chosen game,
+where to install (two drives a row, each with a bar of its share used when the library knows its size) and Install.
+The D-pad (PC): Up/Down walk the controls, Right from a game goes to where to install and Left from the first drive
+of a row (or from Install) back to it.
+The Log section's box likewise fills what is left of the window (`fitLog`). On a phone the page grows and scrolls as
+before.
 Over the grid: the type chips (L2/R2), the drive pills and a search box. A drive pill's body is a filter button:
 pressed, the pill turns white and the grid shows only that drive's games (`drive`); pressed again, all; a drive that
-goes stops filtering; Unmount stays in the pill. The search box keeps the cards whose name or title id has every word
+goes stops filtering; Unmount stays in the pill, as an icon (its name is its label and tooltip; it pulses while the
+drive unmounts). A pill says the drive's free space; its size is in the tooltip. Four pills fit one row on the TV,
+more go on to a second. The search box keeps the cards whose name or title id has every word
 of the query, case and accents ignored (`/` focuses it, Escape clears it). Hidden games (`hidden`) are left out of the
 grid and the chip counts; once one is hidden, a "Show hidden (n)" switch shows beside the search box, and on it lists
 them dimmed with "Hidden" on their badge (a per-browser choice, `localStorage` `maxpack.showHidden`). The empty state
