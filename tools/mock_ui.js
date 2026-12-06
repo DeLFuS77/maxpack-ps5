@@ -33,7 +33,9 @@
 // --empty: no games, images, found items or installs (the empty states).
 // --drives 1|2|4|6: Internal only; USB 1 and Internal (the default); also USB 2 and Extended 2 (an M.2 inside the
 // console); also USB 3 and Extended 1. /mock?drives= changes it at run time. --many: more games to install and
-// installed, so Install's lists scroll in place. Only the drive lists change: the games keep their paths.
+// installed, so Install's lists scroll in place, and 22 more games in the library (35 in all). Only the drive lists
+// change: the games keep their paths. --covers <file.png>: every game's picture is that file (a console's icon0.png
+// is 512 px and about 420 KB), to see how the page copes with real covers.
 // --update: a newer release found at start (state.update), so the page shows its notice with
 // Update and Later; Update (POST /api/self_update) "installs" it: 3 s later the mock answers with
 // that version and the page reloads. --update-fail answers Update with that error code instead
@@ -114,6 +116,8 @@ const mock = {
   image_verify: arg('image-verify', 'sent'),
   drives: Number(arg('drives', '2')),
   many: args.includes('--many'),
+  // --covers <file.png>: every game's picture (/icon/, /pic/) is that file, as big as a console's (about 420 KB).
+  covers: arg('covers', ''),
   // maxpack_logic::receive::DISCARD_QUIET_MS (60 s); /mock?receive_quiet_ms= shortens it to try the discard of a
   // receive the PC left without saying so.
   receive_quiet_ms: 60000,
@@ -307,6 +311,11 @@ function verifiedLine(r) {
 }
 
 // ---- the payload's own API (src/web.rs) ----
+// --many: 22 more games in the library (35 in all), as a console with a few drives full of them has.
+const MANY_GAMES = ['Amber Coast', 'Quiet Orbit', 'Paper Lanterns', 'Iron Meadow', 'Glass Tide', 'North Signal', 'Slate Runner',
+  'Velvet Keys', 'Moss Harbor', 'Cinder Path', 'Hollow Crown', 'Silver Delta', 'Rust Garden', 'Pale Comet', 'Echo Valley',
+  'Frost Lantern', 'Golden Reef', 'Night Ferry', 'Copper Sky', 'Willow Gate', 'Stone Choir', 'Bright Atlas']
+  .map((name, i) => ['PPSA4' + (1000 + i), name, ['p5z', 'pkg', 'folder'][i % 3]]);
 function games() {
   if (mock.empty) return [];
   // src/verify.rs `last`: a .p5z's last verify (by path), else null.
@@ -361,7 +370,8 @@ function games() {
     g('PPSA06000', 'Installed Twin', 'folder', 'plain', 'error', { cache_built: null, cache_size: 0,
       error: 'PPSA06000 (/data/homebrew/PPSA06000): an installed copy of this title exists (/user/app/PPSA06000/app.pkg): MaxPack does not register or mount this copy',
       installed_copy: '/user/app/PPSA06000/app.pkg' }),
-  ];
+  ].concat(mock.many ? MANY_GAMES.map(([tid, name, kind]) => g(tid, name, kind, kind === 'folder' ? 'zstd' : null, 'ready',
+    kind === 'p5z' ? { path: '/mnt/ext1/homebrew/' + name + '.p5z', drive: '/mnt/ext1' } : {})) : []);
 }
 
 function apiState(req) {
@@ -936,6 +946,8 @@ http.createServer((req, res) => {
       if (url.searchParams.has('receive')) recvDemo(url.searchParams.get('receive'));
       return json(res, 200, mock);
     }
+    if (req.method === 'GET' && mock.covers && /^\/(icon|pic)\/[A-Z]{4}\d{5}/.test(p))
+      return send(res, 200, 'image/png', fs.readFileSync(mock.covers));
     if (req.method === 'GET' && p === '/api/state') return json(res, 200, apiState(req));
     const rx = recvRoute(req, url, chunks, bytes);
     if (rx) return json(res, rx[0], rx[1]);

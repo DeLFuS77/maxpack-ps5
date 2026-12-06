@@ -1570,6 +1570,17 @@ The D-pad (PC): Up/Down walk the controls, Right from a game goes to where to in
 of a row (or from Install) back to it.
 The Log section's box likewise fills what is left of the window (`fitLog`). On a phone the page grows and scrolls as
 before.
+On the PS5 (`PS`, from the user agent) the page is `html.ps`, which leaves out what its browser redraws slowly:
+measured in Edge with the CPU slowed six times and 35 games, moving the cursor over 12 cards cost 2.7 s of main-thread
+work, 1.4 s of it style work for the transitions a card in focus starts (it grows, its ring and halo fade in, the old
+one's fade out) and the full-screen fade of the light; with `html.ps` it is 0.9 s, 39 ms of it style. There the card
+in focus grows and shows its ring at once, without the halo (a 3.6rem blurred shadow); the light changes without a
+fade, after 400 ms of no new wish instead of 150; nothing comes in one after the other; and the sheet and the dialogs
+lie on a plain dark veil, not a blur of the page. The covers are kept small in every browser: the first time one loads
+(icon0.png, 512 px, about 420 KB on a console), the page draws it once 336 px wide into a JPEG (about 15 KB) and keeps
+it with its hue in `localStorage` (`maxpack.thumb.<title id>`, with the cache version it came from); from then on
+the card shows that, so the browser decodes a small JPEG instead of a big PNG and reads no pixels for the hue. With the
+storage full or blocked the big covers show, as before.
 Over the grid: the type chips (L2/R2), the drive pills and a search box. A drive pill's body is a filter button:
 pressed, the pill turns white and the grid shows only that drive's games (`drive`); pressed again, all; a drive that
 goes stops filtering; Unmount stays in the pill, as an icon (its name is its label and tooltip; it pulses while the

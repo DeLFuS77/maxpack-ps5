@@ -890,6 +890,20 @@ button.inst-item[aria-checked="true"] {
 .snav-item:hover .icon { -webkit-transform: translateX(0.18rem); transform: translateX(0.18rem); }
 [dir="rtl"] .snav-item:hover .icon { -webkit-transform: translateX(-0.18rem); transform: translateX(-0.18rem); }
 
+/* ---------- The PS5's browser (html.ps): the same page without what it redraws slowly ----------
+   Measured with the CPU slowed six times, moving the cursor over 12 cards cost 1.4 s of style work, almost all of
+   it the transitions a card in focus starts (it grows, its ring and its halo fade in, the old one's fade out) and
+   the full-screen fade of the light. On the PS5 the card in focus grows and shows its ring at once, without the
+   halo (a 3.6rem blurred shadow); the light changes without a fade; nothing comes in one after the other; and the
+   sheet and the dialogs cover the page with a plain dark veil, not a blur of it. */
+.ps .scrim { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(4, 8, 18, 0.9); }
+.ps .card { box-shadow: 0 0.6rem 1.2rem rgba(0, 0, 0, 0.45); -webkit-transition: none; transition: none; }
+.ps .card .glow { display: none; }
+.ps .card .ring, .ps .cover img, .ps .ambient i, .ps .hero h2, .ps .hero p { -webkit-transition: none; transition: none; }
+.ps .grid.intro .card:nth-child(n), .ps .spane:not([hidden]) > .spane-head, .ps .spane:not([hidden]) .card2 {
+  -webkit-animation: none; animation: none;
+}
+
 /* Less motion asked for: nothing moves, everything still works. */
 @media (prefers-reduced-motion: reduce) {
   *, *:before, *:after { -webkit-animation: none !important; animation: none !important; -webkit-transition: none !important; transition: none !important; }
@@ -5055,6 +5069,8 @@ var logOpen = false, settingsLoaded = false, sizesRequest = 0, modalActionError 
 // The sheet's green line (a function, so a language switch renders it again), and its report.
 var modalNote = null, reportText = null, reportError = '', reportSig = '', reportRequest = 0;
 var PS = /PlayStation (?:4|5)\b/i.test(navigator.userAgent || '');
+// html.ps: the CSS that spares the PS5's browser (no halo, no fades it would redraw frame by frame, no blur).
+if (PS) document.documentElement.className += ' ps';
 var ELF = 'http://127.0.0.1:9021/data/maxpack/maxpack.elf';
 var LOOPBACK = (location.hostname === '127.0.0.1' || location.hostname === 'localhost') && location.port === '8095';
 var stopped = false, launchTried = false;
@@ -5288,13 +5304,45 @@ function learnHue(tid, img) {
     ctx.drawImage(img, 0, 0, 8, 8);
     got = dominantHue(ctx.getImageData(0, 0, 8, 8).data);
   } catch (e) { /* An image the canvas cannot read: the hue of its title id stays. */ }
-  if (!got) return;
-  hueCache[tid] = got.h;
+  if (got) noteHue(tid, got.h);
+}
+// A game's hue known: the light and the halo of the card in focus take it at once.
+function noteHue(tid, h) {
+  hueCache[tid] = h;
   var g = focusId && findGame(focusId), c = focusId && cardsById[focusId];
   if (g && g.title_id === tid) {
-    if (wide()) setAmbient(got.h);
-    if (c) c.el.style.setProperty('--h', got.h);
+    if (wide()) setAmbient(h);
+    if (c) c.el.style.setProperty('--h', h);
   }
+}
+// Covers, small: a game's icon0.png is 512 px and about 420 KB, and a card shows it about 300 px wide. The first
+// time a cover loads, the page draws it once 336 px wide into a JPEG (about 25 KB) and keeps it, with its hue, in
+// localStorage by title id and cache version; from then on the card shows that: the browser decodes a small JPEG
+// instead of a big PNG and reads no pixels for the hue. Storage full or blocked: the big covers, as before.
+var THUMB_KEY = 'maxpack.thumb.', THUMB_PX = 336, thumbCtx = null, thumbFull = false;
+function thumbGet(tid, version) {
+  try {
+    var v = JSON.parse(localStorage.getItem(THUMB_KEY + tid) || 'null');
+    return v && v.v === version && v.src ? v : null;
+  } catch (e) { return null; }
+}
+function thumbPut(tid, version, img) {
+  var w = img.naturalWidth, h = img.naturalHeight;
+  if (thumbFull || !w || !h) return;
+  try {
+    if (!thumbCtx) {
+      var canvas = document.createElement('canvas');
+      canvas.width = canvas.height = THUMB_PX;
+      thumbCtx = canvas.getContext('2d');
+    }
+    // The middle square of a picture that is not square (pic0.png, 16:9), as the card's object-fit: cover shows it.
+    var side = Math.min(w, h);
+    thumbCtx.fillStyle = '#1a2233';
+    thumbCtx.fillRect(0, 0, THUMB_PX, THUMB_PX);
+    thumbCtx.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, THUMB_PX, THUMB_PX);
+    var src = thumbCtx.canvas.toDataURL('image/jpeg', 0.82);
+    localStorage.setItem(THUMB_KEY + tid, JSON.stringify({ v: version, src: src, h: hueCache[tid] != null ? hueCache[tid] : null }));
+  } catch (e) { thumbFull = true; }
 }
 
 // ---- The ambient light: the page in the colour of the game in focus ----
@@ -5310,7 +5358,7 @@ function ambientBg(h) {
 function setAmbient(hue) {
   ambientWant = hue == null ? 214 : hue;
   clearTimeout(ambientTimer);
-  ambientTimer = setTimeout(drawAmbient, Math.max(150, ambientFree - Date.now()));
+  ambientTimer = setTimeout(drawAmbient, Math.max(PS ? 400 : 150, ambientFree - Date.now()));
 }
 function drawAmbient() {
   ambientTimer = null;
@@ -5397,7 +5445,17 @@ function updateCover(c, g) {
     c.failed = false;
     c.img.classList.remove('on');
     var img = c.img, tid = encodeURIComponent(g.title_id), version = '?v=' + encodeURIComponent(key);
-    img.onload = function () { img.classList.add('on'); learnHue(g.title_id, img); };
+    var small = thumbGet(g.title_id, key);
+    if (small) {
+      // Drawn small before (thumbPut): no big picture to fetch and decode, and its hue known.
+      if (small.h != null) noteHue(g.title_id, small.h);
+      img.onload = function () { img.classList.add('on'); };
+      img.onerror = function () { localStorage.removeItem(THUMB_KEY + g.title_id); img.classList.remove('on'); c.failed = true; };
+      img.src = small.src;
+      c.status = g.status;
+      return;
+    }
+    img.onload = function () { img.classList.add('on'); learnHue(g.title_id, img); thumbPut(g.title_id, key, img); };
     // icon0.png (512x512, the home-screen tile) fits the square frames of cards and the sheet;
     // pic0.png (16:9, 3840x2160, often 10+ MB) is only the fallback when a game has no icon.
     img.onerror = function () {
