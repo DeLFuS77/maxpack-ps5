@@ -998,9 +998,12 @@ button.inst-item { position: relative; }
 .ps .card { box-shadow: 0 0.6rem 1.2rem rgba(0, 0, 0, 0.45); -webkit-transition: none; transition: none; }
 .ps .card .glow { display: none; }
 .ps .card .ring, .ps .cover img, .ps .ambient i, .ps .hero h2, .ps .hero p { -webkit-transition: none; transition: none; }
-.ps .grid.intro .card:nth-child(n), .ps .spane:not([hidden]) > .spane-head, .ps .spane:not([hidden]) .card2 {
+.ps .grid.intro .card:nth-child(n), .ps .spane:not([hidden]) > .spane-head, .ps .spane:not([hidden]) .card2,
+.ps .iover:not([hidden]) .iover-pic, .ps .iover:not([hidden]) .iq-item, .ps .inst-pane.pop {
   -webkit-animation: none; animation: none;
 }
+/* The install's bars: no sheen running along them all the time (it repaints the bar every frame). */
+.ps .inst-job .meter i:after, .ps .iover-bar i:after { -webkit-animation: none; animation: none; opacity: 0; }
 
 /* Less motion asked for: nothing moves, everything still works. */
 @media (prefers-reduced-motion: reduce) {
