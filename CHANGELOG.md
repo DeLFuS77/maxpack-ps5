@@ -5,6 +5,10 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+### Changed
+
+- **A new layout for the page on the console.** The header shows the version, whether the page reaches MaxPack, and the language (moved there from Settings). **L1/R1 switch between Library, Install and Settings** on the PS5 (and PageUp/PageDown on a keyboard), and a bar along the bottom shows the controller's keys. Settings has a side menu of sections (Overview, System, Library, Paths, From the PC, Log) that **L2/R2** step through, with the settings grouped in cards, switches in place of tick boxes, and one Save bar that says when there is a change not saved yet. Overview shows each drive's free space with a bar. Install shows where to install and the Install button beside the list of games, always in sight. The phone layout and Arabic (right to left) follow it. The settings and what they do have not changed.
+
 ## 1.4.1 - 2026-12-05
 
 Tested on a console (firmware 13.60) with a game installed from a `.p5z`: it now starts.

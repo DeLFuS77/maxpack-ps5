@@ -1530,6 +1530,29 @@ adds the image names (`.ffpkg` too, from 1.3.0, and `.ffpfs` and `.ffpfsc` from 
   SHA-256 goes to `verified.json`, which the verify results already use).
 
 ## Library page (`src/ui.html`)
+The header: the icon with "MaxPack" and the version, the three screens (Library, Install, Settings) between L1 and R1
+keycaps, and on the right whether the page reaches MaxPack (amber until the first `/api/state`, then green, or red
+while the offline banner shows), the page's language (a per-browser choice, `localStorage` `maxpack.lang`), Stop
+and the Kraken Mount credit. L1/R1 step the screens, round: the PS5 browser sends them as Back and Forward, so on a
+PS5 the page keeps three entries of its own in the history, the middle one current, and a step either way opens the
+screen before or after and returns to the middle (`tabHistory`): the history never grows and the page is never left;
+keydown 166/167 switch at once and the history step after them only returns. PageUp/PageDown do the same on a
+keyboard, and on a PC a controller's buttons 4/5 (Gamepad API, standard mapping). Nothing switches while the game
+sheet or a dialog is open. On the TV and the PC a key bar along the bottom shows Cross Select, Circle Back, L1/R1
+Screens and L2/R2 Filter (Library) or Section (Settings); a phone (860 px wide or less) has neither the bar nor the
+keycaps. On a PS5 the arrows stay with the browser's cursor, as before.
+Settings is a side menu of sections (L2/R2 step through them) and the open section's cards: Overview (each drive
+with its share used, the cache, the versions of MaxPack and ampr-emu-ng, Rescan, Rebuild all and Purge cache, About),
+System (notifications, the low space warning, the secure-connection check), Library (the emulators, ampr-emu-ng's
+update and status, the recommended settings, backports and auto-remove), Paths (scan and excluded paths, the scan
+interval and the stability wait), From the PC (the receive switch, the pairing code, what sends left) and Log
+(`log`, `debug` and the log's last lines). The tick boxes are switches. One Save bar under every section saves all of
+them (`POST /api/settings` with the same keys as before); its dot turns amber while the form differs from what was
+loaded or last saved, and Settings left with such a change keeps it when it opens again instead of loading the file.
+What acts at once (the receive switch, New code, the checks and updates) stays as it was. On a phone the menu is a row
+that scrolls sideways. Install has the running job across the top; on the left the unfinished installs, the games to
+install and the path box; on the right, in sight while the list scrolls, the chosen game, where to install, "Delete
+the .p5z" and Install; under them what MaxPack installed.
 Over the grid: the type chips (L2/R2), the drive pills and a search box. A drive pill's body is a filter button:
 pressed, the pill turns white and the grid shows only that drive's games (`drive`); pressed again, all; a drive that
 goes stops filtering; Unmount stays in the pill. The search box keeps the cards whose name or title id has every word

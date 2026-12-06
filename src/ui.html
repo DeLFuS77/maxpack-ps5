@@ -37,6 +37,8 @@
   --ease: cubic-bezier(0.3, 1.35, 0.5, 1);
   --gutter: 2.5rem;
   --gap: 1.5rem;
+  /* The controller's key bar along the bottom (none on a phone). */
+  --padbar: 3.4rem;
 }
 /* 16px at 1920 wide: every size below is in rem, so the page scales with the TV. */
 html { font-size: 0.8333vw; }
@@ -50,6 +52,7 @@ html { background: #07101f; }
 body {
   color: var(--fg); font-family: var(--sans); font-size: 1rem;
   -webkit-font-smoothing: antialiased; overflow-x: hidden;
+  padding-bottom: var(--padbar);
 }
 [hidden] { display: none !important; }
 h1, h2, h3, p { margin: 0; }
@@ -319,8 +322,8 @@ button.shoulder:hover { color: var(--fg); }
   display: grid; grid-template-columns: 24rem minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 1.6rem 2.4rem; padding: 2.2rem 2.4rem; border-radius: 2rem;
 }
-/* The game sheet, the settings form and the install panel share one dark surface. */
-.sheet, .settings, .inst {
+/* The game sheet and the cards of Settings and Install share one dark surface. */
+.sheet, .card2 {
   background: var(--panel);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), var(--glass-edge), 0 1.8rem 5rem rgba(0, 0, 0, 0.55);
 }
@@ -364,9 +367,7 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .legend span:before { content: ""; display: inline-block; width: 0.65rem; height: 0.65rem; margin-right: 0.45rem; border-radius: 50%; background: var(--c); }
 .c-game { --c: #8fb0ff; } .c-dlc { --c: #c9a4ff; } .c-save { --c: #7fe3d8; } .c-cache { --c: #ffd27a; }
 
-/* ---------- Settings: glass form rows ---------- */
-.settings { max-width: 64rem; margin: 0 auto; border-radius: 1.8rem; padding: 1.8rem 2rem; }
-.settings h2 { font-size: 1.6rem; font-weight: 700; margin-bottom: 1.2rem; }
+/* ---------- Form rows (Settings, the game sheet, the images list, Install) ---------- */
 .row {
   display: flex; align-items: center; justify-content: space-between; gap: 1.4rem;
   padding: 1rem 1.2rem; border-radius: 1.1rem; background: var(--surface);
@@ -384,17 +385,12 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .row input[type="number"] { width: 8rem; text-align: right; }
 .row select { max-width: 30rem; min-width: 0; }
 .row input[type="checkbox"] { width: 1.5rem; height: 1.5rem; flex: none; margin: 0; accent-color: var(--accent); }
-.settings-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1.2rem; }
 /* The secure-connection check: its result in the row's hint, one line per site under the row. */
 .row .hint.ok, .tls-list li.ok { color: var(--ok); }
 .row .hint.bad, .tls-list li.bad { color: var(--danger-ink); }
 .tls-list li.unproven { color: var(--warn); }
 .tls-list { list-style: none; margin: -0.2rem 0 0.8rem; padding: 0 1.2rem; font-size: 0.85rem; }
 .tls-list li { padding: 0.15rem 0; overflow-wrap: anywhere; }
-.settings-foot p { color: var(--muted); font-size: 0.9rem; }
-.settings-foot .btns { display: flex; gap: 0.6rem; }
-.about { margin-top: 1.6rem; padding-top: 1.2rem; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
-.about h3 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.5rem; }
 .about p { color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
 .about p + p { margin-top: 0.35rem; }
 
@@ -416,7 +412,8 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
   }
   .brand-row { grid-area: brand; }
   .top-actions { grid-area: actions; }
-  .topbar-in > .nav { grid-area: nav; display: flex; }
+  .topbar-in > .nav-wrap { grid-area: nav; }
+  .nav-wrap .nav { -webkit-box-flex: 1; flex: 1 1 auto; display: flex; }
   .nav .seg-opt { -webkit-box-flex: 1; flex: 1 1 0; min-width: 0; }
   .filters, .storage { flex-wrap: wrap; }
   .seg-wrap { width: 100%; }
@@ -438,17 +435,15 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cover .ini { font-size: 3.6rem; }
   .stop-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .settings { padding: 16px; border-radius: 1.2rem; }
   .row { flex-wrap: wrap; }
   .row select { max-width: 100%; }
-  .settings-foot { flex-direction: column; align-items: stretch; }
 }
 
 /* ---------- Live state and actions ---------- */
 button:disabled, .m-row input:disabled, .m-row select:disabled { opacity: 0.5; cursor: default; }
 /* A screen comes in from slightly below when its tab opens. */
 @keyframes view-in { from { opacity: 0; -webkit-transform: translateY(0.75rem); transform: translateY(0.75rem); } }
-main > section:not([hidden]) { -webkit-animation: view-in 0.35s ease-out; animation: view-in 0.35s ease-out; }
+main > section:not([hidden]), .spane:not([hidden]) { -webkit-animation: view-in 0.35s ease-out; animation: view-in 0.35s ease-out; }
 .banners { padding: 0 var(--gutter); }
 .banner {
   display: none; margin: 0.8rem 0 0; padding: 0.8rem 1.1rem; border-radius: 1rem;
@@ -480,15 +475,12 @@ main > section:not([hidden]) { -webkit-animation: view-in 0.35s ease-out; animat
 .card .status-pill[hidden] + .running-pill { top: 0.75rem; }
 .empty p { margin-top: 0.5rem; }
 .empty code { color: var(--fg); }
-.logbox.open { margin: 0 0 1.2rem; }
 .logbox pre {
-  display: none; max-height: 22rem; margin: 0; padding: 1rem;
+  display: block; height: 30rem; margin: 0; padding: 1rem;
   border-radius: 1.2rem; background: rgba(4, 8, 18, 0.7); color: var(--fg-2);
   box-shadow: var(--glass-edge), var(--glass-drop); overflow: auto;
   font: 0.8rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: break-word;
 }
-.logbox.open pre { display: block; }
-.settings-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0 0 1.2rem; }
 .settings .banner, .inst .banner { margin: 0 0 1.2rem; }
 .msg { min-height: 1.2em; margin-top: 0.6rem; color: var(--danger-ink); overflow-wrap: break-word; }
 .m-err { margin-top: 0.9rem; color: var(--danger-ink); overflow-wrap: break-word; }
@@ -526,11 +518,10 @@ main > section:not([hidden]) { -webkit-animation: view-in 0.35s ease-out; animat
   .storage-pill { max-width: 100%; white-space: normal; height: auto; min-height: 2.85rem; padding: 0.3rem 0.35rem 0.3rem 0; }
   .storage-pill .pick { height: auto; min-height: 2.25rem; flex-wrap: wrap; white-space: normal; gap: 0.3rem 0.9rem; padding: 0.3rem 0.6rem 0.3rem 0.9rem; }
   .dialog { max-width: none; border-radius: 1.2rem; }
-  .settings-foot .btns { flex-wrap: wrap; }
 }
 
 /* ---------- Install: the phase-2 installer (/api/inst/*) ---------- */
-.inst { max-width: 80rem; margin: 0 auto; border-radius: 1.8rem; padding: 1.8rem 2rem; }
+.inst { max-width: 116rem; margin: 0 auto; }
 .inst-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.4rem 1.4rem; margin-bottom: 1.2rem; }
 .inst-head h2 { font-size: 1.6rem; font-weight: 700; }
 .inst-head .hint { font-size: 0.9rem; color: var(--muted); }
@@ -590,9 +581,6 @@ button.inst-item[aria-checked="true"] {
 /* The chosen game does not fit there (its size plus the installer's 256 MiB margin). */
 .inst-drives button span.short { color: var(--danger-ink); font-weight: 600; }
 .inst-drives button[aria-checked="true"] span.short { color: #b0213a; }
-.inst-go { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; }
-.inst-go .row { flex: 1 1 24rem; margin: 0; }
-.inst-go .primary { height: 3rem; padding: 0 2.4rem; font-size: 1.05rem; }
 /* The install at work: its art, the share in large figures and a thick bar with a sheen running
    along it (the sheen stops while the install pauses). */
 .inst-job {
@@ -626,7 +614,6 @@ button.inst-item[aria-checked="true"] {
 .images .row .lbl { overflow-wrap: anywhere; }
 .images .row .hint { overflow-wrap: anywhere; }
 @media (max-width: 860px) {
-  .inst { padding: 16px; border-radius: 1.2rem; }
   .inst-item { flex-wrap: wrap; }
   .inst-size, .inst-actions { width: 100%; }
   .inst-actions button { flex: 1; }
@@ -634,6 +621,160 @@ button.inst-item[aria-checked="true"] {
   .job-pic .inst-icon { width: 3.6rem; height: 3.6rem; font-size: 1.2rem; }
   .inst-job .pct { font-size: 2.2rem; }
 }
+/* ---------- Header: the name and version, L1/R1 around the tabs, the connection and the language ---------- */
+.brand-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.brand-txt b { font: 800 1.35rem/1.1 var(--display); letter-spacing: -0.02em; color: #fff; }
+.brand-txt span { margin-top: 0.15rem; font-size: 0.8rem; color: rgba(255, 255, 255, 0.8); font-variant-numeric: tabular-nums; }
+.nav-wrap { display: flex; align-items: center; gap: 0.6rem; }
+/* Whether the page reaches MaxPack: amber while it asks the first time, green, or red when the payload is gone. */
+.conn {
+  display: inline-flex; align-items: center; gap: 0.55rem; height: 2.2rem; padding: 0 0.95rem;
+  border-radius: 999px; font-size: 0.85rem; font-weight: 500; white-space: nowrap;
+}
+.conn i { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0.5rem var(--warn); }
+.conn.on i { background: var(--ok); box-shadow: 0 0 0.6rem rgba(63, 227, 162, 0.8); }
+.conn.off i { background: var(--bad); box-shadow: 0 0 0.6rem rgba(255, 92, 115, 0.8); }
+/* The language: the page's own choice (per browser), at hand on every screen. */
+.lang { display: inline-flex; align-items: center; gap: 0.35rem; height: 2.2rem; padding: 0 0 0 0.85rem; border-radius: 999px; cursor: pointer; }
+.lang:hover { background: rgba(40, 54, 84, 0.8); }
+.lang select {
+  height: 100%; max-width: 11rem; padding: 0 1.7rem 0 0.15rem; border: 0; border-radius: 999px; cursor: pointer;
+  color: var(--fg); font: inherit; font-size: 0.85rem; font-weight: 500; -webkit-appearance: none; appearance: none;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d6dcec' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 0.65rem center;
+  background-size: 0.75rem;
+}
+.lang select option { background: #0b1426; color: var(--fg); }
+
+/* ---------- Settings: the side menu, the open section's cards, one Save bar ---------- */
+.settings { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.6rem; max-width: 116rem; margin: 0 auto; align-items: start; }
+.snav {
+  position: -webkit-sticky; position: sticky; top: 6.2rem;
+  display: flex; flex-direction: column; gap: 0.3rem; padding: 0.6rem; border-radius: 1.4rem;
+}
+.snav-item {
+  justify-content: flex-start; gap: 0.85rem; width: 100%; height: 3rem; padding: 0 1rem; border-radius: 0.95rem;
+  background: transparent; box-shadow: none; color: var(--fg-2); font-size: 1rem; font-weight: 600;
+}
+.snav-item .icon { width: 1.25rem; height: 1.25rem; }
+.snav-item:hover { background: rgba(255, 255, 255, 0.08); color: var(--fg); }
+/* The open section: white, like the open tab and a pressed chip. */
+.snav-item[aria-current="true"], .snav-item[aria-current="true"]:hover {
+  background: rgba(255, 255, 255, 0.94); color: #0b1220; box-shadow: 0 0.2rem 0.8rem rgba(0, 0, 0, 0.3);
+}
+.spanes { min-width: 0; }
+.spane-head { margin: 0.3rem 0 1.2rem; }
+.spane-head h2, .inst-head h2 { font: 800 2rem/1.15 var(--display); letter-spacing: -0.025em; color: #fff; text-shadow: 0 0.1rem 0.8rem rgba(0, 0, 0, 0.45); }
+.spane-head p { margin-top: 0.35rem; font-size: 0.95rem; color: rgba(255, 255, 255, 0.82); }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; align-items: start; }
+.cards .span2 { grid-column: 1 / -1; }
+.cards-col { display: flex; flex-direction: column; gap: 1.2rem; min-width: 0; }
+.card2 { border-radius: 1.4rem; padding: 1.3rem 1.5rem 0.7rem; }
+.card2 > h3, .card2 .inst-bar h3 { margin: 0 0 0.35rem; font-size: 1.1rem; font-weight: 700; color: var(--fg); }
+/* Inside a card a row is a line of it, not a box of its own. */
+.card2 .row { margin: 0; padding: 0.95rem 0; border-radius: 0; background: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.card2 > h3 + .row, .card2 > h3 + .row[hidden] + .row { box-shadow: none; }
+.card2 .row .val { flex: none; font-family: var(--mono); font-size: 0.9rem; color: var(--fg-2); text-align: right; overflow-wrap: anywhere; }
+.card-note { margin: 0.1rem 0 0.7rem; font-size: 0.85rem; color: var(--muted); }
+.card2 .logbox { margin: 0.5rem 0 0.8rem; }
+.card2 .tls-list { padding: 0; }
+.about p:last-child { margin-bottom: 0.7rem; }
+/* Overview: each drive with its share used, Internal last. */
+.s-drives { display: flex; flex-direction: column; gap: 1rem; margin: 0.7rem 0 0.9rem; }
+.s-drive { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.45rem 1rem; }
+.s-drive b { font-weight: 600; }
+.s-drive span { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.s-drive .meter { width: 100%; height: 0.5rem; }
+/* Save, for every section at once; its dot turns amber with a change not saved yet. */
+.savebar {
+  position: -webkit-sticky; position: sticky; bottom: calc(var(--padbar) + 0.9rem); z-index: 4;
+  display: flex; align-items: center; gap: 1rem; margin-top: 1.4rem; padding: 0.9rem 1rem 0.9rem 1.4rem; border-radius: 1.3rem;
+  background: rgba(10, 18, 36, 0.94);
+}
+.savebar .dot { flex: none; width: 0.65rem; height: 0.65rem; border-radius: 50%; background: rgba(255, 255, 255, 0.3); }
+.savebar.dirty .dot { background: var(--warn); box-shadow: 0 0 0.6rem var(--warn); }
+.savebar-txt { flex: 1 1 auto; min-width: 0; }
+.savebar-txt p { font-size: 0.95rem; color: var(--fg-2); }
+.savebar.dirty .savebar-txt p { color: #fff0cf; font-weight: 600; }
+.savebar .msg { margin-top: 0.2rem; min-height: 0; }
+.savebar .msg:empty { display: none; }
+.savebar button { height: 3rem; padding: 0 2.2rem; font-size: 1.05rem; }
+/* Nothing to save: Save stays, without the colour of the one thing to press. */
+.savebar:not(.dirty) button.primary { background: var(--glass-hi); color: var(--fg); box-shadow: var(--glass-edge); }
+/* Switches in place of tick boxes: a track with a knob that slides (transform only). */
+.row input[type="checkbox"] {
+  position: relative; width: 3.1rem; height: 1.75rem; border-radius: 999px; cursor: pointer;
+  -webkit-appearance: none; appearance: none; background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0.25rem rgba(0, 0, 0, 0.4);
+}
+.row input[type="checkbox"]:before {
+  content: ""; position: absolute; left: 0.2rem; top: 0.2rem; width: 1.35rem; height: 1.35rem; border-radius: 50%;
+  background: #fff; box-shadow: 0 0.1rem 0.35rem rgba(0, 0, 0, 0.45);
+  -webkit-transition: -webkit-transform 0.25s var(--ease); transition: transform 0.25s var(--ease);
+}
+.row input[type="checkbox"]:checked { background: var(--grad); }
+.row input[type="checkbox"]:checked:before { -webkit-transform: translateX(1.35rem); transform: translateX(1.35rem); }
+
+/* ---------- Install: the job, then what (left) and where (right, in sight), then what is installed ---------- */
+.inst-head h2 { font-size: 2rem; }
+.inst-head .hint { color: rgba(255, 255, 255, 0.82); }
+.inst-cols { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; gap: 1.2rem; align-items: start; margin-bottom: 1.2rem; }
+.inst-main { display: flex; flex-direction: column; gap: 1.2rem; min-width: 0; }
+.inst .card2 { padding-bottom: 1.3rem; }
+.card2 .inst-bar { margin: 0 0 0.9rem; }
+.inst-side { position: -webkit-sticky; position: sticky; top: 6.2rem; }
+.inst-side .inst-drives { flex-direction: column; }
+.inst-side .inst-drives button { width: 100%; }
+.inst-side .row { margin-top: 0.8rem; }
+.inst-side button.primary { width: 100%; height: 3.2rem; margin-top: 0.4rem; font-size: 1.1rem; }
+/* The game chosen on the left, named over the destinations. */
+.inst-pick { margin: 0 0 1.1rem; padding: 0.8rem 1rem; border-radius: 1rem; background: rgba(255, 255, 255, 0.07); font-weight: 600; overflow-wrap: anywhere; }
+.inst-pick small { display: block; margin-top: 0.2rem; font-size: 0.82rem; font-weight: 400; color: var(--muted); }
+.inst-pick.none { font-weight: 400; color: var(--muted); }
+.inst-job { background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), var(--glass-edge), var(--glass-drop); }
+
+/* ---------- The controller's keys, along the bottom of the screen ---------- */
+.padbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 1.8rem;
+  height: var(--padbar); padding: 0 var(--gutter); color: var(--fg-2); font-size: 0.9rem;
+  background: linear-gradient(180deg, rgba(7, 16, 31, 0), rgba(7, 16, 31, 0.94) 38%);
+  pointer-events: none;
+}
+.pad { display: inline-flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+.pad .face { flex: none; width: 1.35rem; height: 1.35rem; color: rgba(255, 255, 255, 0.55); }
+.cap {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; height: 1.4rem; padding: 0 0.35rem;
+  border-radius: 0.5rem 0.5rem 0.35rem 0.35rem; background: rgba(255, 255, 255, 0.12); box-shadow: var(--glass-edge);
+  font: 600 0.72rem var(--mono); color: var(--fg);
+}
+.pad-hint { margin-left: auto; font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
+
+@media (max-width: 1100px) {
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .inst-cols { grid-template-columns: minmax(0, 1fr) 22rem; }
+}
+@media (max-width: 860px) {
+  :root { --padbar: 0px; }
+  .padbar, .nav-wrap .shoulder { display: none; }
+  .settings { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  /* The side menu becomes a row of sections that scrolls sideways. */
+  .snav { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; border-radius: 1.1rem; }
+  .snav::-webkit-scrollbar { display: none; }
+  .snav-item { flex: none; width: auto; height: 2.6rem; padding: 0 0.9rem; gap: 0.5rem; font-size: 0.92rem; }
+  .snav-item:focus { outline-offset: -0.19rem; }
+  .spane-head h2, .inst-head h2 { font-size: 1.6rem; }
+  .card2 { padding: 1rem 1.1rem 0.5rem; border-radius: 1.2rem; }
+  .inst-cols { grid-template-columns: minmax(0, 1fr); }
+  .inst-side { position: static; }
+  .savebar { padding: 0.7rem 0.7rem 0.7rem 1rem; }
+  .savebar button { padding: 0 1.4rem; }
+  .lang select { max-width: 7.5rem; }
+}
+@media (max-width: 600px) {
+  .conn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .conn { padding: 0 0.75rem; }
+  .brand-txt { display: none; }
+}
+
 /* Less motion asked for: nothing moves, everything still works. */
 @media (prefers-reduced-motion: reduce) {
   *, *:before, *:after { -webkit-animation: none !important; animation: none !important; -webkit-transition: none !important; transition: none !important; }
@@ -648,7 +789,14 @@ button.inst-item[aria-checked="true"] {
 [dir="rtl"] .card .status-pill, [dir="rtl"] .card .running-pill { right: auto; left: 0.75rem; }
 [dir="rtl"] .storage { margin-left: 0; margin-right: auto; }
 /* The L2 keycap stays on the left and R2 on the right, like the controller's triggers. */
-[dir="rtl"] .seg-wrap { flex-direction: row-reverse; }
+[dir="rtl"] .seg-wrap, [dir="rtl"] .nav-wrap { flex-direction: row-reverse; }
+/* The switch's knob starts on the right and slides left; the language's arrow sits on the left. */
+[dir="rtl"] .row input[type="checkbox"]:before { left: auto; right: 0.2rem; }
+[dir="rtl"] .row input[type="checkbox"]:checked:before { -webkit-transform: translateX(-1.35rem); transform: translateX(-1.35rem); }
+[dir="rtl"] .lang { padding: 0 0.85rem 0 0; }
+[dir="rtl"] .lang select { padding: 0 0.15rem 0 1.7rem; background-position: left 0.65rem center; }
+[dir="rtl"] .pad-hint { margin-left: 0; margin-right: auto; }
+[dir="rtl"] .card2 .row .val { text-align: left; }
 [dir="rtl"] .legend span:before { margin-right: 0; margin-left: 0.45rem; }
 [dir="rtl"] .fields dd.mono, [dir="rtl"] .info p, [dir="rtl"] .sheet-head p, [dir="rtl"] code,
 [dir="rtl"] .row textarea { direction: ltr; unicode-bidi: isolate; text-align: right; }
@@ -664,14 +812,25 @@ button.inst-item[aria-checked="true"] {
   <div class="topbar-in">
     <div class="brand-row">
       <h1 class="brand"><img src="/app-icon.png" alt="MaxPack" width="128" height="128"></h1>
+      <div class="brand-txt" aria-hidden="true"><b>MaxPack</b><span>v__VERSION__</span></div>
     </div>
-    <div class="seg nav glass" role="tablist" aria-label="Screens" data-i18n-aria="screens">
-      <span class="tab-ind" aria-hidden="true"></span>
-      <button class="seg-opt" role="tab" id="tab-library" aria-selected="true" aria-controls="library" data-view="library" data-i18n="library">Library</button>
-      <button class="seg-opt" role="tab" id="tab-install" aria-selected="false" aria-controls="install" data-view="install" data-i18n="installTab">Install</button>
-      <button class="seg-opt" role="tab" id="tab-settings" aria-selected="false" aria-controls="settings" data-view="settings" data-i18n="settings">Settings</button>
+    <!-- L1 / R1: the PS5 browser sends them as Back / Forward (tabHistory); the keycaps can be pressed too. -->
+    <div class="nav-wrap">
+      <button class="shoulder glass" type="button" tabindex="-1" data-tab-step="-1" aria-label="Previous screen (L1)" data-i18n-aria="prevTab">L1</button>
+      <div class="seg nav glass" role="tablist" aria-label="Screens" data-i18n-aria="screens">
+        <span class="tab-ind" aria-hidden="true"></span>
+        <button class="seg-opt" role="tab" id="tab-library" aria-selected="true" aria-controls="library" data-view="library" data-i18n="library">Library</button>
+        <button class="seg-opt" role="tab" id="tab-install" aria-selected="false" aria-controls="install" data-view="install" data-i18n="installTab">Install</button>
+        <button class="seg-opt" role="tab" id="tab-settings" aria-selected="false" aria-controls="settings" data-view="settings" data-i18n="settings">Settings</button>
+      </div>
+      <button class="shoulder glass" type="button" tabindex="-1" data-tab-step="1" aria-label="Next screen (R1)" data-i18n-aria="nextTab">R1</button>
     </div>
     <div class="top-actions">
+      <span class="conn glass" id="conn" role="status"><i aria-hidden="true"></i><span id="conn-text"></span></span>
+      <label class="lang glass">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        <select id="f_lang" aria-label="Language" data-i18n-aria="language"></select>
+      </label>
       <button class="small" id="stop" type="button" title="Stop MaxPack" data-i18n-title="stopApp">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
         <span class="stop-label" data-i18n="stop">Stop</span>
@@ -730,13 +889,14 @@ button.inst-item[aria-checked="true"] {
 </section>
 
 <section id="install" role="tabpanel" aria-labelledby="tab-install" hidden>
-  <div class="inst glass">
+  <!-- Install: the job across the top; what to install on the left; where, and Install, on the right, always in sight. -->
+  <div class="inst">
     <div class="inst-head">
       <h2 data-i18n="iTitle">Install games</h2>
       <span class="hint" id="i-smp"></span>
     </div>
     <div class="banner" id="i-msg" role="status"></div>
-    <div class="inst-job" id="i-job" hidden aria-live="polite">
+    <div class="inst-job glass" id="i-job" hidden aria-live="polite">
       <span class="job-pic" id="i-job-pic" aria-hidden="true"></span>
       <div class="inst-job-body">
         <div class="line"><span class="what" id="i-job-what"></span><span class="pct" id="i-job-pct"></span></div>
@@ -744,91 +904,169 @@ button.inst-item[aria-checked="true"] {
         <div class="line"><span class="nums" id="i-job-nums"></span><button type="button" id="i-pause" data-i18n="iPause">Pause</button></div>
       </div>
     </div>
-    <div id="i-pending-box" hidden>
-      <h3 data-i18n="iPendingTitle">Unfinished installs</h3>
-      <div class="inst-list" id="i-pending"></div>
+    <div class="inst-cols">
+      <div class="inst-main">
+        <div class="card2" id="i-pending-box" hidden>
+          <h3 data-i18n="iPendingTitle">Unfinished installs</h3>
+          <div class="inst-list" id="i-pending"></div>
+        </div>
+        <div class="card2">
+          <div class="inst-bar">
+            <h3 id="i-found-title" data-i18n="iFound">Games to install</h3>
+            <button class="small" type="button" id="i-rescan" data-i18n="iRescan">Search again</button>
+          </div>
+          <div class="inst-list" id="i-found" role="radiogroup" aria-labelledby="i-found-title"></div>
+          <p class="empty" id="i-found-empty" hidden data-i18n="iFoundEmpty">No .p5z, game folder or image on the drives or in /data/maxpack.</p>
+          <form class="inst-manual" id="i-manual" onsubmit="return false">
+            <input id="i-path" type="text" autocomplete="off" spellcheck="false">
+            <button type="submit" data-i18n="iAdd">Add</button>
+          </form>
+        </div>
+      </div>
+      <div class="inst-side card2">
+        <p class="inst-pick" id="i-pick"></p>
+        <h3 id="i-dest-title" data-i18n="iDest">Where to install</h3>
+        <div class="inst-drives" id="i-drives" role="radiogroup" aria-labelledby="i-dest-title"></div>
+        <label class="row" id="i-del-row"><span class="lbl" data-i18n="iDeleteP5z">Delete the .p5z once it is installed and verified</span><input type="checkbox" id="i-del"></label>
+        <button class="primary" type="button" id="i-install" data-i18n="iInstall">Install</button>
+      </div>
     </div>
-    <div class="inst-bar">
-      <h3 id="i-found-title" data-i18n="iFound">Games to install</h3>
-      <button class="small" type="button" id="i-rescan" data-i18n="iRescan">Search again</button>
+    <div class="card2">
+      <h3 data-i18n="iInstalled">Installed with MaxPack</h3>
+      <div class="inst-list" id="i-installed"></div>
+      <p class="empty" id="i-installed-empty" hidden data-i18n="iInstalledEmpty">You haven't installed any game with MaxPack yet.</p>
     </div>
-    <div class="inst-list" id="i-found" role="radiogroup" aria-labelledby="i-found-title"></div>
-    <p class="empty" id="i-found-empty" hidden data-i18n="iFoundEmpty">No .p5z, game folder or image on the drives or in /data/maxpack.</p>
-    <form class="inst-manual" id="i-manual" onsubmit="return false">
-      <input id="i-path" type="text" autocomplete="off" spellcheck="false">
-      <button type="submit" data-i18n="iAdd">Add</button>
-    </form>
-    <h3 id="i-dest-title" data-i18n="iDest">Where to install</h3>
-    <div class="inst-drives" id="i-drives" role="radiogroup" aria-labelledby="i-dest-title"></div>
-    <div class="inst-go">
-      <label class="row" id="i-del-row"><span class="lbl" data-i18n="iDeleteP5z">Delete the .p5z once it is installed and verified</span><input type="checkbox" id="i-del"></label>
-      <button class="primary" type="button" id="i-install" data-i18n="iInstall">Install</button>
-    </div>
-    <h3 data-i18n="iInstalled">Installed with MaxPack</h3>
-    <div class="inst-list" id="i-installed"></div>
-    <p class="empty" id="i-installed-empty" hidden data-i18n="iInstalledEmpty">You haven't installed any game with MaxPack yet.</p>
   </div>
 </section>
 
 <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-  <form class="settings glass" id="sform" onsubmit="return false">
-    <h2 data-i18n="settings">Settings</h2>
-    <div class="banner warn" id="snoampr" data-i18n="sNoAmpr" data-args="file=libSceAmpr.sprx;dir=/data/maxpack/ampr/">ampr-emu-ng (libSceAmpr.sprx) is not in /data/maxpack/ampr/.</div>
-    <div class="settings-actions">
-      <button class="primary" id="rescan" type="button" data-i18n="rescan">Rescan</button>
-      <button id="rebuildall" type="button" data-i18n="rebuildAll">Rebuild all</button>
-      <button id="logtoggle" type="button" aria-expanded="false" aria-controls="log">Show log</button>
-    </div>
-    <div class="logbox" id="logbox"><pre id="log"></pre></div>
-    <label class="row col"><span class="lbl" data-i18n="scanPaths">Scan paths</span>
-      <span class="hint" data-i18n="scanPathsHint">One per line. Empty = default roots (/data/homebrew, /data/etaHEN/games, each drive's homebrew, etaHEN/games and root).</span>
-      <textarea id="f_scanpath" spellcheck="false"></textarea></label>
-    <label class="row col"><span class="lbl" data-i18n="excludePaths">Excluded paths</span>
-      <span class="hint" data-i18n="excludePathsHint">One per line. The scan never opens them: a game there is not listed or registered (one already on the home screen stays).</span>
-      <textarea id="f_exclude" spellcheck="false"></textarea></label>
-    <label class="row"><span class="lbl" data-i18n="addEmulators">Add the bundled DLC (dlc_emu) and PlayGo (pgo_stub) emulators when a game needs them and has none</span><input type="checkbox" id="f_add_emulators"></label>
-    <label class="row"><span class="lbl" data-i18n="injectAmpr">Inject ampr-emu-ng into folder games' fakelib (pkg games always get it)</span><input type="checkbox" id="f_inject_ampr"></label>
-    <label class="row"><span><span class="lbl" data-i18n="amprAutoUpdate">Auto-update ampr-emu-ng (checked once at start)</span><span class="hint" data-i18n="amprAutoUpdateHint">Off by default. It installs only MaxPack's own ampr-emu-ng releases, checked against their SHA256SUMS, and only after the secure-connection check.</span></span><input type="checkbox" id="f_ampr_auto_update"></label>
-    <label class="row"><span><span class="lbl" data-i18n="recommendedUpdate">Download updated recommended settings</span><span class="hint" data-i18n="recommendedUpdateHint">Only data, checked before it is used. Needs the secure connection check.</span></span><input type="checkbox" id="f_recommended_update"></label>
-    <div class="row"><span><span class="lbl" id="amprstatus">ampr-emu-ng</span><span class="hint" id="amprtls" data-i18n="amprNeedsTls" hidden>ampr-emu-ng updates (at start or with this button) stay off until the secure-connection check below passes on this console.</span><span class="hint" id="amprmsg"></span></span><button id="amprupdate" type="button" data-i18n="amprUpdateNow">Update ampr-emu-ng now</button></div>
-    <div class="row"><span><span class="lbl" data-i18n="tlsTitle">Secure connections</span><span class="hint" data-i18n="tlsHint">MaxPack downloads its updates over HTTPS. This check shows that the console refuses forged certificates; updates stay off until it passes once.</span><span class="hint" id="tlsmsg" role="status"></span></span><button id="tlscheck" type="button" data-i18n="tlsCheck">Check secure connections</button></div>
-    <ul class="tls-list" id="tlslist" hidden></ul>
-    <label class="row"><span><span class="lbl" data-i18n="recvLbl">Receive games from the PC</span><span class="hint" data-i18n="recvHint">MaxPack on the PC can send a .p5z or an image here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.</span><span class="hint" id="recv-where" hidden></span><span class="hint bad" id="recvmsg" role="status" hidden></span></span><input type="checkbox" id="recv-on"></label>
-    <div class="row" id="recv-code-row" hidden><span><span class="lbl" data-i18n="recvCodeLbl">Pairing code</span><span class="recv-code" id="recv-code"></span><span class="hint" id="recv-code-hint"></span></span><button type="button" id="recv-new" data-i18n="recvNew">New code</button></div>
-    <div class="row col" id="recv-left" hidden><span class="lbl" data-i18n="recvLeftTitle">Unfinished games from the PC</span>
-      <span class="hint" data-i18n="recvLeftHint">What sends left on the drives: paused, damaged or never finished. A send of the same file goes on from it; delete the ones you no longer want.</span>
-      <div id="recv-left-list"></div></div>
-    <label class="row"><span class="lbl" data-i18n="backports">Apply backports</span><input type="checkbox" id="f_backports"></label>
-    <label class="row"><span class="lbl" data-i18n="scanInterval">Scan interval, seconds (1-3600)</span><input type="number" id="f_scan_interval_seconds" min="1" max="3600"></label>
-    <label class="row"><span class="lbl" data-i18n="stabilityWait">Wait for a copy to finish, seconds (0-3600, 0 = off)</span><input type="number" id="f_stability_wait_seconds" min="0" max="3600"></label>
-    <label class="row"><span class="lbl" data-i18n="autoRemoveMissing">Remove a game from the home screen when its source is missing</span><input type="checkbox" id="f_auto_remove_missing"></label>
-    <label class="row"><span class="lbl" data-i18n="autoRemoveDelay">Remove after missing for, seconds (1-86400)</span><input type="number" id="f_auto_remove_delay_seconds" min="1" max="86400"></label>
-    <label class="row"><span class="lbl" data-i18n="lowSpaceGb">Low space warning, GB</span><input type="number" id="f_low_space_gb" min="0"></label>
-    <label class="row"><span class="lbl" data-i18n="notify">System notifications</span><input type="checkbox" id="f_notify"></label>
-    <label class="row"><span class="lbl" data-i18n="writeLog">Write maxpack.log (up to 1 MB)</span><input type="checkbox" id="f_log"></label>
-    <label class="row"><span class="lbl" data-i18n="debug">Debug (klog capture, file route)</span><input type="checkbox" id="f_debug"></label>
-    <label class="row"><span class="lbl" data-i18n="language">Language</span><select id="f_lang"></select></label>
-    <div class="settings-foot">
-      <div>
-        <p id="scache"></p>
-        <p id="sdrives"></p>
-        <div class="msg" id="smsg"></div>
+  <!-- Settings: a side menu of sections (L2/R2 step through them) and their cards; one Save bar for all of them. -->
+  <form class="settings" id="sform" onsubmit="return false">
+    <nav class="snav glass" id="snav" aria-label="Settings sections" data-i18n-aria="secNav">
+      <button class="snav-item" type="button" data-sec="overview"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span data-i18n="secOverview">Overview</span></button>
+      <button class="snav-item" type="button" data-sec="system"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span data-i18n="secSystem">System</span></button>
+      <button class="snav-item" type="button" data-sec="library"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 11h4M10 9v4M15.5 10.5h.01M17.5 12.5h.01"/></svg><span data-i18n="library">Library</span></button>
+      <button class="snav-item" type="button" data-sec="paths"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span data-i18n="secPaths">Paths</span></button>
+      <button class="snav-item" type="button" data-sec="pc"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 7.5v6M9.5 11l2.5 2.5 2.5-2.5"/></svg><span data-i18n="secPc">From the PC</span></button>
+      <button class="snav-item" type="button" data-sec="log"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h9M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span data-i18n="secLog">Log</span></button>
+    </nav>
+    <div class="spanes">
+      <div class="banner warn" id="snoampr" data-i18n="sNoAmpr" data-args="file=libSceAmpr.sprx;dir=/data/maxpack/ampr/">ampr-emu-ng (libSceAmpr.sprx) is not in /data/maxpack/ampr/.</div>
+
+      <div class="spane" data-sec="overview">
+        <div class="spane-head"><h2 data-i18n="secOverview">Overview</h2><p data-i18n="secOverviewHint">Space on the drives, versions and the library's actions</p></div>
+        <div class="cards">
+          <div class="card2"><h3 data-i18n="storage">Storage</h3>
+            <div class="s-drives" id="s-drives"></div>
+            <p class="card-note" id="scache"></p></div>
+          <div class="card2"><h3 data-i18n="cardVersions">Versions</h3>
+            <div class="row"><span class="lbl">MaxPack</span><span class="val">__VERSION__</span></div>
+            <div class="row"><span class="lbl">ampr-emu-ng</span><span class="val" id="ov-ampr"></span></div></div>
+          <div class="card2 span2"><h3 data-i18n="cardActions">Library actions</h3>
+            <div class="row"><span class="lbl" data-i18n="rescanHint">Look for new, changed and missing games now.</span><button class="primary" id="rescan" type="button" data-i18n="rescan">Rescan</button></div>
+            <div class="row"><span class="lbl" data-i18n="rebuildAllHint">Empty every game's cache and build it again.</span><button id="rebuildall" type="button" data-i18n="rebuildAll">Rebuild all</button></div>
+            <div class="row"><span class="lbl" data-i18n="purgeHint">Delete the caches of games no longer in the library and rebuild the others.</span><button class="danger" id="spurge" type="button" data-i18n="purgeCache">Purge cache</button></div></div>
+          <div class="card2 span2 about" id="about"><h3 data-i18n="aboutTitle">About</h3>
+            <p data-i18n="aboutMaxPack" data-args="version=__VERSION__">MaxPack __VERSION__ mounts and installs PS5 games, with its own build of ampr-emu-ng.</p>
+            <p data-i18n="aboutBased">Based on Kraken Mount by quer3q.</p>
+            <p data-i18n="aboutParts">It uses ampr-emu-ng (quer3q); code from ShadowMountPlus and the dlc_emu and pgo_stub emulators (drakmor); code ported from ProsperoPkgTool (pearlxcore); ps5-payload-sdk; zstd, zlib and SQLite.</p>
+            <p data-i18n="aboutLicense">Free software under GPL-3.0-or-later, with no warranty. The licences are in THIRD_PARTY_NOTICES.</p></div>
+        </div>
       </div>
-      <div class="btns">
-        <button class="danger" id="spurge" type="button" data-i18n="purgeCache">Purge cache</button>
+
+      <div class="spane" data-sec="system" hidden>
+        <div class="spane-head"><h2 data-i18n="secSystem">System</h2><p data-i18n="secSystemHint">Notices and the secure-connection check</p></div>
+        <div class="cards">
+          <div class="card2"><h3 data-i18n="cardNotices">Notices</h3>
+            <label class="row"><span class="lbl" data-i18n="notify">System notifications</span><input type="checkbox" id="f_notify"></label>
+            <label class="row"><span class="lbl" data-i18n="lowSpaceGb">Low space warning, GB</span><input type="number" id="f_low_space_gb" min="0"></label></div>
+          <div class="card2"><h3 data-i18n="tlsTitle">Secure connections</h3>
+            <div class="row"><span><span class="hint" data-i18n="tlsHint">MaxPack downloads its updates over HTTPS. This check shows that the console refuses forged certificates; updates stay off until it passes once.</span><span class="hint" id="tlsmsg" role="status"></span></span><button id="tlscheck" type="button" data-i18n="tlsCheck">Check secure connections</button></div>
+            <ul class="tls-list" id="tlslist" hidden></ul></div>
+        </div>
+      </div>
+
+      <div class="spane" data-sec="library" hidden>
+        <div class="spane-head"><h2 data-i18n="library">Library</h2><p data-i18n="secLibraryHint">Emulators, ampr-emu-ng and the library's upkeep</p></div>
+        <div class="cards">
+          <!-- Two fixed columns: the tall ampr-emu-ng card would leave a hole under the first one in a grid. -->
+          <div class="cards-col">
+            <div class="card2"><h3 data-i18n="cardEmulators">Game emulators</h3>
+              <label class="row"><span class="lbl" data-i18n="addEmulators">Add the bundled DLC (dlc_emu) and PlayGo (pgo_stub) emulators when a game needs them and has none</span><input type="checkbox" id="f_add_emulators"></label>
+              <label class="row"><span class="lbl" data-i18n="injectAmpr">Inject ampr-emu-ng into folder games' fakelib (pkg games always get it)</span><input type="checkbox" id="f_inject_ampr"></label>
+              <p class="card-note" data-i18n="nextLaunch">A change refreshes the games' fakelib: each game gets it on its next launch.</p></div>
+            <div class="card2"><h3 data-i18n="cardUpkeep">Library upkeep</h3>
+              <label class="row"><span class="lbl" data-i18n="backports">Apply backports</span><input type="checkbox" id="f_backports"></label>
+              <label class="row"><span class="lbl" data-i18n="autoRemoveMissing">Remove a game from the home screen when its source is missing</span><input type="checkbox" id="f_auto_remove_missing"></label>
+              <label class="row"><span class="lbl" data-i18n="autoRemoveDelay">Remove after missing for, seconds (1-86400)</span><input type="number" id="f_auto_remove_delay_seconds" min="1" max="86400"></label></div>
+          </div>
+          <div class="cards-col">
+            <div class="card2"><h3>ampr-emu-ng</h3>
+              <div class="row"><span><span class="lbl" id="amprstatus">ampr-emu-ng</span><span class="hint" id="amprtls" data-i18n="amprNeedsTls" hidden>ampr-emu-ng updates (at start or with this button) stay off until the secure-connection check below passes on this console.</span><span class="hint" id="amprmsg"></span></span><button id="amprupdate" type="button" data-i18n="amprUpdateNow">Update ampr-emu-ng now</button></div>
+              <label class="row"><span><span class="lbl" data-i18n="amprAutoUpdate">Auto-update ampr-emu-ng (checked once at start)</span><span class="hint" data-i18n="amprAutoUpdateHint">Off by default. It installs only MaxPack's own ampr-emu-ng releases, checked against their SHA256SUMS, and only after the secure-connection check.</span></span><input type="checkbox" id="f_ampr_auto_update"></label>
+              <label class="row"><span><span class="lbl" data-i18n="recommendedUpdate">Download updated recommended settings</span><span class="hint" data-i18n="recommendedUpdateHint">Only data, checked before it is used. Needs the secure connection check.</span></span><input type="checkbox" id="f_recommended_update"></label></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="spane" data-sec="paths" hidden>
+        <div class="spane-head"><h2 data-i18n="secPaths">Paths</h2><p data-i18n="secPathsHint">Where MaxPack looks for games, and how often</p></div>
+        <div class="cards">
+          <div class="card2"><h3 data-i18n="cardFolders">Folders</h3>
+            <label class="row col"><span class="lbl" data-i18n="scanPaths">Scan paths</span>
+              <span class="hint" data-i18n="scanPathsHint">One per line. Empty = default roots (/data/homebrew, /data/etaHEN/games, each drive's homebrew, etaHEN/games and root).</span>
+              <textarea id="f_scanpath" spellcheck="false"></textarea></label>
+            <label class="row col"><span class="lbl" data-i18n="excludePaths">Excluded paths</span>
+              <span class="hint" data-i18n="excludePathsHint">One per line. The scan never opens them: a game there is not listed or registered (one already on the home screen stays).</span>
+              <textarea id="f_exclude" spellcheck="false"></textarea></label></div>
+          <div class="card2"><h3 data-i18n="cardScan">Scanning</h3>
+            <label class="row"><span class="lbl" data-i18n="scanInterval">Scan interval, seconds (1-3600)</span><input type="number" id="f_scan_interval_seconds" min="1" max="3600"></label>
+            <label class="row"><span class="lbl" data-i18n="stabilityWait">Wait for a copy to finish, seconds (0-3600, 0 = off)</span><input type="number" id="f_stability_wait_seconds" min="0" max="3600"></label></div>
+        </div>
+      </div>
+
+      <div class="spane" data-sec="pc" hidden>
+        <div class="spane-head"><h2 data-i18n="secPc">From the PC</h2><p data-i18n="secPcHint">Games that MaxPack for the PC sends to this console</p></div>
+        <div class="cards">
+          <div class="card2"><h3 data-i18n="cardReceive">Receiving</h3>
+            <label class="row"><span><span class="lbl" data-i18n="recvLbl">Receive games from the PC</span><span class="hint" data-i18n="recvHint">MaxPack on the PC can send a .p5z or an image here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.</span><span class="hint" id="recv-where" hidden></span><span class="hint bad" id="recvmsg" role="status" hidden></span></span><input type="checkbox" id="recv-on"></label>
+            <div class="row" id="recv-code-row" hidden><span><span class="lbl" data-i18n="recvCodeLbl">Pairing code</span><span class="recv-code" id="recv-code"></span><span class="hint" id="recv-code-hint"></span></span><button type="button" id="recv-new" data-i18n="recvNew">New code</button></div>
+            <p class="card-note" data-i18n="recvNow">This switch acts at once: it needs no Save.</p></div>
+          <div class="card2" id="recv-left" hidden><h3 data-i18n="recvLeftTitle">Unfinished games from the PC</h3>
+            <p class="card-note" data-i18n="recvLeftHint">What sends left on the drives: paused, damaged or never finished. A send of the same file goes on from it; delete the ones you no longer want.</p>
+            <div id="recv-left-list"></div></div>
+        </div>
+      </div>
+
+      <div class="spane" data-sec="log" hidden>
+        <div class="spane-head"><h2 data-i18n="secLog">Log</h2><p data-i18n="secLogHint">What MaxPack writes, and the latest lines of its log</p></div>
+        <div class="cards">
+          <div class="card2 span2"><h3 data-i18n="cardLogFile">Log file</h3>
+            <label class="row"><span class="lbl" data-i18n="writeLog">Write maxpack.log (up to 1 MB)</span><input type="checkbox" id="f_log"></label>
+            <label class="row"><span class="lbl" data-i18n="debug">Debug (klog capture, file route)</span><input type="checkbox" id="f_debug"></label></div>
+          <div class="card2 span2"><h3 data-i18n="cardLogView">Latest lines</h3>
+            <div class="logbox" id="logbox"><pre id="log"></pre></div></div>
+        </div>
+      </div>
+
+      <div class="savebar glass" id="savebar">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="savebar-txt"><p id="sstate"></p><div class="msg" id="smsg" role="status"></div></div>
         <button class="primary" id="ssave" type="button" data-i18n="save">Save</button>
       </div>
-    </div>
-    <div class="about" id="about">
-      <h3 data-i18n="aboutTitle">About</h3>
-      <p data-i18n="aboutMaxPack" data-args="version=__VERSION__">MaxPack __VERSION__ mounts and installs PS5 games, with its own build of ampr-emu-ng.</p>
-      <p data-i18n="aboutBased">Based on Kraken Mount by quer3q.</p>
-      <p data-i18n="aboutParts">It uses ampr-emu-ng (quer3q); code from ShadowMountPlus and the dlc_emu and pgo_stub emulators (drakmor); code ported from ProsperoPkgTool (pearlxcore); ps5-payload-sdk; zstd, zlib and SQLite.</p>
-      <p data-i18n="aboutLicense">Free software under GPL-3.0-or-later, with no warranty. The licences are in THIRD_PARTY_NOTICES.</p>
     </div>
   </form>
 </section>
 </main>
+
+<!-- The controller's keys for what is on screen (TV and PC; not on a phone). L2/R2 say what they step through. -->
+<footer class="padbar" aria-hidden="true">
+  <span class="pad"><svg class="face" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10" stroke="currentColor"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#8fb8ff"/></svg><span data-i18n="padSelect">Select</span></span>
+  <span class="pad"><svg class="face" viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10" stroke="currentColor"/><circle cx="12" cy="12" r="4.6" stroke="#ff8f9f"/></svg><span data-i18n="padBack">Back</span></span>
+  <span class="pad"><b class="cap">L1</b><b class="cap">R1</b><span data-i18n="padTabs">Screens</span></span>
+  <span class="pad" id="pad-l2"><b class="cap">L2</b><b class="cap">R2</b><span id="pad-l2-txt"></span></span>
+  <span class="pad-hint" data-i18n="padHint">D-pad / left stick · Enter / Esc</span>
+</footer>
 
 <div class="scrim" id="modal" hidden>
   <div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="m-name">
@@ -913,6 +1151,26 @@ var $ = function (id) { return document.getElementById(id); };
 // To add a translation: fill its object below with the same keys (all keys are in `en`).
 var MSG = {
   en: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: 'Previous screen (L1)', nextTab: 'Next screen (R1)', connOn: 'Connected', connOff: 'Not connected',
+    connWait: 'Connecting...', secNav: 'Settings sections', secOverview: 'Overview', secSystem: 'System',
+    secPaths: 'Paths', secPc: 'From the PC', secLog: 'Log',
+    secOverviewHint: 'Space on the drives, versions and the library\'s actions',
+    secSystemHint: 'Notices and the secure-connection check',
+    secLibraryHint: 'Emulators, ampr-emu-ng and the library\'s upkeep',
+    secPathsHint: 'Where MaxPack looks for games, and how often',
+    secPcHint: 'Games that MaxPack for the PC sends to this console',
+    secLogHint: 'What MaxPack writes, and the latest lines of its log', cardVersions: 'Versions',
+    cardActions: 'Library actions', rescanHint: 'Look for new, changed and missing games now.',
+    rebuildAllHint: 'Empty every game\'s cache and build it again.',
+    purgeHint: 'Delete the caches of games no longer in the library and rebuild the others.', cardNotices: 'Notices',
+    cardEmulators: 'Game emulators',
+    nextLaunch: 'A change refreshes the games\' fakelib: each game gets it on its next launch.',
+    cardUpkeep: 'Library upkeep', cardFolders: 'Folders', cardScan: 'Scanning', cardReceive: 'Receiving',
+    recvNow: 'This switch acts at once: it needs no Save.', cardLogFile: 'Log file', cardLogView: 'Latest lines',
+    saveHint: 'Save applies the settings of every section.', unsaved: 'Changes not saved yet', padSelect: 'Select',
+    padBack: 'Back', padTabs: 'Screens', padFilter: 'Filter', padSection: 'Section',
+    padHint: 'D-pad / left stick · Enter / Esc',
     // Header, tabs, banners
     screens: 'Screens', library: 'Library', settings: 'Settings',
     stopApp: 'Stop MaxPack', stop: 'Stop',
@@ -945,7 +1203,6 @@ var MSG = {
     showHidden: 'Show hidden', hiddenTag: 'Hidden', pickDrive: 'Show only the games on {drive}',
     emptyCopy: 'Copy {pkg} files or game folders to {dir} (or {usb} on a USB drive), then press Rescan.',
     emptyHome: 'Each game shows up here and on the home screen once it is registered.',
-    showLog: 'Show log', hideLog: 'Hide log',
     // Self-update (state.update): the latest release of MaxPack, checked once per start
     updAvail: 'MaxPack {v} is available.', updNow: 'Update', updLater: 'Later', updRetry: 'Retry',
     updRunning: 'Updating to {v}: downloading it and checking it against the release\'s SHA256SUMS. The page reloads once the new version runs.',
@@ -1065,7 +1322,6 @@ var MSG = {
     language: 'Language', system: 'System',
     purgeCache: 'Purge cache', save: 'Save',
     cacheInfo: 'Cache: {size} in {path}, {free} free on the internal SSD.',
-    driveInfo: '{drive}: {free} free of {total}',
     loading: 'Loading...', saving: 'Saving...', saved: 'Saved.',
     loadFailed: 'Could not load settings: {error}. Close and reopen to retry; Save is off.',
     saveFailed: 'Save failed: {error}',
@@ -1194,6 +1450,26 @@ var MSG = {
     recvLeftHint: "What sends left on the drives: paused, damaged or never finished. A send of the same file goes on from it; delete the ones you no longer want."
   },
   ru: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: 'Предыдущий экран (L1)', nextTab: 'Следующий экран (R1)', connOn: 'Подключено', connOff: 'Нет связи',
+    connWait: 'Подключение...', secNav: 'Разделы настроек', secOverview: 'Обзор', secSystem: 'Система',
+    secPaths: 'Пути', secPc: 'С ПК', secLog: 'Журнал',
+    secOverviewHint: 'Место на дисках, версии и действия с библиотекой',
+    secSystemHint: 'Уведомления и проверка защищённых соединений',
+    secLibraryHint: 'Эмуляторы, ampr-emu-ng и обслуживание библиотеки',
+    secPathsHint: 'Где MaxPack ищет игры и как часто',
+    secPcHint: 'Игры, которые MaxPack для ПК отправляет на эту консоль',
+    secLogHint: 'Что записывает MaxPack, и последние строки его журнала', cardVersions: 'Версии',
+    cardActions: 'Действия с библиотекой', rescanHint: 'Найти новые, изменённые и пропавшие игры сейчас.',
+    rebuildAllHint: 'Очистить кеш каждой игры и собрать его заново.',
+    purgeHint: 'Удалить кеши игр, которых больше нет в библиотеке, и пересобрать остальные.',
+    cardNotices: 'Уведомления', cardEmulators: 'Эмуляторы игр',
+    nextLaunch: 'Изменение обновляет fakelib игр: каждая игра получит его при следующем запуске.',
+    cardUpkeep: 'Обслуживание библиотеки', cardFolders: 'Папки', cardScan: 'Сканирование', cardReceive: 'Приём',
+    recvNow: 'Этот переключатель действует сразу: сохранять не нужно.', cardLogFile: 'Файл журнала',
+    cardLogView: 'Последние строки', saveHint: '«Сохранить» применяет настройки всех разделов.',
+    unsaved: 'Есть несохранённые изменения', padSelect: 'Выбрать', padBack: 'Назад', padTabs: 'Экраны',
+    padFilter: 'Фильтр', padSection: 'Раздел', padHint: 'Крестовина / левый стик · Enter / Esc',
     screens: 'Разделы', library: 'Библиотека', settings: 'Настройки',
     stopApp: 'Остановить MaxPack', stop: 'Остановить',
     offline: 'Нет связи: payload не запущен. Повтор.',
@@ -1219,7 +1495,6 @@ var MSG = {
     noGames: 'Игры не найдены.', noGamesType: 'Нет игр этого типа.',
     emptyCopy: 'Скопируйте файлы {pkg} или папки игр в {dir} (или в {usb} на USB-накопителе), затем нажмите «Пересканировать».',
     emptyHome: 'Каждая игра появится здесь и на главном экране после регистрации.',
-    showLog: 'Показать журнал', hideLog: 'Скрыть журнал',
     delete: 'Удалить', rebuildCache: 'Пересобрать кеш', close: 'Закрыть', storage: 'Хранилище',
     fTitleId: 'Title ID', fVersion: 'Версия', fStatus: 'Статус', fType: 'Тип', fDrive: 'Накопитель',
     fPath: 'Путь', fMount: 'Смонтирован в', fCachePath: 'Путь кеша', fCacheSize: 'Размер кеша', fCacheBuilt: 'Кеш собран',
@@ -1275,7 +1550,6 @@ var MSG = {
     language: 'Язык', system: 'Как в системе',
     purgeCache: 'Очистить кеш', save: 'Сохранить',
     cacheInfo: 'Кеш: {size} в {path}, свободно {free} на внутреннем SSD.',
-    driveInfo: '{drive}: свободно {free} из {total}',
     loading: 'Загрузка...', saving: 'Сохранение...', saved: 'Сохранено.',
     loadFailed: 'Не удалось загрузить настройки: {error}. Закройте и откройте снова; сохранение отключено.',
     saveFailed: 'Не удалось сохранить: {error}',
@@ -1519,6 +1793,17 @@ var MSG = {
     recvLeftHint: "Что оставили на дисках отправки: приостановленные, повреждённые или не законченные. Отправка того же файла продолжит с него; удалите те, что больше не нужны."
   },
   zh: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: '上一个画面 (L1)', nextTab: '下一个画面 (R1)', connOn: '已连接', connOff: '未连接', connWait: '正在连接...', secNav: '设置分区',
+    secOverview: '概览', secSystem: '系统', secPaths: '路径', secPc: '来自电脑', secLog: '日志', secOverviewHint: '磁盘空间、版本与游戏库操作',
+    secSystemHint: '通知与安全连接检查', secLibraryHint: '模拟器、ampr-emu-ng 与游戏库维护', secPathsHint: 'MaxPack 在哪里查找游戏，以及多久查找一次',
+    secPcHint: '电脑版 MaxPack 发送到这台主机的游戏', secLogHint: 'MaxPack 写入的内容，以及日志的最新几行', cardVersions: '版本',
+    cardActions: '游戏库操作', rescanHint: '立即查找新增、变更和缺失的游戏。', rebuildAllHint: '清空每个游戏的缓存并重新生成。',
+    purgeHint: '删除已不在游戏库中的游戏缓存，并重新生成其余缓存。', cardNotices: '通知', cardEmulators: '游戏模拟器',
+    nextLaunch: '更改会刷新游戏的 fakelib：每个游戏在下次启动时生效。', cardUpkeep: '游戏库维护', cardFolders: '文件夹', cardScan: '扫描',
+    cardReceive: '接收', recvNow: '此开关立即生效，无需保存。', cardLogFile: '日志文件', cardLogView: '最新几行',
+    saveHint: '“保存”会应用所有分区的设置。', unsaved: '有尚未保存的更改', padSelect: '选择', padBack: '返回', padTabs: '画面', padFilter: '筛选',
+    padSection: '分区', padHint: '方向键 / 左摇杆 · Enter / Esc',
     screens: '页面', library: '游戏库', settings: '设置',
     stopApp: '停止 MaxPack', stop: '停止',
     offline: '离线：payload 未运行。正在重试。',
@@ -1544,7 +1829,6 @@ var MSG = {
     noGames: '未找到游戏。', noGamesType: '没有此类型的游戏。',
     emptyCopy: '将 {pkg} 文件或游戏文件夹复制到 {dir}（或 USB 驱动器上的 {usb}），然后按“重新扫描”。',
     emptyHome: '每个游戏注册后都会显示在这里和主屏幕上。',
-    showLog: '显示日志', hideLog: '隐藏日志',
     delete: '删除', rebuildCache: '重建缓存', close: '关闭', storage: '存储',
     fTitleId: 'Title ID', fVersion: '版本', fStatus: '状态', fType: '类型', fDrive: '驱动器',
     fPath: '路径', fMount: '挂载位置', fCachePath: '缓存路径', fCacheSize: '缓存大小', fCacheBuilt: '缓存构建时间',
@@ -1600,7 +1884,6 @@ var MSG = {
     language: '语言', system: '跟随系统',
     purgeCache: '清除缓存', save: '保存',
     cacheInfo: '缓存：{size}，位于 {path}，内部 SSD 可用 {free}。',
-    driveInfo: '{drive}：可用 {free}，共 {total}',
     loading: '正在加载...', saving: '正在保存...', saved: '已保存。',
     loadFailed: '无法加载设置：{error}。请关闭后重新打开以重试；保存已停用。',
     saveFailed: '保存失败：{error}',
@@ -1844,6 +2127,26 @@ var MSG = {
     recvLeftHint: "发送留在磁盘上的文件：暂停的、损坏的或从未完成的。再次发送同一个文件会从它继续；不再需要的请删除。"
   },
   de: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: 'Vorheriger Bildschirm (L1)', nextTab: 'Nächster Bildschirm (R1)', connOn: 'Verbunden',
+    connOff: 'Nicht verbunden', connWait: 'Verbinde...', secNav: 'Bereiche der Einstellungen',
+    secOverview: 'Übersicht', secSystem: 'System', secPaths: 'Pfade', secPc: 'Vom PC', secLog: 'Protokoll',
+    secOverviewHint: 'Platz auf den Laufwerken, Versionen und Aktionen der Bibliothek',
+    secSystemHint: 'Hinweise und die Prüfung sicherer Verbindungen',
+    secLibraryHint: 'Emulatoren, ampr-emu-ng und Pflege der Bibliothek',
+    secPathsHint: 'Wo MaxPack nach Spielen sucht, und wie oft',
+    secPcHint: 'Spiele, die MaxPack für den PC an diese Konsole sendet',
+    secLogHint: 'Was MaxPack schreibt, und die letzten Zeilen seines Protokolls', cardVersions: 'Versionen',
+    cardActions: 'Aktionen der Bibliothek', rescanHint: 'Jetzt nach neuen, geänderten und fehlenden Spielen suchen.',
+    rebuildAllHint: 'Den Cache jedes Spiels leeren und neu erstellen.',
+    purgeHint: 'Die Caches von Spielen löschen, die nicht mehr in der Bibliothek sind, und die übrigen neu erstellen.',
+    cardNotices: 'Hinweise', cardEmulators: 'Emulatoren der Spiele',
+    nextLaunch: 'Eine Änderung erneuert die fakelib der Spiele: jedes Spiel erhält sie beim nächsten Start.',
+    cardUpkeep: 'Pflege der Bibliothek', cardFolders: 'Ordner', cardScan: 'Durchsuchen', cardReceive: 'Empfang',
+    recvNow: 'Dieser Schalter wirkt sofort: Speichern ist nicht nötig.', cardLogFile: 'Protokolldatei',
+    cardLogView: 'Letzte Zeilen', saveHint: '„Speichern“ übernimmt die Einstellungen aller Bereiche.',
+    unsaved: 'Änderungen noch nicht gespeichert', padSelect: 'Auswählen', padBack: 'Zurück', padTabs: 'Bildschirme',
+    padFilter: 'Filter', padSection: 'Bereich', padHint: 'Steuerkreuz / linker Stick · Enter / Esc',
     screens: 'Bereiche', library: 'Bibliothek', settings: 'Einstellungen',
     stopApp: 'MaxPack beenden', stop: 'Beenden',
     offline: 'Offline: Payload läuft nicht. Wird erneut versucht.',
@@ -1869,7 +2172,6 @@ var MSG = {
     noGames: 'Keine Spiele gefunden.', noGamesType: 'Keine Spiele dieses Typs.',
     emptyCopy: 'Kopieren Sie {pkg}-Dateien oder Spielordner nach {dir} (oder {usb} auf einem USB-Laufwerk) und drücken Sie dann „Neu scannen“.',
     emptyHome: 'Jedes Spiel erscheint hier und auf dem Startbildschirm, sobald es registriert ist.',
-    showLog: 'Protokoll anzeigen', hideLog: 'Protokoll ausblenden',
     delete: 'Löschen', rebuildCache: 'Cache neu erstellen', close: 'Schließen', storage: 'Speicher',
     fTitleId: 'Title ID', fVersion: 'Version', fStatus: 'Status', fType: 'Typ', fDrive: 'Laufwerk',
     fPath: 'Pfad', fMount: 'Eingebunden unter', fCachePath: 'Cache-Pfad', fCacheSize: 'Cache-Größe', fCacheBuilt: 'Cache erstellt',
@@ -1925,7 +2227,6 @@ var MSG = {
     language: 'Sprache', system: 'System',
     purgeCache: 'Cache bereinigen', save: 'Speichern',
     cacheInfo: 'Cache: {size} in {path}, {free} frei auf der internen SSD.',
-    driveInfo: '{drive}: {free} von {total} frei',
     loading: 'Wird geladen...', saving: 'Wird gespeichert...', saved: 'Gespeichert.',
     loadFailed: 'Einstellungen konnten nicht geladen werden: {error}. Schließen und erneut öffnen; Speichern ist aus.',
     saveFailed: 'Speichern fehlgeschlagen: {error}',
@@ -2169,6 +2470,27 @@ var MSG = {
     recvLeftHint: "Was Sendungen auf den Laufwerken zurückgelassen haben: angehalten, beschädigt oder nie fertig. Ein erneutes Senden derselben Datei macht mit ihr weiter; lösche, was du nicht mehr willst."
   },
   es: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: 'Pantalla anterior (L1)', nextTab: 'Pantalla siguiente (R1)', connOn: 'Conectado',
+    connOff: 'Sin conexión', connWait: 'Conectando...', secNav: 'Secciones de los ajustes', secOverview: 'Resumen',
+    secSystem: 'Sistema', secPaths: 'Rutas', secPc: 'Desde el PC', secLog: 'Registro',
+    secOverviewHint: 'Espacio en los discos, versiones y acciones de la biblioteca',
+    secSystemHint: 'Avisos y comprobación de conexiones seguras',
+    secLibraryHint: 'Emuladores, ampr-emu-ng y mantenimiento de la biblioteca',
+    secPathsHint: 'Dónde busca juegos MaxPack, y cada cuánto',
+    secPcHint: 'Juegos que MaxPack para PC envía a esta consola',
+    secLogHint: 'Qué escribe MaxPack, y las últimas líneas de su registro', cardVersions: 'Versiones',
+    cardActions: 'Acciones de la biblioteca', rescanHint: 'Busca ahora juegos nuevos, cambiados o que faltan.',
+    rebuildAllHint: 'Vacía la caché de cada juego y la crea de nuevo.',
+    purgeHint: 'Borra las cachés de los juegos que ya no están en la biblioteca y crea de nuevo las demás.',
+    cardNotices: 'Avisos', cardEmulators: 'Emuladores de los juegos',
+    nextLaunch: 'Un cambio renueva la fakelib de los juegos: cada juego lo recibe en su siguiente arranque.',
+    cardUpkeep: 'Mantenimiento de la biblioteca', cardFolders: 'Carpetas', cardScan: 'Escaneo',
+    cardReceive: 'Recepción', recvNow: 'Este interruptor actúa al momento: no necesita Guardar.',
+    cardLogFile: 'Archivo de registro', cardLogView: 'Últimas líneas',
+    saveHint: 'Guardar aplica los ajustes de todas las secciones.', unsaved: 'Hay cambios sin guardar',
+    padSelect: 'Elegir', padBack: 'Atrás', padTabs: 'Pantallas', padFilter: 'Filtro', padSection: 'Sección',
+    padHint: 'Cruceta / stick izquierdo · Enter / Esc',
     screens: 'Pantallas', library: 'Biblioteca', settings: 'Ajustes',
     stopApp: 'Detener MaxPack', stop: 'Detener',
     offline: 'Sin conexión: el payload no se está ejecutando. Reintentando.',
@@ -2199,7 +2521,6 @@ var MSG = {
     showHidden: 'Mostrar ocultos', hiddenTag: 'Oculto', pickDrive: 'Mostrar solo los juegos de {drive}',
     emptyCopy: 'Copia archivos {pkg} o carpetas de juegos en {dir} (o en {usb} en una unidad USB) y pulsa Volver a escanear.',
     emptyHome: 'Cada juego aparece aquí y en la pantalla de inicio cuando se registra.',
-    showLog: 'Mostrar registro', hideLog: 'Ocultar registro',
     updAvail: 'Hay una versión nueva: MaxPack {v}.', updNow: 'Actualizar', updLater: 'Más tarde', updRetry: 'Reintentar',
     updRunning: 'Actualizando a {v}: se descarga y se comprueba con el SHA256SUMS de la versión. La página se recarga cuando la nueva esté en marcha.',
     updFailed: 'No se pudo actualizar: {error}', updTimeout: 'MaxPack {v} no ha arrancado (mira maxpack.log).',
@@ -2315,7 +2636,6 @@ var MSG = {
     language: 'Idioma', system: 'Sistema',
     purgeCache: 'Purgar caché', save: 'Guardar',
     cacheInfo: 'Caché: {size} en {path}, {free} libres en el SSD interno.',
-    driveInfo: '{drive}: libre {free} de {total}',
     loading: 'Cargando...', saving: 'Guardando...', saved: 'Guardado.',
     loadFailed: 'No se pudieron cargar los ajustes: {error}. Cierra y vuelve a abrir para reintentar; Guardar está desactivado.',
     saveFailed: 'Error al guardar: {error}',
@@ -2436,6 +2756,28 @@ var MSG = {
     recvLeftHint: "Lo que dejaron los envíos en los discos: en pausa, dañados o sin terminar. Un envío del mismo archivo sigue desde él; borra los que ya no quieras."
   },
   fr: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: 'Écran précédent (L1)', nextTab: 'Écran suivant (R1)', connOn: 'Connecté', connOff: 'Non connecté',
+    connWait: 'Connexion...', secNav: 'Sections des paramètres', secOverview: 'Vue d\'ensemble', secSystem: 'Système',
+    secPaths: 'Chemins', secPc: 'Depuis le PC', secLog: 'Journal',
+    secOverviewHint: 'Espace sur les disques, versions et actions de la bibliothèque',
+    secSystemHint: 'Notifications et vérification des connexions sécurisées',
+    secLibraryHint: 'Émulateurs, ampr-emu-ng et entretien de la bibliothèque',
+    secPathsHint: 'Où MaxPack cherche les jeux, et à quelle fréquence',
+    secPcHint: 'Les jeux que MaxPack pour PC envoie à cette console',
+    secLogHint: 'Ce que MaxPack écrit, et les dernières lignes de son journal', cardVersions: 'Versions',
+    cardActions: 'Actions de la bibliothèque',
+    rescanHint: 'Chercher maintenant les jeux nouveaux, modifiés ou manquants.',
+    rebuildAllHint: 'Vider le cache de chaque jeu et le recréer.',
+    purgeHint: 'Supprimer les caches des jeux qui ne sont plus dans la bibliothèque et recréer les autres.',
+    cardNotices: 'Notifications', cardEmulators: 'Émulateurs des jeux',
+    nextLaunch: 'Un changement renouvelle la fakelib des jeux : chaque jeu le reçoit à son prochain lancement.',
+    cardUpkeep: 'Entretien de la bibliothèque', cardFolders: 'Dossiers', cardScan: 'Analyse',
+    cardReceive: 'Réception', recvNow: 'Cet interrupteur agit tout de suite : pas besoin d\'enregistrer.',
+    cardLogFile: 'Fichier journal', cardLogView: 'Dernières lignes',
+    saveHint: '« Enregistrer » applique les paramètres de toutes les sections.',
+    unsaved: 'Modifications non enregistrées', padSelect: 'Choisir', padBack: 'Retour', padTabs: 'Écrans',
+    padFilter: 'Filtre', padSection: 'Section', padHint: 'Croix directionnelle / stick gauche · Entrée / Échap',
     screens: 'Écrans', library: 'Bibliothèque', settings: 'Paramètres',
     stopApp: 'Arrêter MaxPack', stop: 'Arrêter',
     offline: 'Hors ligne : le payload ne tourne pas. Nouvelle tentative.',
@@ -2461,7 +2803,6 @@ var MSG = {
     noGames: 'Aucun jeu trouvé.', noGamesType: 'Aucun jeu de ce type.',
     emptyCopy: 'Copiez des fichiers {pkg} ou des dossiers de jeux dans {dir} (ou {usb} sur une clé USB), puis appuyez sur Réanalyser.',
     emptyHome: "Chaque jeu apparaît ici et sur l'écran d'accueil une fois enregistré.",
-    showLog: 'Afficher le journal', hideLog: 'Masquer le journal',
     delete: 'Supprimer', rebuildCache: 'Recréer le cache', close: 'Fermer', storage: 'Stockage',
     fTitleId: 'Title ID', fVersion: 'Version', fStatus: 'État', fType: 'Type', fDrive: 'Disque',
     fPath: 'Chemin', fMount: 'Montée sur', fCachePath: 'Chemin du cache', fCacheSize: 'Taille du cache', fCacheBuilt: 'Cache créé',
@@ -2517,7 +2858,6 @@ var MSG = {
     language: 'Langue', system: 'Système',
     purgeCache: 'Purger le cache', save: 'Enregistrer',
     cacheInfo: 'Cache : {size} dans {path}, {free} libres sur le SSD interne.',
-    driveInfo: '{drive} : {free} libres sur {total}',
     loading: 'Chargement...', saving: 'Enregistrement...', saved: 'Enregistré.',
     loadFailed: "Impossible de charger les paramètres : {error}. Fermez et rouvrez pour réessayer ; l'enregistrement est désactivé.",
     saveFailed: "Échec de l'enregistrement : {error}",
@@ -2761,6 +3101,19 @@ var MSG = {
     recvLeftHint: "Ce que des envois ont laissé sur les disques : en pause, endommagés ou jamais finis. Un envoi du même fichier reprend à partir de lui ; supprimez ceux dont vous ne voulez plus."
   },
   ja: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: '前の画面 (L1)', nextTab: '次の画面 (R1)', connOn: '接続済み', connOff: '未接続', connWait: '接続しています...',
+    secNav: '設定のセクション', secOverview: '概要', secSystem: 'システム', secPaths: 'パス', secPc: 'PC から', secLog: 'ログ',
+    secOverviewHint: 'ドライブの空き容量、バージョン、ライブラリの操作', secSystemHint: '通知と安全な接続のチェック',
+    secLibraryHint: 'エミュレーター、ampr-emu-ng、ライブラリの管理', secPathsHint: 'MaxPack がゲームを探す場所と頻度',
+    secPcHint: 'PC 版 MaxPack がこのコンソールに送るゲーム', secLogHint: 'MaxPack が書き込む内容と、ログの最新の行', cardVersions: 'バージョン',
+    cardActions: 'ライブラリの操作', rescanHint: '新しいゲーム、変更されたゲーム、見つからないゲームを今すぐ探します。',
+    rebuildAllHint: 'すべてのゲームのキャッシュを空にして作り直します。', purgeHint: 'ライブラリにないゲームのキャッシュを削除し、ほかのキャッシュを作り直します。',
+    cardNotices: '通知', cardEmulators: 'ゲームのエミュレーター', nextLaunch: '変更するとゲームの fakelib が更新され、各ゲームの次の起動から反映されます。',
+    cardUpkeep: 'ライブラリの管理', cardFolders: 'フォルダー', cardScan: 'スキャン', cardReceive: '受信',
+    recvNow: 'このスイッチはすぐに反映されます。保存は不要です。', cardLogFile: 'ログファイル', cardLogView: '最新の行',
+    saveHint: '「保存」ですべてのセクションの設定が反映されます。', unsaved: '保存していない変更があります', padSelect: '決定', padBack: '戻る', padTabs: '画面',
+    padFilter: 'フィルター', padSection: 'セクション', padHint: '方向キー / 左スティック · Enter / Esc',
     screens: '画面', library: 'ライブラリ', settings: '設定',
     stopApp: 'MaxPack を停止', stop: '停止',
     offline: 'オフライン: payload が動作していません。再試行しています。',
@@ -2786,7 +3139,6 @@ var MSG = {
     noGames: 'ゲームが見つかりません。', noGamesType: 'この種類のゲームはありません。',
     emptyCopy: '{pkg} ファイルまたはゲームフォルダーを {dir}（USB ドライブでは {usb}）にコピーしてから「再スキャン」を押してください。',
     emptyHome: '各ゲームは登録されるとここにもホーム画面にも表示されます。',
-    showLog: 'ログを表示', hideLog: 'ログを隠す',
     delete: '削除', rebuildCache: 'キャッシュを再作成', close: '閉じる', storage: 'ストレージ',
     fTitleId: 'Title ID', fVersion: 'バージョン', fStatus: '状態', fType: '種類', fDrive: 'ドライブ',
     fPath: 'パス', fMount: 'マウント先', fCachePath: 'キャッシュのパス', fCacheSize: 'キャッシュのサイズ', fCacheBuilt: 'キャッシュ作成日時',
@@ -2842,7 +3194,6 @@ var MSG = {
     language: '言語', system: 'システム',
     purgeCache: 'キャッシュを消去', save: '保存',
     cacheInfo: 'キャッシュ: {path} に {size}、内蔵 SSD の空き {free}。',
-    driveInfo: '{drive}: 空き {free} / {total}',
     loading: '読み込み中...', saving: '保存中...', saved: '保存しました。',
     loadFailed: '設定を読み込めませんでした: {error}。閉じて開き直すと再試行します。保存は無効です。',
     saveFailed: '保存に失敗しました: {error}',
@@ -3086,6 +3437,26 @@ var MSG = {
     recvLeftHint: "送信がドライブに残したもの（一時停止、破損、未完了）。同じファイルをもう一度送るとそこから続きます。不要なものは削除してください。"
   },
   pt: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: 'Tela anterior (L1)', nextTab: 'Próxima tela (R1)', connOn: 'Conectado', connOff: 'Sem conexão',
+    connWait: 'Conectando...', secNav: 'Seções das configurações', secOverview: 'Resumo', secSystem: 'Sistema',
+    secPaths: 'Caminhos', secPc: 'Do PC', secLog: 'Log',
+    secOverviewHint: 'Espaço nos discos, versões e ações da biblioteca',
+    secSystemHint: 'Avisos e a verificação de conexões seguras',
+    secLibraryHint: 'Emuladores, ampr-emu-ng e manutenção da biblioteca',
+    secPathsHint: 'Onde o MaxPack procura jogos, e com que frequência',
+    secPcHint: 'Jogos que o MaxPack para PC envia a este console',
+    secLogHint: 'O que o MaxPack grava, e as últimas linhas do log', cardVersions: 'Versões',
+    cardActions: 'Ações da biblioteca', rescanHint: 'Procurar agora jogos novos, alterados ou ausentes.',
+    rebuildAllHint: 'Esvaziar o cache de cada jogo e criá-lo de novo.',
+    purgeHint: 'Apagar os caches dos jogos que não estão mais na biblioteca e recriar os outros.',
+    cardNotices: 'Avisos', cardEmulators: 'Emuladores dos jogos',
+    nextLaunch: 'Uma alteração renova a fakelib dos jogos: cada jogo a recebe na próxima vez que abrir.',
+    cardUpkeep: 'Manutenção da biblioteca', cardFolders: 'Pastas', cardScan: 'Varredura', cardReceive: 'Recebimento',
+    recvNow: 'Esta chave age na hora: não precisa salvar.', cardLogFile: 'Arquivo de log',
+    cardLogView: 'Últimas linhas', saveHint: '“Salvar” aplica as configurações de todas as seções.',
+    unsaved: 'Há alterações não salvas', padSelect: 'Selecionar', padBack: 'Voltar', padTabs: 'Telas',
+    padFilter: 'Filtro', padSection: 'Seção', padHint: 'Direcional / analógico esquerdo · Enter / Esc',
     screens: 'Telas', library: 'Biblioteca', settings: 'Configurações',
     stopApp: 'Parar o MaxPack', stop: 'Parar',
     offline: 'Offline: o payload não está em execução. Tentando de novo.',
@@ -3111,7 +3482,6 @@ var MSG = {
     noGames: 'Nenhum jogo encontrado.', noGamesType: 'Nenhum jogo deste tipo.',
     emptyCopy: 'Copie arquivos {pkg} ou pastas de jogos para {dir} (ou {usb} em um drive USB) e pressione Escanear de novo.',
     emptyHome: 'Cada jogo aparece aqui e na tela inicial assim que é registrado.',
-    showLog: 'Mostrar log', hideLog: 'Ocultar log',
     delete: 'Excluir', rebuildCache: 'Recriar cache', close: 'Fechar', storage: 'Armazenamento',
     fTitleId: 'Title ID', fVersion: 'Versão', fStatus: 'Status', fType: 'Tipo', fDrive: 'Drive',
     fPath: 'Caminho', fMount: 'Montada em', fCachePath: 'Caminho do cache', fCacheSize: 'Tamanho do cache', fCacheBuilt: 'Cache criado',
@@ -3167,7 +3537,6 @@ var MSG = {
     language: 'Idioma', system: 'Sistema',
     purgeCache: 'Limpar cache', save: 'Salvar',
     cacheInfo: 'Cache: {size} em {path}, {free} livres no SSD interno.',
-    driveInfo: '{drive}: livre {free} de {total}',
     loading: 'Carregando...', saving: 'Salvando...', saved: 'Salvo.',
     loadFailed: 'Não foi possível carregar as configurações: {error}. Feche e abra de novo para tentar outra vez; Salvar está desativado.',
     saveFailed: 'Falha ao salvar: {error}',
@@ -3411,6 +3780,27 @@ var MSG = {
     recvLeftHint: "O que envios deixaram nos discos: pausados, danificados ou nunca terminados. Um envio do mesmo arquivo continua a partir dele; apague os que não quiser mais."
   },
   it: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: 'Schermata precedente (L1)', nextTab: 'Schermata successiva (R1)', connOn: 'Connesso',
+    connOff: 'Non connesso', connWait: 'Connessione...', secNav: 'Sezioni delle impostazioni',
+    secOverview: 'Panoramica', secSystem: 'Sistema', secPaths: 'Percorsi', secPc: 'Dal PC', secLog: 'Registro',
+    secOverviewHint: 'Spazio sui dischi, versioni e azioni della libreria',
+    secSystemHint: 'Avvisi e verifica delle connessioni sicure',
+    secLibraryHint: 'Emulatori, ampr-emu-ng e manutenzione della libreria',
+    secPathsHint: 'Dove MaxPack cerca i giochi, e ogni quanto',
+    secPcHint: 'I giochi che MaxPack per PC invia a questa console',
+    secLogHint: 'Cosa scrive MaxPack, e le ultime righe del suo registro', cardVersions: 'Versioni',
+    cardActions: 'Azioni della libreria', rescanHint: 'Cerca ora giochi nuovi, modificati o mancanti.',
+    rebuildAllHint: 'Svuota la cache di ogni gioco e la ricrea.',
+    purgeHint: 'Elimina le cache dei giochi non più nella libreria e ricrea le altre.', cardNotices: 'Avvisi',
+    cardEmulators: 'Emulatori dei giochi',
+    nextLaunch: 'Una modifica rinnova la fakelib dei giochi: ogni gioco la riceve al prossimo avvio.',
+    cardUpkeep: 'Manutenzione della libreria', cardFolders: 'Cartelle', cardScan: 'Scansione',
+    cardReceive: 'Ricezione', recvNow: 'Questo interruttore agisce subito: non serve salvare.',
+    cardLogFile: 'File di registro', cardLogView: 'Ultime righe',
+    saveHint: '«Salva» applica le impostazioni di tutte le sezioni.', unsaved: 'Modifiche non ancora salvate',
+    padSelect: 'Seleziona', padBack: 'Indietro', padTabs: 'Schermate', padFilter: 'Filtro', padSection: 'Sezione',
+    padHint: 'Croce direzionale / levetta sinistra · Invio / Esc',
     screens: 'Schermate', library: 'Libreria', settings: 'Impostazioni',
     stopApp: 'Arresta MaxPack', stop: 'Arresta',
     offline: 'Offline: il payload non è in esecuzione. Nuovo tentativo in corso.',
@@ -3436,7 +3826,6 @@ var MSG = {
     noGames: 'Nessun gioco trovato.', noGamesType: 'Nessun gioco di questo tipo.',
     emptyCopy: 'Copia file {pkg} o cartelle di giochi in {dir} (o in {usb} su un\'unità USB), poi premi Ripeti scansione.',
     emptyHome: 'Ogni gioco compare qui e nella schermata Home una volta registrato.',
-    showLog: 'Mostra registro', hideLog: 'Nascondi registro',
     delete: 'Elimina', rebuildCache: 'Ricrea cache', close: 'Chiudi', storage: 'Archiviazione',
     fTitleId: 'Title ID', fVersion: 'Versione', fStatus: 'Stato', fType: 'Tipo', fDrive: 'Unità',
     fPath: 'Percorso', fMount: 'Montata in', fCachePath: 'Percorso cache', fCacheSize: 'Dimensione cache', fCacheBuilt: 'Cache creata',
@@ -3492,7 +3881,6 @@ var MSG = {
     language: 'Lingua', system: 'Sistema',
     purgeCache: 'Pulisci cache', save: 'Salva',
     cacheInfo: "Cache: {size} in {path}, {free} liberi sull'SSD interno.",
-    driveInfo: '{drive}: liberi {free} su {total}',
     loading: 'Caricamento...', saving: 'Salvataggio...', saved: 'Salvato.',
     loadFailed: 'Impossibile caricare le impostazioni: {error}. Chiudi e riapri per riprovare; Salva è disattivato.',
     saveFailed: 'Salvataggio non riuscito: {error}',
@@ -3736,6 +4124,18 @@ var MSG = {
     recvLeftHint: "Ciò che gli invii hanno lasciato sui dischi: in pausa, danneggiati o mai finiti. Un invio dello stesso file riprende da esso; elimina quelli che non vuoi più."
   },
   ko: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: '이전 화면 (L1)', nextTab: '다음 화면 (R1)', connOn: '연결됨', connOff: '연결 안 됨', connWait: '연결 중...',
+    secNav: '설정 섹션', secOverview: '개요', secSystem: '시스템', secPaths: '경로', secPc: 'PC에서', secLog: '로그',
+    secOverviewHint: '드라이브 공간, 버전, 라이브러리 작업', secSystemHint: '알림과 보안 연결 확인',
+    secLibraryHint: '에뮬레이터, ampr-emu-ng, 라이브러리 관리', secPathsHint: 'MaxPack이 게임을 찾는 위치와 주기',
+    secPcHint: 'PC용 MaxPack이 이 콘솔로 보내는 게임', secLogHint: 'MaxPack이 기록하는 내용과 로그의 최근 줄', cardVersions: '버전',
+    cardActions: '라이브러리 작업', rescanHint: '새 게임, 바뀐 게임, 없어진 게임을 지금 찾습니다.', rebuildAllHint: '모든 게임의 캐시를 비우고 다시 만듭니다.',
+    purgeHint: '라이브러리에 없는 게임의 캐시를 삭제하고 나머지를 다시 만듭니다.', cardNotices: '알림', cardEmulators: '게임 에뮬레이터',
+    nextLaunch: '변경하면 게임의 fakelib가 갱신되고, 각 게임의 다음 실행부터 적용됩니다.', cardUpkeep: '라이브러리 관리', cardFolders: '폴더',
+    cardScan: '스캔', cardReceive: '받기', recvNow: '이 스위치는 바로 적용됩니다. 저장할 필요가 없습니다.', cardLogFile: '로그 파일',
+    cardLogView: '최근 줄', saveHint: '저장하면 모든 섹션의 설정이 적용됩니다.', unsaved: '저장하지 않은 변경 사항이 있습니다', padSelect: '선택',
+    padBack: '뒤로', padTabs: '화면', padFilter: '필터', padSection: '섹션', padHint: '방향 버튼 / 왼쪽 스틱 · Enter / Esc',
     screens: '화면', library: '라이브러리', settings: '설정',
     stopApp: 'MaxPack 중지', stop: '중지',
     offline: '오프라인: payload가 실행되고 있지 않습니다. 다시 시도하는 중입니다.',
@@ -3761,7 +4161,6 @@ var MSG = {
     noGames: '게임을 찾을 수 없습니다.', noGamesType: '이 유형의 게임이 없습니다.',
     emptyCopy: '{pkg} 파일이나 게임 폴더를 {dir}(USB 드라이브에서는 {usb})에 복사한 다음 다시 스캔을 누르세요.',
     emptyHome: '각 게임은 등록되면 여기와 홈 화면에 나타납니다.',
-    showLog: '로그 표시', hideLog: '로그 숨기기',
     delete: '삭제', rebuildCache: '캐시 다시 생성', close: '닫기', storage: '저장소',
     fTitleId: 'Title ID', fVersion: '버전', fStatus: '상태', fType: '유형', fDrive: '드라이브',
     fPath: '경로', fMount: '마운트 위치', fCachePath: '캐시 경로', fCacheSize: '캐시 크기', fCacheBuilt: '캐시 생성 시각',
@@ -3817,7 +4216,6 @@ var MSG = {
     language: '언어', system: '시스템',
     purgeCache: '캐시 정리', save: '저장',
     cacheInfo: '캐시: {path}에 {size}, 내장 SSD 여유 공간 {free}.',
-    driveInfo: '{drive}: {total} 중 {free} 사용 가능',
     loading: '불러오는 중...', saving: '저장하는 중...', saved: '저장되었습니다.',
     loadFailed: '설정을 불러올 수 없습니다: {error}. 닫았다가 다시 열어 재시도하세요. 저장은 꺼져 있습니다.',
     saveFailed: '저장 실패: {error}',
@@ -4061,6 +4459,25 @@ var MSG = {
     recvLeftHint: "보내기가 드라이브에 남긴 파일입니다(일시 중지, 손상, 미완료). 같은 파일을 다시 보내면 그 파일에서 이어집니다. 필요 없는 것은 삭제하세요."
   },
   ar: {
+    // Header (connection, L1/R1), Settings sections and cards, the key bar
+    prevTab: 'الشاشة السابقة (L1)', nextTab: 'الشاشة التالية (R1)', connOn: 'متصل', connOff: 'غير متصل',
+    connWait: 'جارٍ الاتصال...', secNav: 'أقسام الإعدادات', secOverview: 'نظرة عامة', secSystem: 'النظام',
+    secPaths: 'المسارات', secPc: 'من الحاسوب', secLog: 'السجل',
+    secOverviewHint: 'المساحة على الأقراص والإصدارات وإجراءات المكتبة',
+    secSystemHint: 'الإشعارات وفحص الاتصالات الآمنة', secLibraryHint: 'المحاكيات وampr-emu-ng وصيانة المكتبة',
+    secPathsHint: 'أين يبحث MaxPack عن الألعاب، وكم مرة',
+    secPcHint: 'الألعاب التي يرسلها MaxPack للحاسوب إلى هذا الجهاز', secLogHint: 'ما يكتبه MaxPack، وآخر أسطر سجله',
+    cardVersions: 'الإصدارات', cardActions: 'إجراءات المكتبة',
+    rescanHint: 'البحث الآن عن الألعاب الجديدة والمتغيرة والمفقودة.',
+    rebuildAllHint: 'إفراغ الذاكرة المؤقتة لكل لعبة وإنشاؤها من جديد.',
+    purgeHint: 'حذف الذاكرة المؤقتة للألعاب التي لم تعد في المكتبة وإعادة إنشاء الباقي.', cardNotices: 'الإشعارات',
+    cardEmulators: 'محاكيات الألعاب',
+    nextLaunch: 'يجدد التغيير fakelib الألعاب: تحصل عليه كل لعبة عند تشغيلها التالي.', cardUpkeep: 'صيانة المكتبة',
+    cardFolders: 'المجلدات', cardScan: 'الفحص', cardReceive: 'الاستلام',
+    recvNow: 'يعمل هذا المفتاح فورًا: لا حاجة إلى الحفظ.', cardLogFile: 'ملف السجل', cardLogView: 'آخر الأسطر',
+    saveHint: 'يطبق «حفظ» إعدادات كل الأقسام.', unsaved: 'توجد تغييرات لم تُحفظ بعد', padSelect: 'اختيار',
+    padBack: 'رجوع', padTabs: 'الشاشات', padFilter: 'التصفية', padSection: 'القسم',
+    padHint: 'أزرار الاتجاه / العصا اليسرى · Enter / Esc',
     screens: 'الأقسام', library: 'المكتبة', settings: 'الإعدادات',
     stopApp: 'إيقاف MaxPack', stop: 'إيقاف',
     offline: 'غير متصل: الـ payload لا يعمل. جارٍ إعادة المحاولة.',
@@ -4086,7 +4503,6 @@ var MSG = {
     noGames: 'لم يُعثر على ألعاب.', noGamesType: 'لا توجد ألعاب من هذا النوع.',
     emptyCopy: 'انسخ ملفات {pkg} أو مجلدات الألعاب إلى {dir} (أو {usb} على محرك USB)، ثم اضغط إعادة المسح.',
     emptyHome: 'تظهر كل لعبة هنا وعلى الشاشة الرئيسية بعد تسجيلها.',
-    showLog: 'إظهار السجل', hideLog: 'إخفاء السجل',
     delete: 'حذف', rebuildCache: 'إعادة إنشاء الذاكرة المؤقتة', close: 'إغلاق', storage: 'التخزين',
     fTitleId: 'Title ID', fVersion: 'الإصدار', fStatus: 'الحالة', fType: 'النوع', fDrive: 'المحرك',
     fPath: 'المسار', fMount: 'مركّبة في', fCachePath: 'مسار الذاكرة المؤقتة', fCacheSize: 'حجم الذاكرة المؤقتة', fCacheBuilt: 'أُنشئت الذاكرة المؤقتة',
@@ -4142,7 +4558,6 @@ var MSG = {
     language: 'اللغة', system: 'لغة النظام',
     purgeCache: 'تنظيف الذاكرة المؤقتة', save: 'حفظ',
     cacheInfo: 'الذاكرة المؤقتة: {size} في {path}، والمتاح {free} على SSD الداخلي.',
-    driveInfo: '{drive}: متاح {free} من {total}',
     loading: 'جارٍ التحميل...', saving: 'جارٍ الحفظ...', saved: 'تم الحفظ.',
     loadFailed: 'تعذّر تحميل الإعدادات: {error}. أغلق وافتح من جديد لإعادة المحاولة؛ الحفظ معطّل.',
     saveFailed: 'فشل الحفظ: {error}',
@@ -4547,6 +4962,15 @@ function fmtTime(secs) { return secs ? new Date(secs * 1000).toLocaleString(date
 function setBanner(id, show, text) {
   if (text != null) live($(id), text);
   $(id).classList.toggle('show', !!show);
+  if (id === 'offline') { connUp = !show; renderConn(); }
+}
+// The connection in the header: null until the first answer, then whether MaxPack answered (the offline banner).
+var connUp = null;
+function renderConn() {
+  var c = $('conn');
+  c.classList.toggle('on', connUp === true);
+  c.classList.toggle('off', connUp === false);
+  setText($('conn-text'), t(connUp === true ? 'connOn' : connUp === false ? 'connOff' : 'connWait'));
 }
 function schedule(ms) { clearTimeout(timer); if (!stopped) timer = setTimeout(poll, ms); }
 function pausedText() {
@@ -6003,10 +6427,24 @@ function renderSettingsInfo() {
   $('amprtls').hidden = !tc || tc.passed === true;
   var c = (state && state.cache) || {};
   setText($('scache'), t('cacheInfo', { size: fmtSize(c.size), path: c.path || '/data/maxpack/caches', free: gb(c.free) }));
-  var drives = (state && Array.isArray(state.drives)) ? state.drives : [];
-  setText($('sdrives'), drives.map(function (d) {
-    return t('driveInfo', { drive: driveLabel(d.mount), free: gb(d.free), total: gb(d.total) });
-  }).join(' · '));
+  // Overview: each drive with the share it has used, Internal last as over the library.
+  var drives = (state && Array.isArray(state.drives)) ? state.drives : [], box = $('s-drives');
+  drives = drives.filter(function (d) { return d.mount !== '/data'; }).concat(drives.filter(function (d) { return d.mount === '/data'; }));
+  var key = lang + JSON.stringify(drives);
+  if (box._key === key) return;
+  box._key = key;
+  box.textContent = '';
+  drives.forEach(function (d) {
+    var row = el('div', 's-drive'), meter = el('span', 'meter'), bar = el('i');
+    var used = d.total ? Math.max(0, Math.min(1, (d.total - d.free) / d.total)) : 0;
+    row.appendChild(el('b', null, driveLabel(d.mount)));
+    row.appendChild(el('span', null, t('driveFree', { free: fmtSize(d.free), total: fmtSize(d.total) })));
+    bar.style.webkitTransform = 'scaleX(' + used.toFixed(3) + ')';
+    bar.style.transform = 'scaleX(' + used.toFixed(3) + ')';
+    meter.appendChild(bar);
+    row.appendChild(meter);
+    box.appendChild(row);
+  });
 }
 var amprInfo = null, amprBusy = false;
 var AMPR_KINDS = { bundled: 'amprBundled', downloaded: 'amprDownloaded', hand: 'amprHand', missing: 'amprMissing' };
@@ -6015,6 +6453,9 @@ function renderAmpr() {
   live($('amprstatus'), function () {
     if (!a) return 'ampr-emu-ng';
     return 'ampr-emu-ng' + (a.version ? ' ' + a.version : '') + ' (' + t(AMPR_KINDS[a.kind] || 'amprMissing') + ')';
+  });
+  live($('ov-ampr'), function () {
+    return a ? (a.version ? a.version + ' · ' : '') + t(AMPR_KINDS[a.kind] || 'amprMissing') : '';
   });
   $('amprupdate').disabled = amprBusy || !!(a && a.updating);
 }
@@ -6134,6 +6575,8 @@ async function loadSettings() {
     if (request !== settingsRequest || $('settings').hidden) return;
     fillSettings(v);
     settingsLoaded = true;
+    savedSettings = JSON.stringify(readSettings());
+    renderSaveBar();
     $('ssave').disabled = false;
     live($('smsg'), null);
   } catch (e) {
@@ -6149,11 +6592,74 @@ function setView(v) {
     tabs[i].setAttribute('aria-selected', String(on));
     $(tabs[i].getAttribute('aria-controls')).hidden = !on;
   }
-  if (opening) loadSettings();
+  // Settings left with a change not saved keeps the form as it was; otherwise it loads again.
+  if (opening && settingsDirty()) { loadAmpr(); renderSettingsInfo(); }
+  else if (opening) loadSettings();
   else if (v !== 'settings') settingsRequest++;
   instView(v === 'install');
+  logOpen = v === 'settings' && section === 'log';
   placeTabInd();
+  renderPadbar();
 }
+function currentView() {
+  var on = document.querySelector('.nav [aria-selected="true"]');
+  return on ? on.getAttribute('data-view') : 'library';
+}
+// L1/R1: the screen before or after, round. Not while the sheet or a dialog is open.
+var VIEWS = ['library', 'install', 'settings'];
+function stepView(d) {
+  if (modalOpen() || !$('confirm').hidden) return;
+  var a = document.activeElement, next = VIEWS[(VIEWS.indexOf(currentView()) + d + VIEWS.length) % VIEWS.length];
+  setView(next);
+  // Focus left on a screen that is now hidden would be lost: the new screen's tab takes it.
+  if (!a || a === document.body || a.offsetParent === null || a.getAttribute('role') === 'tab') $('tab-' + next).focus();
+}
+// L2/R2 on the screen open: the type filter over the library, the section in Settings.
+function shoulderStep(d) {
+  if (modalOpen() || !$('confirm').hidden) return;
+  if (!$('library').hidden) stepFilter(d);
+  else if (!$('settings').hidden) stepSection(d);
+}
+// The key bar: what L2/R2 step through on this screen (nothing on Install).
+function renderPadbar() {
+  var v = currentView();
+  $('pad-l2').hidden = v === 'install';
+  setText($('pad-l2-txt'), t(v === 'settings' ? 'padSection' : 'padFilter'));
+}
+
+// ---- Settings: the side menu's sections and the Save bar ----
+var SECTIONS = ['overview', 'system', 'library', 'paths', 'pc', 'log'], section = 'overview';
+function setSection(s) {
+  if (SECTIONS.indexOf(s) < 0) s = 'overview';
+  var keep = $('settings').contains(document.activeElement) && document.activeElement !== $('ssave');
+  if (s !== section) window.scrollTo(0, 0);
+  section = s;
+  var items = document.querySelectorAll('#snav .snav-item'), panes = document.querySelectorAll('#settings .spane');
+  for (var i = 0; i < items.length; i++) {
+    var on = items[i].getAttribute('data-sec') === s;
+    items[i].setAttribute('aria-current', String(on));
+    // Focus in a section that hides moves to its item in the menu.
+    if (on && keep) items[i].focus();
+  }
+  for (i = 0; i < panes.length; i++) panes[i].hidden = panes[i].getAttribute('data-sec') !== s;
+  logOpen = s === 'log' && !$('settings').hidden;
+  if (logOpen) $('log').scrollTop = $('log').scrollHeight;
+}
+function stepSection(d) { setSection(SECTIONS[(SECTIONS.indexOf(section) + d + SECTIONS.length) % SECTIONS.length]); }
+// The settings as loaded (or last saved), to tell a change not saved yet.
+var savedSettings = '';
+function settingsDirty() { return settingsLoaded && JSON.stringify(readSettings()) !== savedSettings; }
+function renderSaveBar() {
+  var dirty = settingsDirty();
+  $('savebar').classList.toggle('dirty', dirty);
+  setText($('sstate'), t(dirty ? 'unsaved' : 'saveHint'));
+}
+(function () {
+  var items = document.querySelectorAll('#snav .snav-item');
+  for (var i = 0; i < items.length; i++) items[i].onclick = function () { setSection(this.getAttribute('data-sec')); };
+  $('sform').addEventListener('input', renderSaveBar);
+  $('sform').addEventListener('change', renderSaveBar);
+})();
 // The white pill under the open tab: moved and stretched to it (a 100px pill, scaled), never resized,
 // so only transform animates. Measured again on a language switch and when the window changes size.
 function placeTabInd() {
@@ -6166,7 +6672,7 @@ function placeTabInd() {
 }
 // The first control of the open screen (ArrowDown from the tabs).
 function focusView() {
-  if (!$('settings').hidden) fields()[0].focus();
+  if (!$('settings').hidden) document.querySelector('#snav [aria-current="true"]').focus();
   else if (!$('install').hidden) { var c = instControls(); if (c.length) c[0].focus(); }
   else focusChip();
 }
@@ -6176,9 +6682,10 @@ for (var i = 0; i < tabs.length; i++)
 $('ssave').onclick = async function () {
   if (!settingsLoaded) return;
   live($('smsg'), function () { return t('saving'); });
+  var sent = JSON.stringify(readSettings());
   try {
     var r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(readSettings()) });
+      body: sent });
     if (!r.ok) {
       var txt = await r.text(), j = null;
       try { j = JSON.parse(txt); } catch (e) { /* plain text */ }
@@ -6189,6 +6696,8 @@ $('ssave').onclick = async function () {
       throw new Error(txt || 'HTTP ' + r.status);
     }
     live($('smsg'), function () { return t('saved'); });
+    savedSettings = sent;
+    renderSaveBar();
     schedule(300);
   } catch (e) { live($('smsg'), function () { return t('saveFailed', { error: e.message }); }); }
 };
@@ -6196,18 +6705,14 @@ $('spurge').onclick = function () {
   ask(t('purgeTitle'), t('purgeText', { size: fmtSize(state && state.cache && state.cache.size) }),
     t('purgeYes'), function () { post('/api/purge'); });
 };
-$('logtoggle').onclick = function () {
-  logOpen = !logOpen;
-  $('logbox').classList.toggle('open', logOpen);
-  this.setAttribute('aria-expanded', String(logOpen));
-  setText(this, t(logOpen ? 'hideLog' : 'showLog'));
-  if (logOpen) $('log').scrollTop = $('log').scrollHeight;
-};
 $('q').oninput = function () { setQuery(this.value); };
 $('showhidden').onclick = function () { setShowHidden(!showHidden); };
 var shoulders = document.querySelectorAll('.shoulder[data-step]');
 for (var s = 0; s < shoulders.length; s++)
   shoulders[s].onclick = function () { stepFilter(+this.getAttribute('data-step')); };
+shoulders = document.querySelectorAll('.shoulder[data-tab-step]');
+for (s = 0; s < shoulders.length; s++)
+  shoulders[s].onclick = function () { stepView(+this.getAttribute('data-tab-step')); };
 $('modal').onclick = function (e) { if (e.target === this) closeModal(); };
 $('grid').addEventListener('mouseover', function (e) { var c = cardOf(e.target); if (c) focusGame(c.getAttribute('data-key')); });
 $('grid').addEventListener('focusin', function (e) { var c = cardOf(e.target); if (c) focusGame(c.getAttribute('data-key')); });
@@ -6341,6 +6846,13 @@ function instSize(item) {
 }
 function instSelect(path) {
   instSel = path;
+  var item = instItem(path), pick = $('i-pick');
+  pick.classList.toggle('none', !item);
+  pick.textContent = '';
+  if (item) {
+    pick.appendChild(document.createTextNode(item.name || item.title_id));
+    pick.appendChild(el('small', null, [item.title_id, fmtSize(item.install_size)].join(' \u00b7 ')));
+  } else setText(pick, t('iPickFirst'));
   var p5z = instKindOf(path) === 'p5z';
   $('i-del-row').hidden = !p5z;
   if (!p5z) $('i-del').checked = false;
@@ -6660,7 +7172,7 @@ function moveInSeg(btn, key) {
   var seg = btn.parentNode;
   if (key === 'ArrowLeft' || key === 'ArrowRight') {
     var sib = key === 'ArrowLeft' ? btn.previousElementSibling : btn.nextElementSibling;
-    if (sib) sib.focus();
+    if (sib && sib.tagName === 'BUTTON') sib.focus();
     else if (seg.id !== 'chips') moveInTop(btn, key);
     else if (key === 'ArrowRight' && storageRow()[0]) storageRow()[0].focus();
   } else if (seg.id === 'chips') {
@@ -6690,37 +7202,46 @@ function moveInSearch(t, key) {
 }
 // The top row: screen tabs, then Stop and GitHub.
 function moveInTop(t, key) {
-  var row = Array.prototype.slice.call(document.querySelectorAll('.topbar .nav .seg-opt, .topbar .top-actions button, .topbar .top-actions a'));
+  var row = Array.prototype.slice.call(document.querySelectorAll('.topbar .nav .seg-opt, .topbar .top-actions select, .topbar .top-actions button, .topbar .top-actions a'));
   var j = row.indexOf(t) + (key === 'ArrowLeft' ? -1 : 1);
   if (row[j]) row[j].focus();
 }
-// Not one that is hidden (the pairing code's row while the switch is off): focus would stay where it was.
+// The open section's controls, then Save. Not one that is hidden (the pairing code's row while the switch is
+// off) or off: focus would stay where it was.
 function fields() {
-  return Array.prototype.slice.call(document.querySelectorAll('#settings textarea, #settings input, #settings select, #settings button'))
-    .filter(function (c) { return c.offsetParent !== null; });
+  var open = '#settings .spane:not([hidden]) ';
+  return Array.prototype.slice.call(document.querySelectorAll(open + 'textarea, ' + open + 'input, ' + open + 'select, ' + open + 'button, #ssave'))
+    .filter(function (c) { return c.offsetParent !== null && !c.disabled; });
 }
+// The side menu: Up/Down open the section above or below, Right goes into it. In a section: Up/Down walk its
+// controls and Save, Left goes back to the menu (or to the button before, in a row of buttons).
 function moveInSettings(t, key) {
+  var navItem = document.querySelector('#snav [aria-current="true"]');
+  if ($('snav').contains(t)) {
+    var items = Array.prototype.slice.call(document.querySelectorAll('#snav .snav-item')), j = items.indexOf(t);
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      var to = items[j + (key === 'ArrowUp' ? -1 : 1)];
+      if (to) { setSection(to.getAttribute('data-sec')); to.focus(); }
+      else if (key === 'ArrowUp') $('tab-settings').focus();
+    } else if (key === 'ArrowRight') {
+      var first = fields()[0];
+      if (first) first.focus();
+    }
+    return true;
+  }
   var list = fields(), i = list.indexOf(t);
   if (i < 0) return false;
+  var text = t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'checkbox');
   if (key === 'ArrowLeft' || key === 'ArrowRight') {
-    if (t.tagName !== 'BUTTON') return false;
+    if (text) return false;
     var sib = key === 'ArrowLeft' ? t.previousElementSibling : t.nextElementSibling;
-    if (sib && sib.tagName === 'BUTTON') sib.focus();
+    if (t.tagName === 'BUTTON' && sib && sib.tagName === 'BUTTON' && !sib.disabled) sib.focus();
+    else if (key === 'ArrowLeft' && t !== $('ssave')) navItem.focus();
     return true;
   }
   if (t.tagName === 'TEXTAREA' &&
       (key === 'ArrowUp' ? t.selectionStart > 0 : t.selectionEnd < t.value.length)) return false;
-  if (t.tagName === 'BUTTON') {
-    if (t.parentNode.classList.contains('settings-actions')) {
-      if (key === 'ArrowUp') $('tab-settings').focus(); else $('f_scanpath').focus();
-      return true;
-    }
-    if (t.parentNode.classList.contains('btns')) {
-      if (key === 'ArrowDown') return true;
-      i = list.indexOf(t.parentNode.firstElementChild);
-    }
-  }
-  if (key === 'ArrowUp' && i === 0) $('tab-settings').focus();
+  if (key === 'ArrowUp' && i === 0) navItem.focus();
   else if (list[i + (key === 'ArrowUp' ? -1 : 1)]) list[i + (key === 'ArrowUp' ? -1 : 1)].focus();
   return true;
 }
@@ -6746,8 +7267,50 @@ function keepTabInside(e, list) {
     list[e.shiftKey ? list.length - 1 : 0].focus();
   }
 }
-var KEYS = { 8: 'Backspace', 27: 'Escape', 37: 'ArrowLeft', 38: 'ArrowUp',
-  39: 'ArrowRight', 40: 'ArrowDown', 118: 'F7', 119: 'F8' };
+// L1/R1 on the PS5: its browser takes them as Back and Forward. The page keeps three entries of its own in the
+// history, the middle one current: a step back or forward opens the screen before or after and returns to the
+// middle, so the history never grows and the page is never left. A Back/Forward key the page sees first
+// (keydown 166/167, below) switches at once; the history step that may follow it then only returns.
+var TAB_SLOT = 'maxpackTabs', tabKeyAt = 0;
+function tabSlot(s) { return s && s[TAB_SLOT] === 1 && (s.slot === -1 || s.slot === 0 || s.slot === 1) ? s.slot : null; }
+function tabHistory() {
+  if (!PS || !window.history || !history.pushState) return;
+  window.addEventListener('popstate', function (e) {
+    var d = tabSlot(e.state);
+    if (d === null || d === 0) return;
+    if (Date.now() - tabKeyAt > 400) stepView(d);
+    history.go(-d);
+  });
+  try {
+    var cur = tabSlot(history.state);
+    // A reload (a new payload's page) keeps the entries: back to the middle one.
+    if (cur !== null) { if (cur !== 0) history.go(-cur); return; }
+    var mark = function (slot) { var o = { slot: slot }; o[TAB_SLOT] = 1; return o; };
+    history.replaceState(mark(-1), '');
+    history.pushState(mark(0), '');
+    history.pushState(mark(1), '');
+    history.back();
+  } catch (err) { /* The L1/R1 keycaps still switch screens. */ }
+}
+// A controller on a PC (Gamepad API, standard mapping): L1/R1 (buttons 4, 5) step the screens, L2/R2 (6, 7) the
+// filter or the section. The PS5's browser sends keys instead, so it is left out there.
+var padHeld = [], padLoop = 0;
+function padPoll() {
+  padLoop = 0;
+  var pads = navigator.getGamepads ? navigator.getGamepads() : [], pad = null;
+  for (var i = 0; pads && i < pads.length; i++) if (pads[i] && pads[i].connected && pads[i].mapping === 'standard') { pad = pads[i]; break; }
+  if (!pad) return;
+  [4, 5, 6, 7].forEach(function (b) {
+    var down = !!(pad.buttons[b] && pad.buttons[b].pressed);
+    if (down && !padHeld[b]) { if (b < 6) stepView(b === 4 ? -1 : 1); else shoulderStep(b === 6 ? -1 : 1); }
+    padHeld[b] = down;
+  });
+  padLoop = requestAnimationFrame(padPoll);
+}
+if (!PS) window.addEventListener('gamepadconnected', function () { if (!padLoop) padLoop = requestAnimationFrame(padPoll); });
+// PS5 L1/R1 arrive as the browser's Back/Forward (166/167, or only as history steps: tabHistory).
+var KEYS = { 8: 'Backspace', 27: 'Escape', 33: 'PageUp', 34: 'PageDown', 37: 'ArrowLeft', 38: 'ArrowUp',
+  39: 'ArrowRight', 40: 'ArrowDown', 118: 'F7', 119: 'F8', 166: 'BrowserBack', 167: 'BrowserForward' };
 document.addEventListener('keydown', function (e) {
   // Old WebKit may leave e.key empty; PS5 L2/R2 arrive as F7/F8.
   var k = e.key || KEYS[e.keyCode] || '', t = e.target;
@@ -6773,20 +7336,30 @@ document.addEventListener('keydown', function (e) {
     if (arrow && !PS) { e.preventDefault(); moveInModal(k); }
     return;
   }
+  if (k === 'BrowserBack' || k === 'BrowserForward') {
+    if (PS) { e.preventDefault(); tabKeyAt = Date.now(); stepView(k === 'BrowserBack' ? -1 : 1); }
+    return;
+  }
+  // PageUp/PageDown: L1/R1 on a keyboard.
+  if ((k === 'PageUp' || k === 'PageDown') && !typing) { e.preventDefault(); stepView(k === 'PageUp' ? -1 : 1); return; }
   if (k === 'Escape' && t === $('q') && t.value) { e.preventDefault(); t.value = ''; setQuery(''); return; }
   if (k === '/' && !typing && !$('library').hidden) { e.preventDefault(); $('q').focus(); return; }
   if (k === 'Escape' || (k === 'Backspace' && !typing)) {
     if ($('library').hidden) { e.preventDefault(); setView('library'); $('tab-library').focus(); }
     return;
   }
-  if ((k === 'F7' || k === 'F8') && !$('library').hidden) {
-    e.preventDefault(); stepFilter(k === 'F7' ? -1 : 1); return;
-  }
+  if (k === 'F7' || k === 'F8') { e.preventDefault(); shoulderStep(k === 'F7' ? -1 : 1); return; }
   // PlayStation uses unconsumed arrows to move its native cursor and open the text IME.
   if (!arrow || PS) return;
   if ($('settings').contains(t)) { if (moveInSettings(t, k)) e.preventDefault(); return; }
   if ($('install').contains(t)) { if (moveInInstall(t, k)) e.preventDefault(); return; }
   if (t === $('q') || t === $('showhidden')) { if (moveInSearch(t, k)) e.preventDefault(); return; }
+  // The language in the header: the arrows move along the header (they would change the language).
+  if (t === $('f_lang')) {
+    e.preventDefault();
+    if (k === 'ArrowLeft' || k === 'ArrowRight') moveInTop(t, k); else if (k === 'ArrowDown') focusBelowTop();
+    return;
+  }
   if (typing) return;
   if (t.classList.contains('card')) { e.preventDefault(); moveInGrid(t, k); }
   else if (t.classList.contains('seg-opt')) { e.preventDefault(); moveInSeg(t, k); }
@@ -6811,7 +7384,9 @@ document.addEventListener('focusin', function (e) {
 function renderAll() {
   applyStatic();
   fillLangSelect();
-  setText($('logtoggle'), t(logOpen ? 'hideLog' : 'showLog'));
+  renderConn();
+  renderSaveBar();
+  renderPadbar();
   ['offline', 'lowspace', 'paused', 'waiting', 'smsg', 'eject', 'i-msg'].forEach(function (id) { if ($(id)._live) live($(id), $(id)._live); });
   renderUpdate();
   renderReceive();
@@ -6838,8 +7413,10 @@ window.addEventListener('resize', placeTabInd);
 window.addEventListener('load', placeTabInd);
 live($('offline'), function () { return t('offline'); });
 applyLang();
+setSection('overview');
 renderAll();
 $('tab-library').focus();
+tabHistory();
 poll();
 </script>
 </body>

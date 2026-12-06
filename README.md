@@ -381,7 +381,12 @@ The whole flow, from packing on the PC:
 
 ### Settings, with secure self-update
 
-<p align="center"><img src="docs/img/console-settings.jpg" alt="Settings: scan paths, excluded paths, emulators, ampr-emu-ng, the secure-connection check and backports"></p>
+<p align="center"><img src="docs/img/console-settings.jpg" alt="Settings: the side menu of sections, and the Library section's cards: the emulators, ampr-emu-ng and the library's upkeep, with the Save bar under them"></p>
+
+Settings has a side menu of sections (**L2/R2** step through them): **Overview**, **System**, **Library**,
+**Paths**, **From the PC** and **Log**. Each groups its settings in cards, and one **Save** bar saves them all
+and says when a change is not saved yet. **L1/R1** switch between Library, Install and Settings, and a bar along
+the bottom shows the controller's keys.
 
 - **Scan paths** and **excluded paths** (the scan never opens those).
 - The bundled **DLC (dlc_emu)** and **PlayGo (pgo_stub)** emulators, added to a game that needs them and
@@ -393,9 +398,10 @@ The whole flow, from packing on the PC:
 - **Check secure connections:** proves that the console refuses forged certificates. MaxPack's
   self-update, the ampr-emu-ng updater and the recommended settings download stay off until this check
   has passed once.
-- **Rescan**, **Rebuild all**, **Purge cache**, **Show log** and **Stop MaxPack**.
+- Each drive's free space, **Rescan**, **Rebuild all** and **Purge cache** (Overview), the log (Log), and
+  **Stop MaxPack** in the header.
 - **11 languages** (English, Russian, Chinese, German, Spanish, French, Japanese, Portuguese, Italian,
-  Korean and Arabic): the page follows your browser or your choice, and the console notifications follow
+  Korean and Arabic): the page follows your browser or your choice (in the header), and the console notifications follow
   the console's language.
 
 ### From your phone too
