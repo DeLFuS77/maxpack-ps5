@@ -5554,6 +5554,7 @@ function syncInert() {
   var dialog = !$('confirm').hidden, below = dialog || modalOpen();
   ['.topbar', '.banners', 'main'].forEach(function (q) { document.querySelector(q).inert = below; });
   $('modal').inert = dialog && modalOpen();
+  tabSeat();
 }
 function closeModal() {
   sizesRequest++;
@@ -6699,6 +6700,7 @@ function setView(v) {
   placeTabInd();
   placeNavInd();
   renderPadbar();
+  tabSeat();
 }
 function currentView() {
   var on = document.querySelector('.nav [aria-selected="true"]');
@@ -7399,44 +7401,72 @@ function keepTabInside(e, list) {
     list[e.shiftKey ? list.length - 1 : 0].focus();
   }
 }
-// L1/R1 on the PS5: its browser takes them as Back and Forward. The page keeps five entries of its own in the
-// history (slots -2 to 2), the middle one current: a step back or forward opens the screen before or after and
-// returns to the middle, so the history never grows and the page is never left; a second press before that
-// return lands is still on the page's own entries. A Back/Forward key the page sees first (keydown 166/167,
-// below) switches at once; the history step that may follow it then only returns.
-var TAB_SLOT = 'maxpackTabs', tabKeyAt = 0;
-function tabSlot(s) { return s && s[TAB_SLOT] === 1 && (s.slot === -2 || s.slot === -1 || s.slot === 0 || s.slot === 1 || s.slot === 2) ? s.slot : null; }
+// L1/R1 on the PS5: its browser takes them as Back and Forward, and Circle as Back as well (after an Escape key),
+// which closes the page when there is nothing to go back to. So the page lays out five entries of its own in the
+// history (slots 0 to 4) and keeps itself on the one its state asks for (tabSeat): the first (slot 0) while the
+// library shows with nothing over it, so Circle leaves MaxPack as it always did; slot 1 while a sheet or a dialog is
+// open over the library; slot 2 on Install and Settings. A step back or forward the page did not make itself is
+// Circle when an Escape came just before it (the key already did its work), the close of what is open when it is a
+// step back with a sheet or a dialog open, and otherwise L1 or R1: the screen before or after. From the library L1
+// has nothing to go back to; R1 and Circle work there. Keydown 166/167 switch at once, when the browser sends them.
+var TAB_SLOT = 'maxpackTabs', TAB_LAST = 4, tabOn = false, tabAt = 0, tabWant = null, tabWantAt = 0, tabTimer = null;
+var tabKeyAt = 0, circleAt = 0;
+function tabSlot(s) {
+  return s && s[TAB_SLOT] === 1 && typeof s.slot === 'number' && s.slot >= 0 && s.slot <= TAB_LAST && s.slot % 1 === 0 ? s.slot : null;
+}
 function tabMark(slot) { var o = { slot: slot }; o[TAB_SLOT] = 1; return o; }
-// The two entries after the middle one, made again: a link followed from the page (the credit in the header)
-// drops them, and Forward would then leave for that page.
-function tabAhead() {
-  history.pushState(tabMark(1), '');
-  history.pushState(tabMark(2), '');
-  history.go(-2);
+function tabCanon() {
+  var over = modalOpen() || !$('confirm').hidden;
+  return currentView() !== 'library' ? 2 : over ? 1 : 0;
+}
+// Moves the page to the entry its state asks for (history.go, so the entries stay as they are). Right after Circle
+// it waits: the browser's own step back comes first, and two steps back from slot 1 would leave the page.
+function tabSeat() {
+  if (!tabOn) return;
+  clearTimeout(tabTimer);
+  if (Date.now() - circleAt < 700) { tabTimer = setTimeout(tabSeat, 750); return; }
+  // A move of the page's that never landed is given up after a second.
+  if (tabWant != null && Date.now() - tabWantAt < 1000) return;
+  tabWant = null;
+  var want = tabCanon();
+  if (want === tabAt) return;
+  tabWant = want;
+  tabWantAt = Date.now();
+  try { history.go(want - tabAt); } catch (err) { tabWant = null; }
+}
+function tabPop(e) {
+  var s = tabSlot(e.state);
+  if (s === null) return;
+  if (tabWant != null && s === tabWant) { tabWant = null; tabAt = s; tabSeat(); return; }
+  var moved = s - tabAt, circle = Date.now() - circleAt < 700;
+  tabAt = s;
+  tabWant = null;
+  circleAt = 0;
+  if (moved < 0 && !circle && (modalOpen() || !$('confirm').hidden)) {
+    // A step back with a sheet or a dialog open closes it, as Circle does.
+    if (!$('confirm').hidden) $('cno').click(); else closeModal();
+  } else if (!circle && moved !== 0 && Date.now() - tabKeyAt > 400) stepView(moved < 0 ? -1 : 1);
+  tabSeat();
+}
+// The page's entries from the one it is on (made again after a reload, or back from a link that dropped those
+// ahead), then the one its state asks for.
+function tabLayout() {
+  var cur = tabSlot(history.state);
+  if (cur === null) { history.replaceState(tabMark(0), ''); cur = 0; }
+  for (var i = cur + 1; i <= TAB_LAST; i++) history.pushState(tabMark(i), '');
+  tabAt = TAB_LAST;
+  tabWant = null;
+  tabSeat();
 }
 function tabHistory() {
   if (!PS || !window.history || !history.pushState) return;
-  window.addEventListener('popstate', function (e) {
-    var d = tabSlot(e.state);
-    if (d === null || d === 0) return;
-    if (Date.now() - tabKeyAt > 400) stepView(d < 0 ? -1 : 1);
-    history.go(-d);
-  });
-  // Back on the page from the link without a reload (the browser kept it): its entries ahead are gone.
-  window.addEventListener('pageshow', function (e) {
-    if (e.persisted && tabSlot(history.state) === 0) { try { tabAhead(); } catch (err) { /* keycaps */ } }
-  });
   try {
-    var cur = tabSlot(history.state);
-    // A reload (a new payload's page, or back from the link) keeps the entries before: the ones ahead are made
-    // again, or the page returns to the middle one.
-    if (cur === 0) { tabAhead(); return; }
-    if (cur !== null) { history.go(-cur); return; }
-    history.replaceState(tabMark(-2), '');
-    history.pushState(tabMark(-1), '');
-    history.pushState(tabMark(0), '');
-    tabAhead();
-  } catch (err) { /* The L1/R1 keycaps still switch screens. */ }
+    tabLayout();
+    tabOn = true;
+    tabSeat();
+  } catch (err) { return; /* The L1/R1 keycaps still switch screens. */ }
+  window.addEventListener('popstate', tabPop);
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { try { tabLayout(); } catch (err) { /* keycaps */ } } });
 }
 // A controller on a PC (Gamepad API, standard mapping): L1/R1 (buttons 4, 5) step the screens, L2/R2 (6, 7) the
 // filter or the section. The PS5's browser sends keys instead, so it is left out there.
@@ -7463,6 +7493,8 @@ document.addEventListener('keydown', function (e) {
   // Right to left: the rows run the other way, so Left moves to the next item.
   if (isRtl() && (k === 'ArrowLeft' || k === 'ArrowRight')) k = k === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
   var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== 'checkbox';
+  // Circle: the browser's step back that may follow is not L1 (tabPop).
+  if (PS && (k === 'Escape' || (k === 'Backspace' && !typing))) circleAt = Date.now();
   var arrow = /^Arrow/.test(k);
   if (!$('confirm').hidden) {
     if (k === 'Escape' || (k === 'Backspace' && !typing)) { e.preventDefault(); $('cno').click(); return; }

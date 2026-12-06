@@ -1357,11 +1357,13 @@ What you need:
   - Expected: on the left the new icon, "MaxPack" and the version; on the right a green dot with "Connected", the
     language and Stop. The tile on the home screen has the new icon too (the home screen may keep the old one until
     the console restarts: that is not a failure). A notification of MaxPack shows the new icon.
-- [ ] **18.2. L1 and R1 switch the screens.**
-  - Press R1 three times, then L1 three times.
-  - Expected: one screen per press (Library, Install, Settings and back to Library, then the other way round), the
-    keycap pressed flashes, and the page never leaves. If a press goes to another page or reloads this one, write down
-    which press it was.
+- [ ] **18.2. L1 and R1 switch the screens, and Circle goes back.**
+  - Press R1 three times. Then press R1 twice (Settings) and L1 once.
+  - Expected: one screen per press (Library, Install, Settings and back to Library; then Install), the keycap pressed
+    flashes, and the page never leaves. From the library L1 does nothing (there is nothing before it). If a press goes
+    to another page or reloads this one, write down which press it was.
+  - On Install or Settings press Circle: the library opens. Open a game's sheet and press Circle: the sheet closes.
+  - On the library, with nothing open, press Circle: MaxPack closes, as it always did.
 - [ ] **18.3. L1 and R1 after a link.**
   - Press the GitHub icon in the header (its page opens), then come back to MaxPack (Circle, or the browser's Back).
   - Expected: R1 and L1 still switch the screens; R1 does not open the GitHub page again.

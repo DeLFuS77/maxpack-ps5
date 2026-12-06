@@ -1534,12 +1534,16 @@ The header: the icon with "MaxPack" and the version, the three screens (Library,
 keycaps, and on the right whether the page reaches MaxPack (amber until the first `/api/state`, then green, or red
 while the offline banner shows), the page's language (a per-browser choice, `localStorage` `maxpack.lang`), Stop
 and the Kraken Mount credit. L1/R1 step the screens, round: the PS5 browser sends them as Back and Forward, so on a
-PS5 the page keeps five entries of its own in the history (slots -2 to 2), the middle one current, and a step either
-way opens the screen before or after and returns to the middle (`tabHistory`): the history never grows and the page is
-never left, even by a second press before the return lands; the two entries ahead are made again when the page loads
-on the middle one or is shown again from the browser's cache (a link followed from the page drops them);
-keydown 166/167 switch at once and the history step after them only returns. In Arabic L1/R1 step by screen side, as
-L2/R2 do. PageUp/PageDown do the same on a
+PS5, which also takes Circle as Back (after an Escape key) and closes the page when there is nothing to go back to,
+the page lays out five entries of its own in the history (slots 0 to 4) and keeps itself, with `history.go`, on the
+one its state asks for (`tabSeat`): the first while the library shows with nothing over it, so Circle leaves MaxPack
+as before; slot 1 while a sheet or a dialog is open over the library; slot 2 on Install and Settings. A step the page
+did not make is Circle when an Escape came just before it (the key did its work: close what is open, or go to the
+library), the close of what is open when it is a step back with a sheet or a dialog open, and otherwise L1 or R1
+(`tabPop`). From the library L1 has nothing to go back to; R1 and Circle work there. The entries are laid out again
+when the page loads or is shown again from the browser's cache (a link followed from the page drops those ahead);
+keydown 166/167 switch at once and the history step after them only re-seats. In Arabic L1/R1 step by screen side,
+as L2/R2 do. PageUp/PageDown do the same on a
 keyboard, and on a PC a controller's buttons 4/5 (Gamepad API, standard mapping). Nothing switches while the game
 sheet or a dialog is open. On the TV and the PC a key bar along the bottom shows Cross Select, Circle Back, L1/R1
 Screens and L2/R2 Filter (Library) or Section (Settings); a phone (860 px wide or less) has neither the bar nor the
