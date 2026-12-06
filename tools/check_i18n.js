@@ -5,6 +5,8 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui.html'), 'utf8
 const a = html.indexOf('var MSG = {'), b = html.indexOf('\n};', a);
 if (a < 0 || b < 0) { console.error('MSG table not found'); process.exit(2); }
 const MSG = vm.runInNewContext('(' + html.slice(a + 'var MSG = '.length, b + 2) + ')');
+// Every language but English is a function that returns its table (the page builds it on first use).
+for (const l of Object.keys(MSG)) if (typeof MSG[l] === 'function') MSG[l] = MSG[l]();
 const ph = s => (String(s).match(/\{\w+\}/g) || []).sort().join(',');
 // A text of up to 3 words (Version, Status, Title ID, MaxPack .p5z, a unit) may equal the English
 // one: it is a name or a cognate. Anything longer identical to English is an untranslated text.

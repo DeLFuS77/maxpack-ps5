@@ -1610,6 +1610,16 @@ games from the PC" (a switch that acts at once) and, with it on, the pairing cod
 console's own screen, or a line saying where to see it elsewhere. A receive shows in a banner over every screen
 (Receive from the PC), whose Stop, Close and Delete are in the D-pad's row of banner buttons with the update notice's
 (Delete last). Under the code, Settings lists the files sends left on the drives, each with Delete.
+For the PS5's slow browser the page writes to the DOM only what changed (`setText`, `setHidden`, `setDisabled`,
+`setAttr`, `setClass`, `setShare` for a bar; a card is drawn again only when its game's record, whether it runs, its
+hue or the language changed), so a poll of an unchanged state writes nothing; it asks every 15 s while the page is
+not on screen, and at once when it is again. The covers are decoded off the main thread and fetched near the
+screen (`loading=lazy`), and fade in once loaded; one 8x8 canvas reads every icon's hue. Every language table but
+English is a function that builds its strings on first use, and the one left behind is let go, so the page holds
+two tables, not 11. Only transform and opacity animate (a section's cards and the first cards of the library
+come in one after the other, the open section's pill slides, a keycap pressed answers, the connection's and
+Save's dots pulse while they wait), with nothing composited for good (the ambient light's layers are made
+only while they fade) and nothing with reduced motion.
 Every text of the page is in all 11 languages: `tools/check_i18n.js` (run by CI) fails when a language lacks a key, has
 an extra one, changes a `{placeholder}` or keeps the English text.
 

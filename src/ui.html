@@ -62,7 +62,9 @@ img { display: block; }
 .ambient { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: -1; pointer-events: none; }
 .ambient i {
   position: absolute; left: 0; top: 0; right: 0; bottom: 0; opacity: 0;
-  -webkit-transition: opacity 1.1s ease; transition: opacity 1.1s ease; will-change: opacity;
+  /* No will-change: two screen-sized layers held all the time cost the PS5 memory; the browser makes one
+     only while a layer fades. */
+  -webkit-transition: opacity 1.1s ease; transition: opacity 1.1s ease;
 }
 .ambient i.on { opacity: 1; }
 .ambient i:first-child {
@@ -147,11 +149,13 @@ button.danger:hover { background: rgba(255, 92, 115, 0.5); }
 .tab-ind {
   position: absolute; left: 0; top: 0.25rem; bottom: 0.25rem; width: 100px; border-radius: 999px;
   background: rgba(255, 255, 255, 0.94); box-shadow: 0 0.2rem 0.8rem rgba(0, 0, 0, 0.3);
-  -webkit-transform-origin: 0 0; transform-origin: 0 0; opacity: 0;
-  -webkit-transition: -webkit-transform 0.45s var(--ease), opacity 0.2s; transition: transform 0.45s var(--ease), opacity 0.2s;
-  pointer-events: none;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0; opacity: 0; pointer-events: none;
 }
-.tab-ind.on { opacity: 1; }
+/* It slides only once placed: the first placement does not sweep in from the left. */
+.tab-ind.on {
+  opacity: 1;
+  -webkit-transition: -webkit-transform 0.45s var(--ease), opacity 0.2s; transition: transform 0.45s var(--ease), opacity 0.2s;
+}
 .nav .seg-opt[aria-selected="true"], .nav .seg-opt[aria-selected="true"]:hover { background: transparent; color: #0b1220; }
 .nav .seg-opt { min-width: 7.5rem; }
 /* Type filter: each type is its own chip, with a gap between them. */
@@ -269,7 +273,8 @@ button.shoulder:hover { color: var(--fg); }
 /* ponytail: padding-bottom keeps the card square (aspect-ratio needs Safari 15). */
 .card:before { content: ""; display: block; padding-bottom: 100%; }
 /* The card in focus (the D-pad's focus, or the cursor the PS5 moves: focusGame) grows, with a white
-   ring and a halo in its game's hue (--h) under it; ring and halo only fade. The others dim a little. */
+   ring and a halo in its game's hue (--h) under it; ring and halo only fade. The others stay as they are:
+   dimming them all made every card a layer of its own while it faded (costly on the PS5). */
 /* Only the card in focus grows: one that keeps the D-pad's focus while the cursor went to another
    shows a thin ring, so two cards never look chosen at once. */
 .card:focus { outline: none; }
@@ -282,8 +287,13 @@ button.shoulder:hover { color: var(--fg); }
 .card .ring { z-index: 3; box-shadow: 0 0 0 0.19rem #fff, 0 0 0 0.5rem rgba(255, 255, 255, 0.18); }
 .card .glow { z-index: -1; box-shadow: 0 1.2rem 3.6rem 0.4rem hsla(var(--h, 214), 90%, 55%, 0.55); }
 .card.focus .ring, .card.focus .glow { opacity: 1; }
-.grid.dim .card:not(.focus) { opacity: 0.85; }
 .cover { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: hidden; border-radius: inherit; }
+/* The art fades in over the initials once it has loaded (never shown half drawn, nor broken). */
+.cover img {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0;
+  -webkit-transition: opacity 0.4s ease; transition: opacity 0.4s ease;
+}
+.cover img.on { opacity: 1; }
 /* No art yet: coverStyle() in the script paints a gradient in the game's hue; its initials sit on top. */
 .cover .ini {
   position: absolute; left: 0; right: 0; top: 22%; text-align: center;
@@ -403,7 +413,6 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
   :root { --gutter: 16px; --gap: 12px; }
   /* A phone has no cursor to follow: no large name, no dimming. */
   .hero { display: none; }
-  .grid.dim .card:not(.focus) { opacity: 1; }
   .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   /* dump-forge's narrow header: brand + actions on one row, the tabs full width under them. */
   .topbar-in {
@@ -443,7 +452,7 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 button:disabled, .m-row input:disabled, .m-row select:disabled { opacity: 0.5; cursor: default; }
 /* A screen comes in from slightly below when its tab opens. */
 @keyframes view-in { from { opacity: 0; -webkit-transform: translateY(0.75rem); transform: translateY(0.75rem); } }
-main > section:not([hidden]), .spane:not([hidden]) { -webkit-animation: view-in 0.35s ease-out; animation: view-in 0.35s ease-out; }
+main > section:not([hidden]) { -webkit-animation: view-in 0.35s ease-out; animation: view-in 0.35s ease-out; }
 .banners { padding: 0 var(--gutter); }
 .banner {
   display: none; margin: 0.8rem 0 0; padding: 0.8rem 1.1rem; border-radius: 1rem;
@@ -657,9 +666,17 @@ button.inst-item[aria-checked="true"] {
 }
 .snav-item .icon { width: 1.25rem; height: 1.25rem; }
 .snav-item:hover { background: rgba(255, 255, 255, 0.08); color: var(--fg); }
-/* The open section: white, like the open tab and a pressed chip. */
-.snav-item[aria-current="true"], .snav-item[aria-current="true"]:hover {
-  background: rgba(255, 255, 255, 0.94); color: #0b1220; box-shadow: 0 0.2rem 0.8rem rgba(0, 0, 0, 0.3);
+/* The open section: white, like the open tab and a pressed chip; the white is a pill of its own (placeNavInd)
+   that slides from item to item. */
+.snav-item { position: relative; z-index: 1; }
+.snav-item[aria-current="true"], .snav-item[aria-current="true"]:hover { background: transparent; color: #0b1220; }
+.snav-ind {
+  position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 0.95rem; opacity: 0; pointer-events: none;
+  background: rgba(255, 255, 255, 0.94); box-shadow: 0 0.2rem 0.8rem rgba(0, 0, 0, 0.3);
+}
+.snav-ind.on {
+  opacity: 1;
+  -webkit-transition: -webkit-transform 0.4s var(--ease), opacity 0.2s; transition: transform 0.4s var(--ease), opacity 0.2s;
 }
 .spanes { min-width: 0; }
 .spane-head { margin: 0.3rem 0 1.2rem; }
@@ -757,7 +774,7 @@ button.inst-item[aria-checked="true"] {
   .padbar, .nav-wrap .shoulder { display: none; }
   .settings { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   /* The side menu becomes a row of sections that scrolls sideways. */
-  .snav { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; border-radius: 1.1rem; }
+  .snav { position: relative; flex-direction: row; overflow-x: auto; scrollbar-width: none; border-radius: 1.1rem; }
   .snav::-webkit-scrollbar { display: none; }
   .snav-item { flex: none; width: auto; height: 2.6rem; padding: 0 0.9rem; gap: 0.5rem; font-size: 0.92rem; }
   .snav-item:focus { outline-offset: -0.19rem; }
@@ -774,6 +791,37 @@ button.inst-item[aria-checked="true"] {
   .conn { padding: 0 0.75rem; }
   .brand-txt { display: none; }
 }
+
+/* ---------- Motion: short, transform and opacity only (the PS5 does them on its GPU) ---------- */
+@keyframes rise-in { from { opacity: 0; -webkit-transform: translateY(0.9rem) scale(0.985); transform: translateY(0.9rem) scale(0.985); } }
+/* A section's title and cards come in one after the other. backwards, not both: once over, the animation lets
+   go, so a card's own transform (the focus) is never held at its last frame. */
+.spane:not([hidden]) > .spane-head, .spane:not([hidden]) .card2 { -webkit-animation: rise-in 0.45s var(--ease) backwards; animation: rise-in 0.45s var(--ease) backwards; }
+.spane:not([hidden]) .cards > :nth-child(2), .spane:not([hidden]) .cards-col > :nth-child(2) { -webkit-animation-delay: 0.06s; animation-delay: 0.06s; }
+.spane:not([hidden]) .cards > :nth-child(3) { -webkit-animation-delay: 0.12s; animation-delay: 0.12s; }
+.spane:not([hidden]) .cards > :nth-child(4) { -webkit-animation-delay: 0.18s; animation-delay: 0.18s; }
+/* The library's first cards come in the same way at start and on a new filter (gridIntro); the rest, off the
+   first two rows, just show. */
+.grid.intro .card:nth-child(-n+12) { -webkit-animation: rise-in 0.5s var(--ease) backwards; animation: rise-in 0.5s var(--ease) backwards; }
+.grid.intro .card:nth-child(2), .grid.intro .card:nth-child(7) { -webkit-animation-delay: 0.035s; animation-delay: 0.035s; }
+.grid.intro .card:nth-child(3), .grid.intro .card:nth-child(8) { -webkit-animation-delay: 0.07s; animation-delay: 0.07s; }
+.grid.intro .card:nth-child(4), .grid.intro .card:nth-child(9) { -webkit-animation-delay: 0.105s; animation-delay: 0.105s; }
+.grid.intro .card:nth-child(5), .grid.intro .card:nth-child(10) { -webkit-animation-delay: 0.14s; animation-delay: 0.14s; }
+.grid.intro .card:nth-child(6), .grid.intro .card:nth-child(11) { -webkit-animation-delay: 0.175s; animation-delay: 0.175s; }
+.grid.intro .card:nth-child(n+7):nth-child(-n+12) { -webkit-animation-duration: 0.55s; animation-duration: 0.55s; }
+/* A keycap pressed (on screen or on the controller). */
+@keyframes key-hit { 45% { -webkit-transform: scale(0.84); transform: scale(0.84); opacity: 0.6; } }
+.shoulder.hit, .cap.hit { -webkit-animation: key-hit 0.28s ease-out; animation: key-hit 0.28s ease-out; }
+/* Waiting on something: the connection's dot while it is not green, Save's dot while a change waits. */
+@keyframes pulse { 50% { opacity: 0.35; -webkit-transform: scale(0.75); transform: scale(0.75); } }
+.conn:not(.on) i, .savebar.dirty .dot { -webkit-animation: pulse 1.6s ease-in-out infinite; animation: pulse 1.6s ease-in-out infinite; }
+/* Another game chosen to install: its name comes in. */
+@keyframes pick-in { from { opacity: 0; -webkit-transform: translateX(-0.6rem); transform: translateX(-0.6rem); } }
+.inst-pick.pop { -webkit-animation: pick-in 0.35s var(--ease); animation: pick-in 0.35s var(--ease); }
+/* The section list's icons nudge under the cursor. */
+.snav-item .icon { -webkit-transition: -webkit-transform 0.25s var(--ease); transition: transform 0.25s var(--ease); }
+.snav-item:hover .icon { -webkit-transform: translateX(0.18rem); transform: translateX(0.18rem); }
+[dir="rtl"] .snav-item:hover .icon { -webkit-transform: translateX(-0.18rem); transform: translateX(-0.18rem); }
 
 /* Less motion asked for: nothing moves, everything still works. */
 @media (prefers-reduced-motion: reduce) {
@@ -816,14 +864,14 @@ button.inst-item[aria-checked="true"] {
     </div>
     <!-- L1 / R1: the PS5 browser sends them as Back / Forward (tabHistory); the keycaps can be pressed too. -->
     <div class="nav-wrap">
-      <button class="shoulder glass" type="button" tabindex="-1" data-tab-step="-1" aria-label="Previous screen (L1)" data-i18n-aria="prevTab">L1</button>
+      <button class="shoulder glass" type="button" tabindex="-1" data-tab-step="-1" data-cap="L1" aria-label="Previous screen (L1)" data-i18n-aria="prevTab">L1</button>
       <div class="seg nav glass" role="tablist" aria-label="Screens" data-i18n-aria="screens">
         <span class="tab-ind" aria-hidden="true"></span>
         <button class="seg-opt" role="tab" id="tab-library" aria-selected="true" aria-controls="library" data-view="library" data-i18n="library">Library</button>
         <button class="seg-opt" role="tab" id="tab-install" aria-selected="false" aria-controls="install" data-view="install" data-i18n="installTab">Install</button>
         <button class="seg-opt" role="tab" id="tab-settings" aria-selected="false" aria-controls="settings" data-view="settings" data-i18n="settings">Settings</button>
       </div>
-      <button class="shoulder glass" type="button" tabindex="-1" data-tab-step="1" aria-label="Next screen (R1)" data-i18n-aria="nextTab">R1</button>
+      <button class="shoulder glass" type="button" tabindex="-1" data-tab-step="1" data-cap="R1" aria-label="Next screen (R1)" data-i18n-aria="nextTab">R1</button>
     </div>
     <div class="top-actions">
       <span class="conn glass" id="conn" role="status"><i aria-hidden="true"></i><span id="conn-text"></span></span>
@@ -860,9 +908,9 @@ button.inst-item[aria-checked="true"] {
   <div class="hero" id="hero" aria-hidden="true" hidden><h2 id="hero-name"></h2><p id="hero-meta"></p></div>
   <div class="filters">
     <div class="seg-wrap">
-      <button class="shoulder glass" type="button" tabindex="-1" data-step="-1" aria-label="Previous filter (L2)" data-i18n-aria="prevFilter">L2</button>
+      <button class="shoulder glass" type="button" tabindex="-1" data-step="-1" data-cap="L2" aria-label="Previous filter (L2)" data-i18n-aria="prevFilter">L2</button>
       <div class="chips" id="chips" role="group" aria-label="Source type" data-i18n-aria="sourceType"></div>
-      <button class="shoulder glass" type="button" tabindex="-1" data-step="1" aria-label="Next filter (R2)" data-i18n-aria="nextFilter">R2</button>
+      <button class="shoulder glass" type="button" tabindex="-1" data-step="1" data-cap="R2" aria-label="Next filter (R2)" data-i18n-aria="nextFilter">R2</button>
     </div>
     <div class="storage" id="storage" role="group" aria-label="Drive" data-i18n-aria="fDrive"></div>
   </div>
@@ -943,6 +991,7 @@ button.inst-item[aria-checked="true"] {
   <!-- Settings: a side menu of sections (L2/R2 step through them) and their cards; one Save bar for all of them. -->
   <form class="settings" id="sform" onsubmit="return false">
     <nav class="snav glass" id="snav" aria-label="Settings sections" data-i18n-aria="secNav">
+      <span class="snav-ind" id="snav-ind" aria-hidden="true"></span>
       <button class="snav-item" type="button" data-sec="overview"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span data-i18n="secOverview">Overview</span></button>
       <button class="snav-item" type="button" data-sec="system"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span data-i18n="secSystem">System</span></button>
       <button class="snav-item" type="button" data-sec="library"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 11h4M10 9v4M15.5 10.5h.01M17.5 12.5h.01"/></svg><span data-i18n="library">Library</span></button>
@@ -1063,8 +1112,8 @@ button.inst-item[aria-checked="true"] {
 <footer class="padbar" aria-hidden="true">
   <span class="pad"><svg class="face" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10" stroke="currentColor"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#8fb8ff"/></svg><span data-i18n="padSelect">Select</span></span>
   <span class="pad"><svg class="face" viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10" stroke="currentColor"/><circle cx="12" cy="12" r="4.6" stroke="#ff8f9f"/></svg><span data-i18n="padBack">Back</span></span>
-  <span class="pad"><b class="cap">L1</b><b class="cap">R1</b><span data-i18n="padTabs">Screens</span></span>
-  <span class="pad" id="pad-l2"><b class="cap">L2</b><b class="cap">R2</b><span id="pad-l2-txt"></span></span>
+  <span class="pad"><b class="cap" data-cap="L1">L1</b><b class="cap" data-cap="R1">R1</b><span data-i18n="padTabs">Screens</span></span>
+  <span class="pad" id="pad-l2"><b class="cap" data-cap="L2">L2</b><b class="cap" data-cap="R2">R2</b><span id="pad-l2-txt"></span></span>
   <span class="pad-hint" data-i18n="padHint">D-pad / left stick · Enter / Esc</span>
 </footer>
 
@@ -1144,11 +1193,15 @@ button.inst-item[aria-checked="true"] {
 <script>
 'use strict';
 var $ = function (id) { return document.getElementById(id); };
+// The elements a selector matches (in root, else the page), as an array.
+function qsa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
 // ---- i18n: English is the source and the fallback; t(key, args) fills {name} from args ----
 // Stays as it is in every language: MaxPack, paths, file names, title ids, versions,
 // L2/R2, PKG/LZ4/ZSTD, ampr-emu-ng, GB/MB. A key missing in a language falls back to `en`.
 // To add a translation: fill its object below with the same keys (all keys are in `en`).
+// Every language but English is a function that returns its table: the browser only checks its text at load
+// and builds its ~400 strings the first time the page shows it (msgsOf), so the PS5 keeps two tables, not 11.
 var MSG = {
   en: {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -1449,7 +1502,7 @@ var MSG = {
     recvLeftTitle: "Unfinished games from the PC",
     recvLeftHint: "What sends left on the drives: paused, damaged or never finished. A send of the same file goes on from it; delete the ones you no longer want."
   },
-  ru: {
+  ru: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: 'Предыдущий экран (L1)', nextTab: 'Следующий экран (R1)', connOn: 'Подключено', connOff: 'Нет связи',
     connWait: 'Подключение...', secNav: 'Разделы настроек', secOverview: 'Обзор', secSystem: 'Система',
@@ -1791,8 +1844,8 @@ var MSG = {
     recvPausedWhy: "Приём {name} остановлен ({error}): получено {have} из {size}, это остаётся как {path}. Отправьте его с ПК ещё раз, чтобы продолжить с того же места.",
     recvLeftTitle: "Незавершённые игры с ПК",
     recvLeftHint: "Что оставили на дисках отправки: приостановленные, повреждённые или не законченные. Отправка того же файла продолжит с него; удалите те, что больше не нужны."
-  },
-  zh: {
+  }; },
+  zh: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: '上一个画面 (L1)', nextTab: '下一个画面 (R1)', connOn: '已连接', connOff: '未连接', connWait: '正在连接...', secNav: '设置分区',
     secOverview: '概览', secSystem: '系统', secPaths: '路径', secPc: '来自电脑', secLog: '日志', secOverviewHint: '磁盘空间、版本与游戏库操作',
@@ -2125,8 +2178,8 @@ var MSG = {
     recvPausedWhy: "{name} 的接收已停止（{error}）：已收到 {size} 中的 {have}，保留为 {path}。从电脑再次发送即可从中断处继续。",
     recvLeftTitle: "来自电脑的未完成游戏",
     recvLeftHint: "发送留在磁盘上的文件：暂停的、损坏的或从未完成的。再次发送同一个文件会从它继续；不再需要的请删除。"
-  },
-  de: {
+  }; },
+  de: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: 'Vorheriger Bildschirm (L1)', nextTab: 'Nächster Bildschirm (R1)', connOn: 'Verbunden',
     connOff: 'Nicht verbunden', connWait: 'Verbinde...', secNav: 'Bereiche der Einstellungen',
@@ -2468,8 +2521,8 @@ var MSG = {
     recvPausedWhy: "Der Empfang von {name} wurde gestoppt ({error}): {have} von {size} sind angekommen und bleiben als {path}. Sende es vom PC erneut, um dort weiterzumachen.",
     recvLeftTitle: "Unfertige Spiele vom PC",
     recvLeftHint: "Was Sendungen auf den Laufwerken zurückgelassen haben: angehalten, beschädigt oder nie fertig. Ein erneutes Senden derselben Datei macht mit ihr weiter; lösche, was du nicht mehr willst."
-  },
-  es: {
+  }; },
+  es: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: 'Pantalla anterior (L1)', nextTab: 'Pantalla siguiente (R1)', connOn: 'Conectado',
     connOff: 'Sin conexión', connWait: 'Conectando...', secNav: 'Secciones de los ajustes', secOverview: 'Resumen',
@@ -2754,8 +2807,8 @@ var MSG = {
     recvPausedWhy: "La recepción de {name} se ha parado ({error}): han llegado {have} de {size} y se quedan como {path}. Envíalo otra vez desde el PC para seguir donde iba.",
     recvLeftTitle: "Juegos del PC sin terminar",
     recvLeftHint: "Lo que dejaron los envíos en los discos: en pausa, dañados o sin terminar. Un envío del mismo archivo sigue desde él; borra los que ya no quieras."
-  },
-  fr: {
+  }; },
+  fr: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: 'Écran précédent (L1)', nextTab: 'Écran suivant (R1)', connOn: 'Connecté', connOff: 'Non connecté',
     connWait: 'Connexion...', secNav: 'Sections des paramètres', secOverview: 'Vue d\'ensemble', secSystem: 'Système',
@@ -3099,8 +3152,8 @@ var MSG = {
     recvPausedWhy: "La réception de {name} s'est arrêtée ({error}) : {have} sur {size} sont arrivés et restent sous {path}. Renvoyez-le depuis le PC pour reprendre là où il en était.",
     recvLeftTitle: "Jeux du PC inachevés",
     recvLeftHint: "Ce que des envois ont laissé sur les disques : en pause, endommagés ou jamais finis. Un envoi du même fichier reprend à partir de lui ; supprimez ceux dont vous ne voulez plus."
-  },
-  ja: {
+  }; },
+  ja: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: '前の画面 (L1)', nextTab: '次の画面 (R1)', connOn: '接続済み', connOff: '未接続', connWait: '接続しています...',
     secNav: '設定のセクション', secOverview: '概要', secSystem: 'システム', secPaths: 'パス', secPc: 'PC から', secLog: 'ログ',
@@ -3435,8 +3488,8 @@ var MSG = {
     recvPausedWhy: "{name} の受信は止まりました（{error}）: {size} 中 {have} が届き、{path} として残っています。PC からもう一度送ると続きから再開します。",
     recvLeftTitle: "PC からの未完了のゲーム",
     recvLeftHint: "送信がドライブに残したもの（一時停止、破損、未完了）。同じファイルをもう一度送るとそこから続きます。不要なものは削除してください。"
-  },
-  pt: {
+  }; },
+  pt: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: 'Tela anterior (L1)', nextTab: 'Próxima tela (R1)', connOn: 'Conectado', connOff: 'Sem conexão',
     connWait: 'Conectando...', secNav: 'Seções das configurações', secOverview: 'Resumo', secSystem: 'Sistema',
@@ -3778,8 +3831,8 @@ var MSG = {
     recvPausedWhy: "O recebimento de {name} parou ({error}): {have} de {size} chegaram e ficam como {path}. Envie de novo do PC para continuar de onde parou.",
     recvLeftTitle: "Jogos do PC não terminados",
     recvLeftHint: "O que envios deixaram nos discos: pausados, danificados ou nunca terminados. Um envio do mesmo arquivo continua a partir dele; apague os que não quiser mais."
-  },
-  it: {
+  }; },
+  it: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: 'Schermata precedente (L1)', nextTab: 'Schermata successiva (R1)', connOn: 'Connesso',
     connOff: 'Non connesso', connWait: 'Connessione...', secNav: 'Sezioni delle impostazioni',
@@ -4122,8 +4175,8 @@ var MSG = {
     recvPausedWhy: "La ricezione di {name} si è fermata ({error}): sono arrivati {have} di {size} e restano come {path}. Invialo di nuovo dal PC per riprendere da dove era.",
     recvLeftTitle: "Giochi dal PC non finiti",
     recvLeftHint: "Ciò che gli invii hanno lasciato sui dischi: in pausa, danneggiati o mai finiti. Un invio dello stesso file riprende da esso; elimina quelli che non vuoi più."
-  },
-  ko: {
+  }; },
+  ko: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: '이전 화면 (L1)', nextTab: '다음 화면 (R1)', connOn: '연결됨', connOff: '연결 안 됨', connWait: '연결 중...',
     secNav: '설정 섹션', secOverview: '개요', secSystem: '시스템', secPaths: '경로', secPc: 'PC에서', secLog: '로그',
@@ -4457,8 +4510,8 @@ var MSG = {
     recvPausedWhy: "{name} 받기가 멈췄습니다({error}): {size} 중 {have}이(가) 도착해 {path}(으)로 남아 있습니다. PC에서 다시 보내면 이어서 받습니다.",
     recvLeftTitle: "PC에서 온 미완료 게임",
     recvLeftHint: "보내기가 드라이브에 남긴 파일입니다(일시 중지, 손상, 미완료). 같은 파일을 다시 보내면 그 파일에서 이어집니다. 필요 없는 것은 삭제하세요."
-  },
-  ar: {
+  }; },
+  ar: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
     prevTab: 'الشاشة السابقة (L1)', nextTab: 'الشاشة التالية (R1)', connOn: 'متصل', connOff: 'غير متصل',
     connWait: 'جارٍ الاتصال...', secNav: 'أقسام الإعدادات', secOverview: 'نظرة عامة', secSystem: 'النظام',
@@ -4799,7 +4852,7 @@ var MSG = {
     recvPausedWhy: "توقف استقبال {name} ({error}): وصل {have} من {size} ويبقى باسم {path}. أرسله من الحاسوب مرة أخرى للمتابعة من حيث توقف.",
     recvLeftTitle: "ألعاب غير مكتملة من الحاسوب",
     recvLeftHint: "ما تركته عمليات الإرسال على الأقراص: متوقفة مؤقتًا أو تالفة أو لم تكتمل. إرسال الملف نفسه يتابع منه؛ احذف ما لم تعد تريده."
-  }
+  }; }
 };
 // Each language in its own words (dump-forge's names and order), the <html lang> tag where it
 // needs more than the key, and rtl for a right-to-left script.
@@ -4825,8 +4878,13 @@ function detectLang() {
   return 'en';
 }
 var langChoice = storedLang(), lang = langChoice || detectLang();
+var msgTables = {};
+function msgsOf(l) {
+  if (!msgTables[l]) msgTables[l] = typeof MSG[l] === 'function' ? MSG[l]() : MSG[l];
+  return msgTables[l];
+}
 function t(key, args) {
-  var own = MSG[lang] && MSG[lang][key], m = own != null ? own : MSG.en[key];
+  var mine = msgsOf(lang), own = mine && mine[key], m = own != null ? own : MSG.en[key];
   if (m == null) return key;
   return String(m).replace(/\{(\w+)\}/g, function (all, name) {
     return args && args[name] != null ? String(args[name]) : all;
@@ -4864,9 +4922,9 @@ function applyStatic() {
     else setText(n, t(n.getAttribute('data-i18n')));
   }
   list = document.querySelectorAll('[data-i18n-aria]');
-  for (i = 0; i < list.length; i++) list[i].setAttribute('aria-label', t(list[i].getAttribute('data-i18n-aria')));
+  for (i = 0; i < list.length; i++) setAttr(list[i], 'aria-label', t(list[i].getAttribute('data-i18n-aria')));
   list = document.querySelectorAll('[data-i18n-title]');
-  for (i = 0; i < list.length; i++) list[i].title = t(list[i].getAttribute('data-i18n-title'));
+  for (i = 0; i < list.length; i++) setAttr(list[i], 'title', t(list[i].getAttribute('data-i18n-title')));
   list = document.querySelectorAll('[data-i18n-ph]');
   for (i = 0; i < list.length; i++) list[i].placeholder = t(list[i].getAttribute('data-i18n-ph'));
 }
@@ -4897,6 +4955,8 @@ function fillLangSelect() {
 function setLang(l) {
   langChoice = isLang(l) ? l : null;
   lang = langChoice || detectLang();
+  // The table of the language left behind is let go.
+  for (var k in msgTables) if (k !== lang && k !== 'en') delete msgTables[k];
   try {
     if (langChoice) localStorage.setItem(LANG_KEY, langChoice); else localStorage.removeItem(LANG_KEY);
   } catch (e) { /* Private mode or blocked storage: the choice lasts until the page closes. */ }
@@ -4947,9 +5007,23 @@ function el(tag, cls, value) {
   if (value != null) e.textContent = value;
   return e;
 }
+// Write to the page only what changed: the state comes every 2 s (Install's every second), and a write of the
+// same value still makes the browser work out the styles again (the PS5's is slow).
 function setText(node, value) {
   var s = value == null ? '' : String(value);
   if (node.textContent !== s) node.textContent = s;
+}
+function setHidden(node, hide) { hide = !!hide; if (node.hidden !== hide) node.hidden = hide; }
+function setDisabled(node, off) { off = !!off; if (node.disabled !== off) node.disabled = off; }
+function setAttr(node, name, value) { value = String(value); if (node.getAttribute(name) !== value) node.setAttribute(name, value); }
+function setClass(node, cls) { if (node.className !== cls) node.className = cls; }
+// A bar's fill: as wide as its track and scaled to its share (0..1), so it only ever transforms.
+function setShare(node, share) {
+  var v = 'scaleX(' + Math.max(0, Math.min(1, share || 0)).toFixed(4) + ')';
+  if (node._share === v) return;
+  node._share = v;
+  node.style.webkitTransform = v;
+  node.style.transform = v;
 }
 function fmtSize(bytes) {
   var n = Number(bytes) || 0;
@@ -4972,7 +5046,9 @@ function renderConn() {
   c.classList.toggle('off', connUp === false);
   setText($('conn-text'), t(connUp === true ? 'connOn' : connUp === false ? 'connOff' : 'connWait'));
 }
-function schedule(ms) { clearTimeout(timer); if (!stopped) timer = setTimeout(poll, ms); }
+// Not on screen (another app or tab in front): the state is asked for every 15 s, and at once on return.
+function schedule(ms) { clearTimeout(timer); if (!stopped) timer = setTimeout(poll, document.hidden ? Math.max(ms, 15000) : ms); }
+document.addEventListener('visibilitychange', function () { if (!document.hidden) { schedule(0); instSchedule(0); } });
 function pausedText() {
   var run = state && Array.isArray(state.running) ? state.running.join(', ') : '';
   return t('paused', { games: run || '?' }) + (queued ? ' ' + t('queued') : '');
@@ -5058,8 +5134,8 @@ function setShowHidden(on) {
 function renderShowHidden(games) {
   var n = games.filter(function (g) { return g && g.title_id && g.hidden; }).length, b = $('showhidden');
   var wasFocused = document.activeElement === b;
-  b.hidden = !n && !showHidden;
-  b.setAttribute('aria-pressed', String(showHidden));
+  setHidden(b, !n && !showHidden);
+  setAttr(b, 'aria-pressed', String(showHidden));
   setText(b.firstChild, t('showHidden'));
   setText(b.lastChild, n);
   if (wasFocused && b.hidden) $('q').focus();
@@ -5113,13 +5189,19 @@ function dominantHue(data) {
 // title id -> the hue of its art, once its icon loaded and could be read.
 var hueCache = {};
 function gameColor(g) { return hueCache[g.title_id] != null ? hueCache[g.title_id] : gameHue(g.title_id); }
+// One 8x8 canvas for every icon read (one per icon was garbage for the PS5 to collect).
+var hueCtx = null;
 function learnHue(tid, img) {
   if (hueCache[tid] != null) return;
   var got = null;
   try {
-    var canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 8;
-    var ctx = canvas.getContext('2d');
+    if (!hueCtx) {
+      var canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 8;
+      hueCtx = canvas.getContext('2d');
+    }
+    var ctx = hueCtx;
+    ctx.clearRect(0, 0, 8, 8);
     ctx.drawImage(img, 0, 0, 8, 8);
     got = dominantHue(ctx.getImageData(0, 0, 8, 8).data);
   } catch (e) { /* An image the canvas cannot read: the hue of its title id stays. */ }
@@ -5173,7 +5255,6 @@ function focusGame(id) {
   var old = focusId && cardsById[focusId];
   if (old && old !== c) old.el.classList.remove('focus');
   c.el.classList.add('focus');
-  $('grid').classList.add('dim');
   if (focusId === id) return;
   focusId = id;
   setAmbient(wide() ? gameColor(g) : null);
@@ -5182,7 +5263,6 @@ function focusGame(id) {
 // A phone (no cursor to follow) keeps MaxPack blue and no large name.
 function wide() { return !window.matchMedia || !window.matchMedia('(max-width: 860px)').matches; }
 function blurGame() {
-  $('grid').classList.remove('dim');
   var c = focusId && cardsById[focusId];
   if (c) c.el.classList.remove('focus');
 }
@@ -5198,7 +5278,7 @@ function heroText() {
 // A new game fades its name out and the new one in; the same game only updates its line.
 function renderHero() {
   var hero = $('hero'), text = heroText(), name = $('hero-name');
-  hero.hidden = !text;
+  setHidden(hero, !text);
   if (!text || heroTimer) return;
   if (!name.textContent || name.textContent === text[0]) {
     setText(name, text[0]);
@@ -5216,27 +5296,30 @@ function renderHero() {
 function makeCover() {
   var cover = el('div', 'cover'), ini = el('div', 'ini'), img = el('img');
   img.alt = '';
-  img.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:none';
+  // Decoded off the main thread and fetched only near the screen (a big library holds many 512 px icons).
+  img.decoding = 'async';
+  img.setAttribute('loading', 'lazy');
   cover.appendChild(ini);
   cover.appendChild(img);
   return { el: cover, ini: ini, img: img, key: null, status: null, failed: false };
 }
 function updateCover(c, g) {
-  c.el.style.background = coverStyle(gameHue(g.title_id));
+  var bg = coverStyle(gameHue(g.title_id));
+  if (c.bg !== bg) { c.bg = bg; c.el.style.background = bg; }
   setText(c.ini, initials(gameName(g)));
   var key = String(g.cache_built || 0);
   // Rebuilds and a status change after missing art give the image another chance.
   if (c.key !== key || (c.failed && c.status !== g.status)) {
     c.key = key;
     c.failed = false;
-    c.img.style.display = 'none';
+    c.img.classList.remove('on');
     var img = c.img, tid = encodeURIComponent(g.title_id), version = '?v=' + encodeURIComponent(key);
-    img.onload = function () { img.style.display = 'block'; learnHue(g.title_id, img); };
+    img.onload = function () { img.classList.add('on'); learnHue(g.title_id, img); };
     // icon0.png (512x512, the home-screen tile) fits the square frames of cards and the sheet;
     // pic0.png (16:9, 3840x2160, often 10+ MB) is only the fallback when a game has no icon.
     img.onerror = function () {
       if (img.src.indexOf('/icon/') >= 0) img.src = '/pic/' + tid + version;
-      else { img.style.display = 'none'; c.failed = true; }
+      else { img.classList.remove('on'); c.failed = true; }
     };
     img.src = '/icon/' + tid + version;
   }
@@ -5258,7 +5341,7 @@ function renderChips(games) {
       b.onclick = function () { setFilter(kind.id); };
       box.appendChild(b);
     }
-    b.setAttribute('aria-pressed', String(kind.id === filter));
+    setAttr(b, 'aria-pressed', String(kind.id === filter));
     setText(b.firstChild, kindLabel(kind) + ' ');
     setText(b.lastChild, counts[kind.id]);
   });
@@ -5267,6 +5350,15 @@ function focusChip() {
   var chip = $('chips').querySelector('[aria-pressed="true"]');
   if (chip) chip.focus();
 }
+// The first cards come in one after the other (CSS .grid.intro), then the class goes so nothing holds them.
+function gridIntro() {
+  var grid = $('grid');
+  clearTimeout(grid._intro);
+  grid.classList.remove('intro');
+  void grid.offsetWidth;
+  grid.classList.add('intro');
+  grid._intro = setTimeout(function () { grid.classList.remove('intro'); }, 1000);
+}
 function setFilter(id) {
   var focus = document.activeElement;
   var cardFocused = focus && focus.parentNode === $('grid');
@@ -5274,6 +5366,7 @@ function setFilter(id) {
   var games = state && Array.isArray(state.games) ? state.games : [];
   renderChips(games);
   renderGrid(games);
+  gridIntro();
   if (cardFocused && $('grid').firstChild && document.activeElement === document.body)
     $('grid').firstChild.focus();
 }
@@ -5292,7 +5385,7 @@ function renderStorage(drives) {
   // A drive that went (unplugged, unmounted) stops filtering.
   if (driveFilter && !list.some(function (d) { return d.mount === driveFilter; })) driveFilter = '';
   var box = $('storage');
-  box.hidden = !list.length;
+  setHidden(box, !list.length);
   var key = list.map(function (d) { return d.mount + (d.ejectable ? '*' : ''); }).join('|');
   if (box.getAttribute('data-key') !== key) {
     var hadFocus = box.contains(document.activeElement);
@@ -5323,18 +5416,16 @@ function renderStorage(drives) {
     var pill = box.children[i], pick = pill.firstChild;
     var used = d.total ? Math.max(0, Math.min(100, 100 * (d.total - d.free) / d.total)) : 0;
     pill.classList.toggle('on', d.mount === driveFilter);
-    pick.setAttribute('aria-pressed', String(d.mount === driveFilter));
-    pick.title = t('pickDrive', { drive: driveLabel(d.mount) });
+    setAttr(pick, 'aria-pressed', String(d.mount === driveFilter));
+    setAttr(pick, 'title', t('pickDrive', { drive: driveLabel(d.mount) }));
     setText(pick.children[0], driveLabel(d.mount));
-    var share = 'scaleX(' + (used / 100).toFixed(3) + ')';
-    pick.children[1].firstChild.style.webkitTransform = share;
-    pick.children[1].firstChild.style.transform = share;
+    setShare(pick.children[1].firstChild, used / 100);
     setText(pick.children[2], t('driveFree', { free: fmtSize(d.free), total: fmtSize(d.total) }));
     var btn = pill.children[1];
     if (btn) {
-      btn.disabled = ejecting != null;
+      setDisabled(btn, ejecting != null);
       setText(btn, t(ejecting === d.mount ? 'ejecting' : 'eject'));
-      btn.setAttribute('aria-label', t('ejectAria', { drive: driveLabel(d.mount) }));
+      setAttr(btn, 'aria-label', t('ejectAria', { drive: driveLabel(d.mount) }));
     }
   });
 }
@@ -5393,19 +5484,23 @@ function makeCard(id) {
   return { el: button, cover: cover, name: name, sub: sub, status: status, running: running };
 }
 function updateCard(c, g) {
+  // The same game as the last poll (its record, whether it runs, its art's hue, the language): nothing to do.
+  var sig = lang + '|' + isRunning(g) + '|' + gameColor(g) + '|' + JSON.stringify(g);
+  if (c.sig === sig) return;
+  c.sig = sig;
   var name = gameName(g), status = shownStatus(g), label = statusLabel(status);
   setText(c.name, name);
-  c.name.title = name;
+  setAttr(c.name, 'title', name);
   setText(c.sub, gameSub(g));
   var badge = badgeText(g) + (g.hidden ? ' · ' + t('hiddenTag') : '');
   setText(c.cover.badge, badge);
   c.el.classList.toggle('is-hidden', !!g.hidden);
-  c.el.setAttribute('aria-label', t(isRunning(g) ? 'cardAriaRunning' : 'cardAria', { name: name, type: badge, status: label }));
-  c.status.hidden = status === 'ready';
-  c.status.className = 'status-pill s-' + status;
+  setAttr(c.el, 'aria-label', t(isRunning(g) ? 'cardAriaRunning' : 'cardAria', { name: name, type: badge, status: label }));
+  setHidden(c.status, status === 'ready');
+  setClass(c.status, 'status-pill s-' + status);
   setText(c.status, label);
   setText(c.running, t('running'));
-  c.running.hidden = !isRunning(g);
+  setHidden(c.running, !isRunning(g));
   updateCover(c.cover, g);
   c.el.style.setProperty('--h', gameColor(g));
 }
@@ -5430,17 +5525,18 @@ function renderGrid(games) {
       delete cardsById[id];
     }
   });
+  if (count && !grid._shown) { grid._shown = true; gridIntro(); }
   // The game in focus left the grid (filtered out, deleted): the light goes back to MaxPack blue.
-  if (focusId && !seen[focusId]) { focusId = null; grid.classList.remove('dim'); setAmbient(null); }
+  if (focusId && !seen[focusId]) { focusId = null; setAmbient(null); }
   renderHero();
   var empty = $('empty'), any = games.some(function (g) { return g && g.title_id; });
   var shown = games.some(listed);
   // While start-up waits (kstuff, ShadowMount+) the banner explains the empty library.
-  empty.hidden = count > 0 || !!(state && state.waiting);
+  setHidden(empty, count > 0 || !!(state && state.waiting));
   setText(empty.querySelector('h2'), !any ? t('noGames') : !shown ? t('noGamesHidden') :
     query ? t('noGamesMatch', { q: query }) : driveFilter ? t('noGamesDrive') : t('noGamesType'));
   var paragraphs = empty.querySelectorAll('p');
-  for (var i = 0; i < paragraphs.length; i++) paragraphs[i].hidden = any;
+  for (var i = 0; i < paragraphs.length; i++) setHidden(paragraphs[i], any);
   if (focusKey && document.activeElement === document.body) {
     if (cardsById[focusKey]) cardsById[focusKey].el.focus();
     else if (grid.firstChild) grid.firstChild.focus();
@@ -5460,9 +5556,9 @@ function closeModal() {
   sizesRequest++;
   reportRequest++;
   reportText = null;
-  $('m-report-text').hidden = true;
+  setHidden($('m-report-text'), true);
   openTid = null;
-  $('modal').hidden = true;
+  setHidden($('modal'), true);
   syncInert();
   var back = opener;
   opener = null;
@@ -5531,16 +5627,16 @@ function renderModal() {
     g.overlay_off_listed && !overlayOptional(g) ? t('overlayStaleNote') : '');
   // A duplicate shares the title id of the library copy: the API calls would act on that copy.
   var dup = g.status === 'duplicate';
-  $('m-rebuild').disabled = rebuildLocked(g);
+  setDisabled($('m-rebuild'), rebuildLocked(g));
   // The server refuses to delete an image another tool has mounted (409): not offered.
-  $('m-delete').disabled = dup || !!g.held_by;
-  $('m-report').disabled = dup;
+  setDisabled($('m-delete'), dup || !!g.held_by);
+  setDisabled($('m-report'), dup);
   // Play: a ready title while no game runs and MaxPack mounts; a started launch waits up to 10 s for
   // the launch watcher to see the game (state.paused).
-  $('m-play').disabled = dup || shown !== 'ready' || !!state.paused || !!state.waiting || Date.now() < ($('m-play')._until || 0);
+  setDisabled($('m-play'), dup || shown !== 'ready' || !!state.paused || !!state.waiting || Date.now() < ($('m-play')._until || 0));
   var hide = $('m-hide');
   setText(hide, t(g.hidden ? 'unhide' : 'hide'));
-  hide.disabled = dup || !!hide._busy;
+  setDisabled(hide, dup || !!hide._busy);
   // The report follows the game: fetched again when its status, crash, hidden or overlay state changes, and
   // when it starts or stops running (the exit lines of a run that left no dump are in the log tail).
   var rsig = dup ? '' : g.title_id + '|' + g.status + '|' + JSON.stringify(g.crash || null) + '|' + !!g.hidden +
@@ -5550,40 +5646,40 @@ function renderModal() {
   // The PlayGo switch: only for a game whose eboot imports PlayGo, or one turned off already.
   // In the fakelib mode Off no stub is ever added: the switch keeps its value, greyed, with a note.
   var pg = $('m-playgo'), fakelibOff = g.fakelib_mode === 'off';
-  $('m-playgo-row').hidden = !(g.playgo === true || g.playgo_off);
+  setHidden($('m-playgo-row'), !(g.playgo === true || g.playgo_off));
   if (!pg._busy) pg.checked = !g.playgo_off;
-  pg.disabled = !!pg._busy || g.status === 'duplicate' || g.status === 'building' || fakelibOff;
-  $('m-playgo-fl').hidden = !fakelibOff;
+  setDisabled(pg, !!pg._busy || g.status === 'duplicate' || g.status === 'building' || fakelibOff);
+  setHidden($('m-playgo-fl'), !fakelibOff);
   // The fakelib mode (maxpack_logic::fakelib): what the cache's fakelib/ is made of, for every library copy.
   var fl = $('m-fakelib');
-  $('m-fakelib-row').hidden = dup;
+  setHidden($('m-fakelib-row'), dup);
   if (!fl._busy) fl.value = g.fakelib_mode === 'emulators' || g.fakelib_mode === 'off' ? g.fakelib_mode : 'full';
   // overlay_off wins (an empty fakelib/ whatever the mode): greyed, with a note, while it is on. On a plain
   // folder, Off leaves fakelib/ empty too, so the launch mounts nothing: one more line says so.
-  fl.disabled = !!fl._busy || g.status === 'building' || !!g.overlay_off;
-  $('m-fakelib-ov').hidden = !g.overlay_off;
-  $('m-fakelib-plain').hidden = !overlayOptional(g) || !!g.overlay_off;
+  setDisabled(fl, !!fl._busy || g.status === 'building' || !!g.overlay_off);
+  setHidden($('m-fakelib-ov'), !g.overlay_off);
+  setHidden($('m-fakelib-plain'), !overlayOptional(g) || !!g.overlay_off);
   // The recommended settings (src/recommended.rs): a tag beside each value the list itself sets (not beside one it
   // leaves at its default) while the game follows the list; once the user chose them on this sheet, the way back to
   // the list's, when it recommends anything for the game. The list's notice stays above its fields either way.
   var rec = g.settings_source === 'recommended' && g.recommended;
-  $('m-fakelib-rec').hidden = !rec || rec.fakelib == null;
-  $('m-playgo-rec').hidden = !rec || rec.playgo_off == null;
+  setHidden($('m-fakelib-rec'), !rec || rec.fakelib == null);
+  setHidden($('m-playgo-rec'), !rec || rec.playgo_off == null);
   var reset = $('m-reset');
-  $('m-reset-row').hidden = dup || g.settings_source !== 'user' || !g.recommended;
-  reset.disabled = !!reset._busy || g.status === 'building';
+  setHidden($('m-reset-row'), dup || g.settings_source !== 'user' || !g.recommended);
+  setDisabled(reset, !!reset._busy || g.status === 'building');
   setText($('m-reset-what'), resetWhat(g));
   var notice = g.notice === 'long_first_boot' ? t('noticeLongFirstBoot') : '';
   setText($('m-notice'), notice);
-  $('m-notice').hidden = !notice;
+  setHidden($('m-notice'), !notice);
   // MaxPack's overlay: only a plain folder game (or a plain image, a folder once mounted) can run without it (a pkg,
   // a .p5z or a packed folder is read through ampr-emu-ng, which comes in it; the payload refuses those, maxpack_logic::overlay).
   // A title still listed whose copy now needs it (packed since, or a pkg or .p5z took over) shows the
   // switch off too, with a note, so the stale entry can be cleared; turned on, the row goes.
   var ov = $('m-overlay');
-  $('m-overlay-row').hidden = dup || !(overlayOptional(g) || g.overlay_off_listed);
+  setHidden($('m-overlay-row'), dup || !(overlayOptional(g) || g.overlay_off_listed));
   if (!ov._busy) ov.checked = !g.overlay_off_listed;
-  ov.disabled = !!ov._busy || g.status === 'building';
+  setDisabled(ov, !!ov._busy || g.status === 'building');
   renderVerify(g);
 }
 // The type line of a game's sheet; an image shows its packing (the game folder's) in it: FFPFS (.ffpfs, ZSTD),
@@ -5625,16 +5721,16 @@ function verifyStatus(v) {
 }
 function renderVerify(g) {
   var row = $('m-verify-row');
-  row.hidden = (g.kind !== 'p5z' && IMAGE_KINDS.indexOf(g.kind) < 0) || g.status === 'duplicate';
+  setHidden(row, (g.kind !== 'p5z' && IMAGE_KINDS.indexOf(g.kind) < 0) || g.status === 'duplicate');
   if (row.hidden) return;
   setText($('m-verify-hint'), t(IMAGE_KINDS.indexOf(g.kind) >= 0 ? 'verifyHintImage' : 'verifyHint'));
   var all = state && state.verify, v = all && all.path === (g.image || g.path) ? all : null, busy = verifyRunning(), mine = !!v && busy;
   [$('m-verify-quick'), $('m-verify')].forEach(function (start) {
-    start.hidden = mine;
-    start.disabled = busy || !!start._busy || !!state.paused;
+    setHidden(start, mine);
+    setDisabled(start, busy || !!start._busy || !!state.paused);
   });
-  $('m-verify-cancel').hidden = !mine;
-  $('m-verify-cancel').disabled = !!(v && v.cancelling);
+  setHidden($('m-verify-cancel'), !mine);
+  setDisabled($('m-verify-cancel'), !!(v && v.cancelling));
   var lines = [];
   if (busy && !mine) lines.push(t('verifyOther', { path: all.path }));
   var now = v ? verifyStatus(v) : '';
@@ -5642,10 +5738,8 @@ function renderVerify(g) {
   if (!mine) lines.push(g.verified ? verifyResult(g.verified) : t('verifyNever'));
   setText($('m-verify-status'), lines.join(' '));
   $('m-verify-status').classList.toggle('bad', !mine && !!(g.verified && !g.verified.ok || v && v.state === 'failed'));
-  var frac = mine && v.total ? Math.min(1, v.done / v.total) : 0, share = 'scaleX(' + frac.toFixed(4) + ')';
-  $('m-verify-meter').hidden = !mine;
-  $('m-verify-bar').style.webkitTransform = share;
-  $('m-verify-bar').style.transform = share;
+  setHidden($('m-verify-meter'), !mine);
+  setShare($('m-verify-bar'), mine && v.total ? v.done / v.total : 0);
 }
 $('m-verify-quick').onclick = function () { startVerify(this, 'quick'); };
 $('m-verify').onclick = function () { startVerify(this, 'full'); };
@@ -5654,7 +5748,7 @@ async function startVerify(btn, kind) {
   if (!g) return;
   var id = gameId(g);
   btn._busy = true;
-  btn.disabled = true;
+  setDisabled(btn, true);
   try {
     var r = await fetch('/api/verify/' + encodeURIComponent(g.title_id), { method: 'POST', body: kind });
     if (!r.ok) {
@@ -5679,7 +5773,7 @@ async function startVerify(btn, kind) {
 }
 $('m-verify-cancel').onclick = async function () {
   var btn = this;
-  btn.disabled = true;
+  setDisabled(btn, true);
   try {
     var r = await fetch('/api/verify/cancel', { method: 'POST' });
     if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
@@ -5731,13 +5825,13 @@ function openModal(id, fromCard) {
   modalNote = null;
   reportText = null;
   reportSig = '';
-  $('m-report-text').hidden = true;
+  setHidden($('m-report-text'), true);
   $('m-report-text').value = '';
   $('m-play')._until = 0;
   $('m-pic').textContent = '';
   $('m-pic')._cover = null;
   $('m-fields')._sig = null;
-  $('modal').hidden = false;
+  setHidden($('modal'), false);
   syncInert();
   renderModal();
   renderSizes(null);
@@ -5759,7 +5853,7 @@ $('m-rebuild').onclick = function () {
   if (!g) return;
   ask(t('rebuildTitle', { name: gameName(g) }), t('rebuildText'), t('rebuildYes'), function () {
     // Until the next state says it is queued.
-    $('m-rebuild').disabled = true;
+    setDisabled($('m-rebuild'), true);
     post('/api/rebuild/' + encodeURIComponent(g.title_id));
   });
 };
@@ -5768,7 +5862,7 @@ $('m-play').onclick = async function () {
   if (!g) return;
   var id = gameId(g), name = gameName(g);
   btn._until = Date.now() + 10000;
-  btn.disabled = true;
+  setDisabled(btn, true);
   try {
     var r = await fetch('/api/launch/' + encodeURIComponent(g.title_id), { method: 'POST' });
     if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
@@ -5797,13 +5891,13 @@ async function loadReport(tid, request) {
 function copyReport(text) {
   var ta = $('m-report-text'), btn = $('m-report'), copied = false;
   ta.value = text;
-  ta.hidden = false;
+  setHidden(ta, false);
   ta.focus();
   ta.select();
   try { ta.setSelectionRange(0, text.length); } catch (e) { /* old WebKit: select() did it */ }
   try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
   var done = function () {
-    ta.hidden = true;
+    setHidden(ta, true);
     modalActionError = '';
     modalNote = function () { return t('reportCopied'); };
     if (modalOpen()) renderModal();
@@ -5835,7 +5929,7 @@ $('m-hide').onclick = async function () {
   if (!g) return;
   var id = gameId(g), tid = g.title_id, on = !g.hidden;
   btn._busy = true;
-  btn.disabled = true;
+  setDisabled(btn, true);
   try {
     var r = await fetch('/api/hidden/' + encodeURIComponent(tid), { method: 'POST', body: on ? 'on' : 'off' });
     if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
@@ -5861,7 +5955,7 @@ $('m-playgo').onchange = async function () {
   if (!g) return;
   var id = gameId(g), on = box.checked;
   box._busy = true;
-  box.disabled = true;
+  setDisabled(box, true);
   try {
     var r = await fetch('/api/playgo/' + encodeURIComponent(g.title_id), { method: 'POST', body: on ? 'on' : 'off' });
     if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
@@ -5885,7 +5979,7 @@ $('m-fakelib').onchange = async function () {
   if (!g) return;
   var id = gameId(g), mode = box.value;
   box._busy = true;
-  box.disabled = true;
+  setDisabled(box, true);
   try {
     var r = await fetch('/api/fakelib/' + encodeURIComponent(g.title_id), { method: 'POST', body: mode });
     if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
@@ -5920,7 +6014,7 @@ $('m-reset').onclick = async function () {
   if (!g) return;
   var id = gameId(g);
   btn._busy = true;
-  btn.disabled = true;
+  setDisabled(btn, true);
   try {
     var r = await fetch('/api/recommended/' + encodeURIComponent(g.title_id), { method: 'POST', body: 'reset' });
     if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
@@ -5949,7 +6043,7 @@ $('m-overlay').onchange = async function () {
   if (!g) return;
   var id = gameId(g), on = box.checked;
   box._busy = true;
-  box.disabled = true;
+  setDisabled(box, true);
   try {
     var r = await fetch('/api/overlay/' + encodeURIComponent(g.title_id), { method: 'POST', body: on ? 'on' : 'off' });
     if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
@@ -5992,7 +6086,7 @@ $('m-delete').onclick = function () {
 };
 
 function closeConfirm() {
-  $('confirm').hidden = true;
+  setHidden($('confirm'), true);
   syncInert();
   var back = confirmOpener;
   confirmOpener = null;
@@ -6006,7 +6100,7 @@ function ask(title, message, yes, fn) {
   setText($('cyes'), yes);
   confirmFn = fn;
   confirmOpener = document.activeElement;
-  $('confirm').hidden = false;
+  setHidden($('confirm'), false);
   syncInert();
   $('cno').focus();
 }
@@ -6062,7 +6156,7 @@ function imageWhy(im) {
 }
 function renderImages(images) {
   var list = Array.isArray(images) ? images : [], box = $('imagelist'), key = lang + JSON.stringify(list);
-  $('images').hidden = !list.length;
+  setHidden($('images'), !list.length);
   if (box._key === key) return;
   box._key = key;
   box.textContent = '';
@@ -6082,7 +6176,7 @@ function renderImages(images) {
 var UNPLAY_TEXT = { too_many_volumes: 'unplayTooMany', newer: 'unplayNewer' };
 function renderUnplayable(items) {
   var list = Array.isArray(items) ? items : [], box = $('unplaylist'), key = lang + JSON.stringify(list);
-  $('unplayable').hidden = !list.length;
+  setHidden($('unplayable'), !list.length);
   if (box._key === key) return;
   box._key = key;
   box.textContent = '';
@@ -6179,7 +6273,8 @@ function renderUpdate() {
   $('update').classList.toggle('ok', !upd.error && !tlsBad);
   setText($('update-go'), t(needTls ? 'tlsCheck' : upd.error ? 'updRetry' : 'updNow'));
   setText($('update-later'), t(upd.error || tlsBad ? 'close' : 'updLater'));
-  $('update-go').hidden = $('update-later').hidden = upd.busy;
+  setHidden($('update-go'), upd.busy);
+  setHidden($('update-later'), upd.busy);
   if (needTls && tlsRunning()) $('update-go').hidden = true;
   // A new copy that never started is not offered again from here: the page reloads to look.
   if (upd.error && upd.error.timeout) $('update-go').hidden = true;
@@ -6279,16 +6374,16 @@ function renderReceive() {
   $('recv').classList.toggle('ok', show && !warn);
   $('recv').classList.toggle('warn', warn);
   if (!show) return;
-  $('recv-stop').hidden = !under;
-  $('recv-stop').disabled = !!r.cancelling || !!$('recv-stop')._busy;
-  $('recv-delete').hidden = !(under || r.state === 'failed' || r.state === 'paused');
-  $('recv-delete').disabled = !!r.cancelling || !!$('recv-delete')._busy;
-  $('recv-close').hidden = under;
+  setHidden($('recv-stop'), !under);
+  setDisabled($('recv-stop'), !!r.cancelling || !!$('recv-stop')._busy);
+  setHidden($('recv-delete'), !(under || r.state === 'failed' || r.state === 'paused'));
+  setDisabled($('recv-delete'), !!r.cancelling || !!$('recv-delete')._busy);
+  setHidden($('recv-close'), under);
 }
 // POST /api/pairing/stop or /cancel; the next state says how it ended.
 async function recvAct(btn, path) {
   btn._busy = true;
-  btn.disabled = true;
+  setDisabled(btn, true);
   try {
     var r = await fetch(path, { method: 'POST' });
     if (r.ok && state && state.receive) state.receive.state = (await r.json()).state || state.receive.state;
@@ -6316,19 +6411,19 @@ function renderPairing() {
   var p = (state && state.pairing) || {}, box = $('recv-on');
   if (!box._busy) box.checked = !!p.on;
   // Turned on only from the console's own browser (the payload refuses it elsewhere); off from anywhere.
-  box.disabled = !!box._busy || (!p.here && !p.on);
+  setDisabled(box, !!box._busy || (!p.here && !p.on));
   setText($('recv-where'), p.here ? '' : t('recvOnHere'));
-  $('recv-where').hidden = !!p.here;
-  $('recv-code-row').hidden = !p.on;
+  setHidden($('recv-where'), !!p.here);
+  setHidden($('recv-code-row'), !p.on);
   setText($('recv-code'), p.code ? String(p.code).slice(0, 3) + ' ' + String(p.code).slice(3) : '');
-  $('recv-code').hidden = !p.code;
+  setHidden($('recv-code'), !p.code);
   setText($('recv-code-hint'), t(p.code ? 'recvCodeHint' : 'recvCodeElsewhere'));
-  $('recv-new').hidden = !p.code;
+  setHidden($('recv-new'), !p.code);
 }
 // The .maxpack-recv files sends left (state.receive_left): each with Delete, behind a confirmation.
 function renderLeft() {
   var list = state && Array.isArray(state.receive_left) ? state.receive_left : [], box = $('recv-left-list');
-  $('recv-left').hidden = !list.length;
+  setHidden($('recv-left'), !list.length);
   var key = lang + JSON.stringify(list);
   if (box._key === key) return;
   box._key = key;
@@ -6355,12 +6450,12 @@ function renderLeft() {
 }
 function recvMsg(text) {
   setText($('recvmsg'), text);
-  $('recvmsg').hidden = !text;
+  setHidden($('recvmsg'), !text);
 }
 $('recv-on').onchange = async function () {
   var box = this, on = box.checked;
   box._busy = true;
-  box.disabled = true;
+  setDisabled(box, true);
   recvMsg('');
   try {
     var r = await fetch('/api/pairing', { method: 'POST', body: on ? 'on' : 'off' });
@@ -6371,19 +6466,19 @@ $('recv-on').onchange = async function () {
     recvMsg(e.message);
   }
   box._busy = false;
-  box.disabled = false;
+  setDisabled(box, false);
   renderPairing();
   schedule(300);
 };
 $('recv-new').onclick = async function () {
   var btn = this;
-  btn.disabled = true;
+  setDisabled(btn, true);
   recvMsg('');
   try {
     var r = await fetch('/api/pairing/new', { method: 'POST' });
     if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
   } catch (e) { recvMsg(e.message); }
-  btn.disabled = false;
+  setDisabled(btn, false);
   schedule(300);
 };
 // ArrowDown from the top bar: the update notice first when it shows, then the open screen.
@@ -6424,7 +6519,7 @@ function renderSettingsInfo() {
   renderLeft();
   // The ampr-emu-ng update waits for the secure-connection check, as the self-update does.
   var tc = state && state.tls_check;
-  $('amprtls').hidden = !tc || tc.passed === true;
+  setHidden($('amprtls'), !tc || tc.passed === true);
   var c = (state && state.cache) || {};
   setText($('scache'), t('cacheInfo', { size: fmtSize(c.size), path: c.path || '/data/maxpack/caches', free: gb(c.free) }));
   // Overview: each drive with the share it has used, Internal last as over the library.
@@ -6439,8 +6534,7 @@ function renderSettingsInfo() {
     var used = d.total ? Math.max(0, Math.min(1, (d.total - d.free) / d.total)) : 0;
     row.appendChild(el('b', null, driveLabel(d.mount)));
     row.appendChild(el('span', null, t('driveFree', { free: fmtSize(d.free), total: fmtSize(d.total) })));
-    bar.style.webkitTransform = 'scaleX(' + used.toFixed(3) + ')';
-    bar.style.transform = 'scaleX(' + used.toFixed(3) + ')';
+    setShare(bar, used);
     meter.appendChild(bar);
     row.appendChild(meter);
     box.appendChild(row);
@@ -6457,7 +6551,7 @@ function renderAmpr() {
   live($('ov-ampr'), function () {
     return a ? (a.version ? a.version + ' · ' : '') + t(AMPR_KINDS[a.kind] || 'amprMissing') : '';
   });
-  $('amprupdate').disabled = amprBusy || !!(a && a.updating);
+  setDisabled($('amprupdate'), amprBusy || !!(a && a.updating));
 }
 async function loadAmpr() {
   try {
@@ -6526,8 +6620,8 @@ function tlsProbeLine(li, p) {
 function renderTls() {
   var s = tlsStatus();
   live($('tlsmsg'), function () { return tlsStatus()[0]; });
-  $('tlsmsg').className = 'hint' + (s[1] ? ' ' + s[1] : '');
-  $('tlscheck').disabled = tlsRunning();
+  setClass($('tlsmsg'), 'hint' + (s[1] ? ' ' + s[1] : ''));
+  setDisabled($('tlscheck'), tlsRunning());
 }
 function renderTlsList() {
   var list = $('tlslist'), probes = tls.result && Array.isArray(tls.result.probes) ? tls.result.probes : [];
@@ -6537,7 +6631,7 @@ function renderTlsList() {
     tlsProbeLine(li, p);
     list.appendChild(li);
   });
-  list.hidden = !probes.length;
+  setHidden(list, !probes.length);
 }
 async function runTlsCheck() {
   if (tlsRunning()) return;
@@ -6565,7 +6659,7 @@ async function loadSettings() {
   loadAmpr();
   var request = ++settingsRequest;
   settingsLoaded = false;
-  $('ssave').disabled = true;
+  setDisabled($('ssave'), true);
   live($('smsg'), function () { return t('loading'); });
   renderSettingsInfo();
   try {
@@ -6577,7 +6671,7 @@ async function loadSettings() {
     settingsLoaded = true;
     savedSettings = JSON.stringify(readSettings());
     renderSaveBar();
-    $('ssave').disabled = false;
+    setDisabled($('ssave'), false);
     live($('smsg'), null);
   } catch (e) {
     if (request === settingsRequest && !$('settings').hidden)
@@ -6590,7 +6684,7 @@ function setView(v) {
   for (var i = 0; i < tabs.length; i++) {
     var on = tabs[i].getAttribute('data-view') === v;
     tabs[i].setAttribute('aria-selected', String(on));
-    $(tabs[i].getAttribute('aria-controls')).hidden = !on;
+    setHidden($(tabs[i].getAttribute('aria-controls')), !on);
   }
   // Settings left with a change not saved keeps the form as it was; otherwise it loads again.
   if (opening && settingsDirty()) { loadAmpr(); renderSettingsInfo(); }
@@ -6599,6 +6693,7 @@ function setView(v) {
   instView(v === 'install');
   logOpen = v === 'settings' && section === 'log';
   placeTabInd();
+  placeNavInd();
   renderPadbar();
 }
 function currentView() {
@@ -6609,6 +6704,7 @@ function currentView() {
 var VIEWS = ['library', 'install', 'settings'];
 function stepView(d) {
   if (modalOpen() || !$('confirm').hidden) return;
+  flashKey(d < 0 ? 'L1' : 'R1');
   var a = document.activeElement, next = VIEWS[(VIEWS.indexOf(currentView()) + d + VIEWS.length) % VIEWS.length];
   setView(next);
   // Focus left on a screen that is now hidden would be lost: the new screen's tab takes it.
@@ -6616,14 +6712,15 @@ function stepView(d) {
 }
 // L2/R2 on the screen open: the type filter over the library, the section in Settings.
 function shoulderStep(d) {
-  if (modalOpen() || !$('confirm').hidden) return;
+  if (modalOpen() || !$('confirm').hidden || !$('install').hidden) return;
+  flashKey(d < 0 ? 'L2' : 'R2');
   if (!$('library').hidden) stepFilter(d);
   else if (!$('settings').hidden) stepSection(d);
 }
 // The key bar: what L2/R2 step through on this screen (nothing on Install).
 function renderPadbar() {
   var v = currentView();
-  $('pad-l2').hidden = v === 'install';
+  setHidden($('pad-l2'), v === 'install');
   setText($('pad-l2-txt'), t(v === 'settings' ? 'padSection' : 'padFilter'));
 }
 
@@ -6637,11 +6734,12 @@ function setSection(s) {
   var items = document.querySelectorAll('#snav .snav-item'), panes = document.querySelectorAll('#settings .spane');
   for (var i = 0; i < items.length; i++) {
     var on = items[i].getAttribute('data-sec') === s;
-    items[i].setAttribute('aria-current', String(on));
+    setAttr(items[i], 'aria-current', String(on));
     // Focus in a section that hides moves to its item in the menu.
     if (on && keep) items[i].focus();
   }
-  for (i = 0; i < panes.length; i++) panes[i].hidden = panes[i].getAttribute('data-sec') !== s;
+  for (i = 0; i < panes.length; i++) setHidden(panes[i], panes[i].getAttribute('data-sec') !== s);
+  placeNavInd();
   logOpen = s === 'log' && !$('settings').hidden;
   if (logOpen) $('log').scrollTop = $('log').scrollHeight;
 }
@@ -6668,7 +6766,32 @@ function placeTabInd() {
   var move = 'translateX(' + on.offsetLeft + 'px) scaleX(' + (on.offsetWidth / 100) + ')';
   ind.style.webkitTransform = move;
   ind.style.transform = move;
-  ind.classList.add('on');
+  // First placement: the place is taken before the slide is turned on.
+  if (!ind.classList.contains('on')) { void ind.offsetWidth; ind.classList.add('on'); }
+}
+// The white pill under the open section of Settings, the same way: it slides (translate) from item to item and
+// takes an item's size only when that differs (on a phone, where the items are a row of different widths).
+function placeNavInd() {
+  var on = document.querySelector('#snav [aria-current="true"]'), ind = $('snav-ind');
+  if (!on || !on.offsetWidth) return;
+  if (ind._w !== on.offsetWidth || ind._h !== on.offsetHeight) {
+    ind._w = on.offsetWidth;
+    ind._h = on.offsetHeight;
+    ind.style.width = ind._w + 'px';
+    ind.style.height = ind._h + 'px';
+  }
+  var move = 'translate(' + on.offsetLeft + 'px, ' + on.offsetTop + 'px)';
+  ind.style.webkitTransform = move;
+  ind.style.transform = move;
+  if (!ind.classList.contains('on')) { void ind.offsetWidth; ind.classList.add('on'); }
+}
+// A key pressed on the controller (or its keycap): the keycaps on screen give a short press back.
+function flashKey(cap) {
+  qsa('[data-cap="' + cap + '"]').forEach(function (k) {
+    k.classList.remove('hit');
+    void k.offsetWidth;
+    k.classList.add('hit');
+  });
 }
 // The first control of the open screen (ArrowDown from the tabs).
 function focusView() {
@@ -6765,7 +6888,7 @@ async function instPost(name, body) {
 }
 function instSchedule(ms) {
   clearTimeout(instTimer);
-  if (instOn && !stopped) instTimer = setTimeout(instPoll, ms);
+  if (instOn && !stopped) instTimer = setTimeout(instPoll, document.hidden ? Math.max(ms, 15000) : ms);
 }
 function instView(on) {
   if (on === instOn) return;
@@ -6833,9 +6956,7 @@ function instSize(item) {
   pct.appendChild(el('small', null, t('iSmaller')));
   box.appendChild(pct);
   var meter = el('span', 'meter'), fillBar = el('i');
-  var share = 'scaleX(' + Math.max(0.02, Math.min(1, ratio)).toFixed(3) + ')';
-  fillBar.style.webkitTransform = share;
-  fillBar.style.transform = share;
+  setShare(fillBar, Math.max(0.02, ratio));
   meter.appendChild(fillBar);
   box.appendChild(meter);
   var nums = el('span', 'nums');
@@ -6846,19 +6967,26 @@ function instSize(item) {
 }
 function instSelect(path) {
   instSel = path;
+  // The chosen game over the destinations, drawn again only when it changes (Install polls every second).
   var item = instItem(path), pick = $('i-pick');
-  pick.classList.toggle('none', !item);
-  pick.textContent = '';
-  if (item) {
-    pick.appendChild(document.createTextNode(item.name || item.title_id));
-    pick.appendChild(el('small', null, [item.title_id, fmtSize(item.install_size)].join(' \u00b7 ')));
-  } else setText(pick, t('iPickFirst'));
+  var name = item ? item.name || item.title_id : t('iPickFirst');
+  var line = item ? [item.title_id, fmtSize(item.install_size)].join(' \u00b7 ') : '';
+  if (pick._key !== name + '|' + line) {
+    // A new choice comes in (not the first drawing, nor a language switch: same game).
+    var again = pick._key != null && pick._tid !== (item && item.title_id);
+    pick._key = name + '|' + line;
+    pick._tid = item && item.title_id;
+    if (again) { pick.classList.remove('pop'); void pick.offsetWidth; pick.classList.add('pop'); }
+    pick.classList.toggle('none', !item);
+    pick.textContent = name;
+    if (line) pick.appendChild(el('small', null, line));
+  }
   var p5z = instKindOf(path) === 'p5z';
-  $('i-del-row').hidden = !p5z;
+  setHidden($('i-del-row'), !p5z);
   if (!p5z) $('i-del').checked = false;
   var rows = $('i-found').children;
   for (var i = 0; i < rows.length; i++)
-    rows[i].setAttribute('aria-checked', String(rows[i].getAttribute('data-path') === path));
+    setAttr(rows[i], 'aria-checked', String(rows[i].getAttribute('data-path') === path));
   // Each destination says whether the chosen game fits there.
   if (inst) renderInstDrives(false);
 }
@@ -6885,7 +7013,7 @@ function instFoundRow(item) {
   b.type = 'button';
   b.setAttribute('role', 'radio');
   b.setAttribute('data-path', item.path);
-  b.setAttribute('aria-checked', String(item.path === instSel));
+  setAttr(b, 'aria-checked', String(item.path === instSel));
   b.appendChild(instIcon(item.name || item.title_id, '/api/inst/icon?p5z=' + encodeURIComponent(item.path)));
   info.appendChild(el('b', null, item.name || item.title_id));
   info.appendChild(el('span', null, [t('iKind_' + (item.kind || 'p5z')), item.title_id,
@@ -6916,7 +7044,7 @@ function instRebuild(box, key, list, make) {
   box.textContent = '';
   list.forEach(function (x) { box.appendChild(make(x)); });
   if (!had) return;
-  var buttons = Array.prototype.slice.call(box.querySelectorAll('button')), again = null;
+  var buttons = qsa('button', box), again = null;
   buttons.forEach(function (b) {
     if (!again && instRowKey(b, box) === row && (b.getAttribute('data-path') != null || b.textContent === text)) again = b;
   });
@@ -6929,7 +7057,7 @@ function renderInstFound(force) {
   if (!instSel && list.length === 1) instSel = list[0].path;
   if (instSel && !list.some(function (f) { return f.path === instSel; })) instSel = null;
   instSelect(instSel);
-  $('i-found-empty').hidden = list.length > 0;
+  setHidden($('i-found-empty'), list.length > 0);
 }
 function renderInstDrives(force) {
   var drives = Array.isArray(inst.drives) ? inst.drives : [], box = $('i-drives');
@@ -6947,7 +7075,7 @@ function renderInstDrives(force) {
     return b;
   });
   for (var i = 0; i < box.children.length; i++)
-    box.children[i].setAttribute('aria-checked', String(box.children[i].getAttribute('data-path') === instDest));
+    setAttr(box.children[i], 'aria-checked', String(box.children[i].getAttribute('data-path') === instDest));
 }
 function instActions(row, buttons) {
   var act = el('span', 'inst-actions');
@@ -7002,7 +7130,7 @@ function instPendingRow(p) {
 }
 function renderInstJob() {
   var j = inst.job;
-  $('i-job').hidden = !j;
+  setHidden($('i-job'), !j);
   if (!j) { instSpeed.id = ''; return; }
   var name = j.name || instName(j.title_id);
   var label = j.kind === 'verify' ? 'iVerifying' : j.kind === 'uninstall' ? 'iUninstalling' : INST_STAGES[j.stage] || 'iCopying';
@@ -7017,9 +7145,7 @@ function renderInstJob() {
   $('i-job').classList.toggle('paused', !!j.paused);
   var frac = j.total ? Math.min(1, j.done / j.total) : 0;
   setText($('i-job-pct'), Math.floor(frac * 100) + ' %');
-  var share = 'scaleX(' + frac.toFixed(4) + ')';
-  $('i-job-bar').style.webkitTransform = share;
-  $('i-job-bar').style.transform = share;
+  setShare($('i-job-bar'), frac);
   // Speed: a smoothed bytes/s over the polls of one stage.
   var now = Date.now(), id = j.title_id + '|' + j.stage;
   if (instSpeed.id !== id) instSpeed = { id: id, t: now, done: j.done, v: 0 };
@@ -7037,9 +7163,9 @@ function renderInstJob() {
   }
   if (inst.queue) parts.push(t('iQueue', { n: inst.queue }));
   setText($('i-job-nums'), parts.join(' · '));
-  $('i-pause').hidden = j.kind !== 'install';
+  setHidden($('i-pause'), j.kind !== 'install');
   setText($('i-pause'), t(j.paused ? 'iPausing' : 'iPause'));
-  $('i-pause').disabled = !!j.paused;
+  setDisabled($('i-pause'), !!j.paused);
 }
 function instDuration(secs) {
   if (!isFinite(secs) || secs <= 0) return '';
@@ -7073,13 +7199,13 @@ function renderInst(force) {
   var pending = Array.isArray(inst.pending) ? inst.pending : [];
   if (force) $('i-pending')._key = null;
   instRebuild($('i-pending'), lang + JSON.stringify(pending), pending, instPendingRow);
-  $('i-pending-box').hidden = !pending.length;
+  setHidden($('i-pending-box'), !pending.length);
   renderInstFound(force);
   renderInstDrives(force);
   var installed = Array.isArray(inst.installed) ? inst.installed : [];
   if (force) $('i-installed')._key = null;
   instRebuild($('i-installed'), lang + JSON.stringify(installed) + !!(inst.smp && inst.smp.alive), installed, instInstalledRow);
-  $('i-installed-empty').hidden = installed.length > 0;
+  setHidden($('i-installed-empty'), installed.length > 0);
   renderInstLast();
 }
 function instAskReplace(src, dst, existing, del) {
@@ -7130,7 +7256,7 @@ $('i-manual').onsubmit = async function (e) {
 };
 // The Install screen's controls in page order (shown and enabled).
 function instControls() {
-  return Array.prototype.slice.call(document.querySelectorAll('#install button, #install input'))
+  return qsa('#install button, #install input')
     .filter(function (c) { return !c.disabled && c.offsetParent !== null; });
 }
 // Up/Down walk the controls; Left/Right the buttons of one row (drives, a row's actions).
@@ -7149,7 +7275,7 @@ function moveInInstall(t, key) {
   return true;
 }
 
-function cards() { return Array.prototype.slice.call(document.querySelectorAll('#grid .card')); }
+function cards() { return qsa('#grid .card'); }
 function columns(list) {
   var n = 0;
   while (n < list.length && list[n].offsetTop === list[0].offsetTop) n++;
@@ -7183,7 +7309,7 @@ function moveInSeg(btn, key) {
   }
 }
 // The drive pills (their filter and Unmount buttons), right of the type chips.
-function storageRow() { return Array.prototype.slice.call(document.querySelectorAll('#storage button')); }
+function storageRow() { return qsa('#storage button'); }
 function moveInStorage(btn, key) {
   var row = storageRow(), i = row.indexOf(btn);
   if (key === 'ArrowRight' && row[i + 1]) row[i + 1].focus();
@@ -7202,7 +7328,7 @@ function moveInSearch(t, key) {
 }
 // The top row: screen tabs, then Stop and GitHub.
 function moveInTop(t, key) {
-  var row = Array.prototype.slice.call(document.querySelectorAll('.topbar .nav .seg-opt, .topbar .top-actions select, .topbar .top-actions button, .topbar .top-actions a'));
+  var row = qsa('.topbar .nav .seg-opt, .topbar .top-actions select, .topbar .top-actions button, .topbar .top-actions a');
   var j = row.indexOf(t) + (key === 'ArrowLeft' ? -1 : 1);
   if (row[j]) row[j].focus();
 }
@@ -7210,7 +7336,7 @@ function moveInTop(t, key) {
 // off) or off: focus would stay where it was.
 function fields() {
   var open = '#settings .spane:not([hidden]) ';
-  return Array.prototype.slice.call(document.querySelectorAll(open + 'textarea, ' + open + 'input, ' + open + 'select, ' + open + 'button, #ssave'))
+  return qsa(open + 'textarea, ' + open + 'input, ' + open + 'select, ' + open + 'button, #ssave')
     .filter(function (c) { return c.offsetParent !== null && !c.disabled; });
 }
 // The side menu: Up/Down open the section above or below, Right goes into it. In a section: Up/Down walk its
@@ -7218,7 +7344,7 @@ function fields() {
 function moveInSettings(t, key) {
   var navItem = document.querySelector('#snav [aria-current="true"]');
   if ($('snav').contains(t)) {
-    var items = Array.prototype.slice.call(document.querySelectorAll('#snav .snav-item')), j = items.indexOf(t);
+    var items = qsa('#snav .snav-item'), j = items.indexOf(t);
     if (key === 'ArrowUp' || key === 'ArrowDown') {
       var to = items[j + (key === 'ArrowUp' ? -1 : 1)];
       if (to) { setSection(to.getAttribute('data-sec')); to.focus(); }
@@ -7248,7 +7374,7 @@ function moveInSettings(t, key) {
 // The game sheet's controls in page order: its enabled buttons, the PlayGo switch, the fakelib selector, "Back to
 // the recommended setting", the overlay switch and the verify's buttons when shown.
 function modalControls() {
-  return Array.prototype.slice.call(document.querySelectorAll('#modal button:not([disabled]), #modal input:not([disabled]), #modal select:not([disabled]), #modal textarea'))
+  return qsa('#modal button:not([disabled]), #modal input:not([disabled]), #modal select:not([disabled]), #modal textarea')
     .filter(function (c) {
       if (/^m-verify/.test(c.id)) return !$('m-verify-row').hidden && !c.hidden;
       return /^m-(playgo|fakelib|reset|overlay)$/.test(c.id) ? !$(c.id + '-row').hidden : !c.hidden;
@@ -7391,7 +7517,7 @@ function renderAll() {
   renderUpdate();
   renderReceive();
   $('i-path').placeholder = t('iManualPh');
-  $('i-path').setAttribute('aria-label', t('iManualAria'));
+  setAttr($('i-path'), 'aria-label', t('iManualAria'));
   if (inst) renderInst(true);
   if (state) {
     var games = Array.isArray(state.games) ? state.games : [];
@@ -7406,10 +7532,11 @@ function renderAll() {
   }
   renderTlsList();
   placeTabInd();
+  placeNavInd();
 }
 var topbar = document.querySelector('.topbar');
-window.addEventListener('scroll', function () { topbar.classList.toggle('scrolled', (window.pageYOffset || 0) > 4); });
-window.addEventListener('resize', placeTabInd);
+window.addEventListener('scroll', function () { topbar.classList.toggle('scrolled', (window.pageYOffset || 0) > 4); }, { passive: true });
+window.addEventListener('resize', function () { placeTabInd(); placeNavInd(); });
 window.addEventListener('load', placeTabInd);
 live($('offline'), function () { return t('offline'); });
 applyLang();
