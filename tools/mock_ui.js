@@ -53,8 +53,9 @@
 // SHA256SUMS, or with --ampr-fail older, a release older than the bundled ampr-emu-ng. Default: none.
 // The same switches at run time, without a restart (the page picks them up on its next poll):
 //   http://localhost:8095/mock?waiting=none&job=paused&last=needs_confirm&empty=0&update=v1.0.3&update_fail=checksum&tls=never&tls_result=broken&ampr_fail=checksum&image=held&image_fs=ffpkg
-// The page's POSTs answer as the payload would (install queues a job, pause pauses it and it ends
-// as an unfinished install, a path with "replace" in it asks to confirm a replace, and so on).
+// The page's POSTs answer as the payload would (install queues a job behind the one at work, as the engine's queue,
+// and each starts when the one before ends; pause pauses it and it ends as an unfinished install, then the next
+// starts; a path with "replace" in it asks to confirm a replace, and so on).
 // Library samples: a hidden game (PPSA02345, shown with "Show hidden"), a game with a recorded crash
 // ("Tin Harbor", TEST00001, its sheet shows it and Copy report copies GET /api/report), Play (POST /api/launch:
 // the game "runs" for 8 s, then exits), Hide/Show (POST /api/hidden), and Rebuild (rebuild_queued
@@ -470,9 +471,31 @@ let pending = [
   { title_id: 'PPSA09234', source: '/mnt/usb1/Half Done.p5z', dest: '/data', bytes: 7 * GB },
 ];
 let extraJob = null; // a job the page queued (install), else the fixed one of --job
+// The jobs queued behind it, as the engine's queue (mp_api.c, QUEUE_MAX 32): the next starts when one ends.
+let instQueue = [];
 let lastExtra = null;
 let jobStart = Date.now();
 
+// The page's job runs about 1.5 % a second; when it ends the next queued one starts.
+function runJob() {
+  jobStart = Date.now();
+  const job = extraJob;
+  const tick = setInterval(() => {
+    if (extraJob !== job || job.paused) return clearInterval(tick);
+    job.done = Math.min(job.total, job.done + Math.max(300 * MB, Math.floor(job.total * 0.015)));
+    job.stage = job.done > job.total * 0.92 ? 'comprobando' : 'copiando';
+    if (job.done >= job.total) {
+      clearInterval(tick);
+      lastExtra = { kind: 'install', title_id: job.title_id, code: 'done', detail: '' };
+      extraJob = null;
+      nextJob();
+    }
+  }, 1000);
+}
+function nextJob() {
+  extraJob = instQueue.shift() || null;
+  if (extraJob) runJob();
+}
 function currentJob() {
   if (extraJob) return extraJob;
   if (mock.job === 'off') return null;
@@ -504,7 +527,7 @@ function instState() {
     installed: mock.empty ? [] : installed,
     pending: mock.empty ? [] : pending,
     found: mock.empty ? [] : found,
-    job, queue: job ? 1 : 0, last: lastValue(),
+    job, queue: extraJob ? instQueue.length : 0, last: lastValue(),
     smp: { alive: mock.waiting === 'other', version: mock.waiting === 'other' ? '1.7' : '' },
   };
 }
@@ -531,22 +554,21 @@ function instPost(name, body) {
         return { ok: false, code: 'needs_confirm', existing: [{ path: '/data/homebrew/PPSA09999', size: 14 * GB, from_maxpack: false }] };
       if (/full/i.test(p)) return { ok: false, code: 'no_space', need: 60 * GB, avail: 22 * GB };
       const f = found.find((x) => x.path === p) || { title_id: 'PPSA09999', name: p.split('/').pop() };
-      extraJob = { kind: 'install', title_id: f.title_id, name: f.name, stage: 'copiando', done: 0, total: 9 * GB, paused: false };
-      jobStart = Date.now();
-      const tick = setInterval(() => {
-        if (!extraJob || extraJob.paused) return clearInterval(tick);
-        extraJob.done = Math.min(extraJob.total, extraJob.done + 300 * MB);
-        if (extraJob.done >= extraJob.total) {
-          clearInterval(tick);
-          lastExtra = { kind: 'install', title_id: extraJob.title_id, code: 'done', detail: '' };
-          extraJob = null;
-        }
-      }, 1000);
+      // As the engine: a game already running or queued is busy, and the queue holds 32.
+      if ([extraJob, ...instQueue].some((j) => j && j.title_id === f.title_id) || instQueue.length >= 32)
+        return err('busy', 'that game is already being installed or the queue is full');
+      // The fixed job of --job on goes on as the page's own, so the queue behind it runs when it ends.
+      if (!extraJob && mock.job === 'on') { extraJob = Object.assign({}, currentJob()); mock.job = 'off'; runJob(); }
+      const job = { kind: 'install', title_id: f.title_id, name: f.name, stage: 'copiando', done: 0,
+        total: f.install_size || 9 * GB, paused: false };
+      if (extraJob) instQueue.push(job);
+      else { extraJob = job; runJob(); }
       return ok;
     }
     case 'pause': {
       const job = extraJob || (mock.job === 'on' ? currentJob() : null);
-      if (job) {
+      // As the engine: a pause of a job already pausing changes nothing.
+      if (job && !job.paused) {
         // Paused: it ends a moment later as an unfinished install, as in the engine.
         extraJob = Object.assign({}, job, { paused: true });
         setTimeout(() => {
@@ -555,6 +577,7 @@ function instPost(name, body) {
           lastExtra = { kind: 'install', title_id: job.title_id, code: 'stopped', detail: '' };
           extraJob = null;
           mock.job = 'off';
+          nextJob();
         }, 1500);
       }
       return ok;
@@ -1139,7 +1162,8 @@ http.createServer((req, res) => {
     if (req.method === 'GET' && p === '/api/inst/state') return json(res, 200, instState());
     if (req.method === 'GET' && p === '/api/inst/icon') {
       const which = url.searchParams.get('p5z') || '';
-      if (/\.p5z$/i.test(which)) return send(res, 200, 'image/png', fs.readFileSync(path.join(root, 'ps5/icon0.png')));
+      // The --many games have no picture, so their cards show their colours and initials.
+      if (/\.p5z$/i.test(which) && !which.startsWith('/mnt/usb1/')) return send(res, 200, 'image/png', fs.readFileSync(path.join(root, 'ps5/icon0.png')));
       return send(res, 404, 'text/plain', '');
     }
     if (req.method === 'POST' && p.startsWith('/api/inst/')) {

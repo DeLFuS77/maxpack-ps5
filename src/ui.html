@@ -770,6 +770,104 @@ button.inst-item[aria-checked="true"] {
 .inst-pick small { display: block; margin-top: 0.2rem; font-size: 0.82rem; font-weight: 400; color: var(--muted); }
 .inst-pick.none { font-weight: 400; color: var(--muted); }
 .inst-job { background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), var(--glass-edge), var(--glass-drop); }
+#i-open { flex: none; }
+/* A picked game: the white ring, and its place in the queue on its icon's corner. */
+button.inst-item { position: relative; }
+.inst-order {
+  position: absolute; left: 0.45rem; top: 0.35rem; display: flex; align-items: center; justify-content: center;
+  min-width: 1.55rem; height: 1.55rem; padding: 0 0.4rem; border-radius: 999px; background: var(--grad);
+  color: #fff; font-size: 0.78rem; font-weight: 800; box-shadow: 0 0.2rem 0.6rem rgba(0, 0, 0, 0.45);
+}
+.inst-order:empty { display: none; }
+[dir="rtl"] .inst-order { left: auto; right: 0.45rem; }
+/* The picks over where to install: one game by name, several as a count, their size and the first names. */
+.inst-pick { position: relative; }
+.inst-pick.has-clear { padding-right: 6.6rem; }
+[dir="rtl"] .inst-pick.has-clear { padding-right: 0.95rem; padding-left: 6.6rem; }
+.inst-pick-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.6rem; }
+.inst-pick-head small { margin: 0; }
+.inst-pick ol { margin: 0.45rem 0 0; padding: 0 0 0 1.3rem; font-size: 0.85rem; font-weight: 400; color: var(--fg-2); }
+[dir="rtl"] .inst-pick ol { padding: 0 1.3rem 0 0; }
+.inst-pick li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inst-pick li.more { list-style: none; color: var(--muted); }
+.inst-pick .inst-clear { position: absolute; right: 0.6rem; top: 0.6rem; height: 1.9rem; padding: 0 0.85rem; font-size: 0.8rem; }
+[dir="rtl"] .inst-pick .inst-clear { right: auto; left: 0.6rem; }
+
+/* ---------- The install at work, over everything: the cover large, the share in big figures, the queue ---------- */
+/* Opaque: the page behind does not read through, and nothing behind it is drawn again under a blur. */
+.iover { padding: 3vh 4vw; background: #040912; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* Behind it the cover again, drawn 2 % of the size and scaled 50 times: the browser's smoothing blurs it for free. */
+.iover-bg { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: hidden; opacity: 0.45; pointer-events: none; }
+.iover-bg img {
+  position: absolute; left: 0; top: 0; width: 2%; height: 2%;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scale(50); transform: scale(50);
+}
+.iover-bg:after {
+  content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+  background: radial-gradient(ellipse at 30% 35%, rgba(3, 7, 16, 0.1), rgba(3, 7, 16, 0.85) 75%);
+}
+.iover-box { position: relative; width: 100%; max-width: 112rem; }
+.iover-main { display: flex; align-items: center; gap: 3.4rem; }
+.iover-pic, .iq-pic {
+  position: relative; display: flex; align-items: center; justify-content: center; flex: none; overflow: hidden;
+  color: rgba(255, 255, 255, 0.92); font-family: var(--display); font-weight: 800; letter-spacing: -0.03em;
+}
+.iover-pic img, .iq-pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.iover-pic {
+  width: 27rem; height: 27rem; border-radius: 2.2rem; font-size: 7rem;
+  box-shadow: 0 2.4rem 5rem rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.iover-info { flex: 1 1 0%; min-width: 0; }
+.iover-info h2 { font: 800 2.7rem/1.12 var(--display); letter-spacing: -0.02em; color: #fff; overflow-wrap: anywhere; }
+.iover-sub { margin-top: 0.55rem; font-size: 1.1rem; color: var(--fg-2); }
+.iover-pct { margin-top: 1.4rem; font: 800 7.5rem/1 var(--display); letter-spacing: -0.04em; color: #fff; font-variant-numeric: tabular-nums; }
+.iover-bar { width: 100%; height: 1.3rem; margin: 1.3rem 0 1rem; background: rgba(255, 255, 255, 0.14); }
+.iover-bar i {
+  position: relative; overflow: hidden; box-shadow: 0 0 1.4rem rgba(80, 170, 255, 0.55);
+  -webkit-transition: -webkit-transform 0.8s linear; transition: transform 0.8s linear;
+}
+.iover-bar i:after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0));
+  -webkit-animation: sheen 1.8s ease-in-out infinite; animation: sheen 1.8s ease-in-out infinite;
+}
+.iover.paused .iover-bar i:after { -webkit-animation: none; animation: none; opacity: 0; }
+.iover-nums { font-size: 1.2rem; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.iover .btns { display: flex; flex-wrap: wrap; gap: 0.8rem; margin-top: 2rem; }
+.iover .btns button { height: 3.3rem; padding: 0 2.2rem; font-size: 1.05rem; }
+/* The queue: the next games' covers in a row, in the order they will install. */
+.iover-queue { margin-top: 3rem; }
+.iover-queue h3 { margin-bottom: 1rem; font-size: 1.15rem; font-weight: 700; color: var(--fg-2); }
+.iover-queue-row { display: flex; gap: 1.3rem; overflow: hidden; }
+.iq-item { position: relative; flex: none; width: 10.5rem; }
+.iq-pic { width: 10.5rem; height: 10.5rem; border-radius: 1.3rem; font-size: 2.8rem; box-shadow: 0 0.9rem 2.2rem rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.iq-item b { display: block; margin-top: 0.6rem; font-size: 0.92rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iq-item small { display: block; margin-top: 0.1rem; font-size: 0.8rem; color: var(--muted); }
+.iq-item .inst-order { left: 0.5rem; top: 0.5rem; }
+.iq-more .iq-pic { background: rgba(255, 255, 255, 0.08); font-size: 2rem; }
+.iq-out {
+  position: absolute; right: 0.45rem; top: 0.45rem; width: 2.1rem; height: 2.1rem; padding: 0; border-radius: 50%;
+  background: rgba(4, 9, 18, 0.72); color: #fff; font-size: 1.2rem; font-weight: 700; line-height: 1;
+}
+.iq-out:hover, .iq-out:focus { background: var(--danger, #c0304a); }
+[dir="rtl"] .iq-out { right: auto; left: 0.45rem; }
+[dir="rtl"] .iq-item .inst-order { left: auto; right: 0.5rem; }
+.iover:not([hidden]) .iover-pic { -webkit-animation: sheet-in 0.5s var(--ease); animation: sheet-in 0.5s var(--ease); }
+.iover:not([hidden]) .iq-item { -webkit-animation: rise-in 0.5s var(--ease) backwards; animation: rise-in 0.5s var(--ease) backwards; }
+.iq-item:nth-child(2) { -webkit-animation-delay: 0.06s; animation-delay: 0.06s; }
+.iq-item:nth-child(3) { -webkit-animation-delay: 0.12s; animation-delay: 0.12s; }
+.iq-item:nth-child(4) { -webkit-animation-delay: 0.18s; animation-delay: 0.18s; }
+.iq-item:nth-child(n+5) { -webkit-animation-delay: 0.24s; animation-delay: 0.24s; }
+@media (max-width: 860px) {
+  .iover { align-items: flex-start; overflow-y: auto; padding: 1.4rem 1rem; }
+  .iover-main { flex-direction: column; align-items: flex-start; gap: 1.2rem; }
+  .iover-pic { width: 11rem; height: 11rem; border-radius: 1.4rem; font-size: 3rem; }
+  .iover-info h2 { font-size: 1.7rem; }
+  .iover-pct { font-size: 4.2rem; }
+  .iover-queue-row { flex-wrap: wrap; }
+  .iq-item { width: 7rem; }
+  .iq-pic { width: 7rem; height: 7rem; font-size: 1.8rem; }
+}
 /* The job in one line: art, name and figures over the bar, the share, Pause. */
 .inst-job { gap: 1.1rem; margin-bottom: 1rem; padding: 0.75rem 1.1rem; }
 .job-pic .inst-icon { width: 3.4rem; height: 3.4rem; border-radius: 0.8rem; font-size: 1.1rem; }
@@ -1034,6 +1132,7 @@ button.inst-item[aria-checked="true"] {
         <div class="meter"><i id="i-job-bar"></i></div>
       </div>
       <span class="pct" id="i-job-pct"></span>
+      <button type="button" id="i-open" data-i18n="iOverOpen">Full view</button>
       <button type="button" id="i-pause" data-i18n="iPause">Pause</button>
     </div>
     <div class="inst-cols">
@@ -1052,7 +1151,7 @@ button.inst-item[aria-checked="true"] {
         </div>
         <div class="inst-scroll" id="i-scroll">
           <div class="inst-pane" data-list="found">
-            <div class="inst-list" id="i-found" role="radiogroup" aria-label="Games to install" data-i18n-aria="iFound"></div>
+            <div class="inst-list" id="i-found" role="group" aria-label="Games to install" data-i18n-aria="iFound"></div>
             <p class="empty" id="i-found-empty" hidden data-i18n="iFoundEmpty">No .p5z, game folder or image on the drives or in /data/maxpack.</p>
           </div>
           <div class="inst-pane" data-list="installed" hidden>
@@ -1069,7 +1168,7 @@ button.inst-item[aria-checked="true"] {
         </form>
       </div>
       <div class="inst-side card2">
-        <p class="inst-pick" id="i-pick"></p>
+        <div class="inst-pick" id="i-pick"></div>
         <h3 id="i-dest-title" data-i18n="iDest">Where to install</h3>
         <div class="inst-drives" id="i-drives" role="radiogroup" aria-labelledby="i-dest-title"></div>
         <label class="row" id="i-del-row"><span class="lbl" data-i18n="iDeleteP5z">Delete the .p5z once it is installed and verified</span><input type="checkbox" id="i-del"></label>
@@ -1273,6 +1372,34 @@ button.inst-item[aria-checked="true"] {
       <h3 data-i18n="storage">Storage</h3>
       <div class="stack" id="m-stack"></div>
       <div class="legend" id="m-legend"></div>
+    </div>
+  </div>
+</div>
+
+<!-- The install at work, over everything (Install): its cover large, the share in big figures and a thick bar, and
+     the covers of the games queued after it. Circle or "Back to the list" closes it; the strip on Install opens it. -->
+<div class="scrim iover" id="iover" hidden>
+  <div class="iover-bg" id="io-bg" aria-hidden="true"></div>
+  <div class="iover-box" role="dialog" aria-modal="true" aria-labelledby="io-what">
+    <div class="iover-main">
+      <div class="iover-pic" id="io-pic" aria-hidden="true"></div>
+      <div class="iover-info">
+        <h2 id="io-what"></h2>
+        <p class="iover-sub" id="io-sub"></p>
+        <p class="iover-pct" id="io-pct"></p>
+        <div class="meter iover-bar"><i id="io-bar"></i></div>
+        <p class="iover-nums" id="io-nums"></p>
+        <div class="btns">
+          <button type="button" id="io-pause" data-i18n="iPause">Pause</button>
+          <button class="danger" type="button" id="io-cancel" data-i18n="iCancel">Cancel</button>
+          <button class="danger" type="button" id="io-cancel-all" data-i18n="iCancelAll">Cancel all</button>
+          <button class="primary" type="button" id="io-hide" data-i18n="iOverHide">Back to the list</button>
+        </div>
+      </div>
+    </div>
+    <div class="iover-queue" id="io-queue-box" hidden>
+      <h3 id="io-queue-title"></h3>
+      <div class="iover-queue-row" id="io-queue"></div>
     </div>
   </div>
 </div>
@@ -1522,6 +1649,14 @@ var MSG = {
     iDiscardText: 'What was copied of it ({size}) will be deleted.', iDiscarded: 'Discarded.',
     iKind_p5z: 'MaxPack .p5z', iKind_folder: 'Folder', iKind_image: 'Image', iAsIs: 'copied as is',
     iQueued: 'Queued. You can keep using the page.',
+    iQueuedN: '{n} games queued. You can keep using the page.', iAdding: 'Adding to the queue: {i} of {n}...',
+    iPickN: '{n} games', iPickTotal: '{size} in all', iPickMore: '+{n} more', iClearPicks: 'Clear', iInstallN: 'Install {n}',
+    iOverOpen: 'Full view', iOverHide: 'Back to the list', iOverNext: 'Next in the queue ({n})', iOverTo: 'to {drive}',
+    iCancel: 'Cancel', iCancelAll: 'Cancel all', iCancelYes: 'Stop and delete',
+    iCancelTitle: 'Cancel installing {name}?', iCancelText: 'It stops, and what was copied is deleted. The games in the queue go on.',
+    iCancelAllTitle: 'Cancel every install?', iCancelAllText: 'The install at work stops and what it copied is deleted; the games in the queue are not installed.',
+    iCancelling: 'Cancelling {name}...', iCancelled: '{name}: install cancelled.', iDequeue: 'Take {name} out of the queue',
+    iDequeued: '{name} taken out of the queue.',
     iReplaceTitle: 'Install and replace?',
     iReplaceText: 'So that only one copy is left, once the new one is installed and verified this will be deleted:',
     iReplaceYes: 'Install and replace',
@@ -1856,6 +1991,28 @@ var MSG = {
     iKind_image: "Образ",
     iAsIs: "копируется как есть",
     iQueued: "В очереди. Страницей можно пользоваться дальше.",
+    iQueuedN: "В очереди игр: {n}. Страницей можно пользоваться дальше.",
+    iAdding: "Добавление в очередь: {i} из {n}...",
+    iPickN: "Игр: {n}",
+    iPickTotal: "всего {size}",
+    iPickMore: "и ещё {n}",
+    iClearPicks: "Сбросить",
+    iInstallN: "Установить ({n})",
+    iOverOpen: "Крупно",
+    iOverHide: "К списку",
+    iOverNext: "Далее в очереди ({n})",
+    iOverTo: "на {drive}",
+    iCancel: "Отменить",
+    iCancelAll: "Отменить всё",
+    iCancelYes: "Остановить и удалить",
+    iCancelTitle: "Отменить установку {name}?",
+    iCancelText: "Установка остановится, а скопированное будет удалено. Игры в очереди продолжат устанавливаться.",
+    iCancelAllTitle: "Отменить все установки?",
+    iCancelAllText: "Текущая установка остановится, а скопированное будет удалено; игры в очереди не будут установлены.",
+    iCancelling: "Отмена {name}...",
+    iCancelled: "{name}: установка отменена.",
+    iDequeue: "Убрать {name} из очереди",
+    iDequeued: "{name} убрана из очереди.",
     iReplaceTitle: "Установить с заменой?",
     iReplaceText: "Чтобы осталась одна копия, после установки и проверки новой будет удалено следующее:",
     iReplaceYes: "Установить с заменой",
@@ -2190,6 +2347,28 @@ var MSG = {
     iKind_image: "镜像",
     iAsIs: "原样复制",
     iQueued: "已加入队列。你可以继续使用本页面。",
+    iQueuedN: "已将 {n} 个游戏加入队列。你可以继续使用本页面。",
+    iAdding: "正在加入队列：第 {i} 个，共 {n} 个...",
+    iPickN: "{n} 个游戏",
+    iPickTotal: "共 {size}",
+    iPickMore: "另有 {n} 个",
+    iClearPicks: "清除",
+    iInstallN: "安装 {n} 个",
+    iOverOpen: "大图查看",
+    iOverHide: "返回列表",
+    iOverNext: "队列中的下一个（{n}）",
+    iOverTo: "到 {drive}",
+    iCancel: "取消",
+    iCancelAll: "全部取消",
+    iCancelYes: "停止并删除",
+    iCancelTitle: "要取消安装 {name} 吗？",
+    iCancelText: "安装会停止，已复制的内容会被删除。队列中的游戏会继续安装。",
+    iCancelAllTitle: "要取消所有安装吗？",
+    iCancelAllText: "当前安装会停止，已复制的内容会被删除；队列中的游戏不会安装。",
+    iCancelling: "正在取消 {name}...",
+    iCancelled: "{name}：已取消安装。",
+    iDequeue: "将 {name} 移出队列",
+    iDequeued: "已将 {name} 移出队列。",
     iReplaceTitle: "安装并替换？",
     iReplaceText: "为了只保留一份，新副本安装并校验完成后，将删除以下内容：",
     iReplaceYes: "安装并替换",
@@ -2533,6 +2712,28 @@ var MSG = {
     iKind_image: "Image",
     iAsIs: "unverändert kopiert",
     iQueued: "In der Warteschlange. Du kannst die Seite weiter nutzen.",
+    iQueuedN: "{n} Spiele in der Warteschlange. Du kannst die Seite weiter nutzen.",
+    iAdding: "Wird in die Warteschlange gestellt: {i} von {n}...",
+    iPickN: "{n} Spiele",
+    iPickTotal: "{size} insgesamt",
+    iPickMore: "+{n} weitere",
+    iClearPicks: "Leeren",
+    iInstallN: "{n} installieren",
+    iOverOpen: "Großansicht",
+    iOverHide: "Zurück zur Liste",
+    iOverNext: "Als Nächstes in der Warteschlange ({n})",
+    iOverTo: "auf {drive}",
+    iCancel: "Abbrechen",
+    iCancelAll: "Alle abbrechen",
+    iCancelYes: "Stoppen und löschen",
+    iCancelTitle: "Installation von {name} abbrechen?",
+    iCancelText: "Sie wird gestoppt, und was schon kopiert wurde, wird gelöscht. Die Spiele in der Warteschlange laufen weiter.",
+    iCancelAllTitle: "Alle Installationen abbrechen?",
+    iCancelAllText: "Die laufende Installation wird gestoppt und das Kopierte gelöscht; die Spiele in der Warteschlange werden nicht installiert.",
+    iCancelling: "{name} wird abgebrochen...",
+    iCancelled: "{name}: Installation abgebrochen.",
+    iDequeue: "{name} aus der Warteschlange nehmen",
+    iDequeued: "{name} aus der Warteschlange genommen.",
     iReplaceTitle: "Installieren und ersetzen?",
     iReplaceText: "Damit nur eine Kopie übrig bleibt, wird nach Installation und Prüfung der neuen Kopie Folgendes gelöscht:",
     iReplaceYes: "Installieren und ersetzen",
@@ -2829,6 +3030,28 @@ var MSG = {
     iDiscardText: 'Se borrará lo ya copiado ({size}).', iDiscarded: 'Descartado.',
     iKind_p5z: '.p5z de MaxPack', iKind_folder: 'Carpeta', iKind_image: 'Imagen', iAsIs: 'se copia tal cual',
     iQueued: 'En cola. Puedes seguir usando la página.',
+    iQueuedN: "{n} juegos en cola. Puedes seguir usando la página.",
+    iAdding: "Añadiendo a la cola: {i} de {n}...",
+    iPickN: "{n} juegos",
+    iPickTotal: "{size} en total",
+    iPickMore: "y {n} más",
+    iClearPicks: "Quitar",
+    iInstallN: "Instalar {n}",
+    iOverOpen: "Ver en grande",
+    iOverHide: "Volver a la lista",
+    iOverNext: "Siguientes en la cola ({n})",
+    iOverTo: "en {drive}",
+    iCancel: "Cancelar",
+    iCancelAll: "Cancelar todo",
+    iCancelYes: "Parar y borrar",
+    iCancelTitle: "¿Cancelar la instalación de {name}?",
+    iCancelText: "Se para y se borra lo que ya se ha copiado. Los juegos de la cola siguen.",
+    iCancelAllTitle: "¿Cancelar todas las instalaciones?",
+    iCancelAllText: "La instalación en marcha se para y se borra lo que había copiado; los juegos de la cola no se instalan.",
+    iCancelling: "Cancelando {name}...",
+    iCancelled: "{name}: instalación cancelada.",
+    iDequeue: "Quitar {name} de la cola",
+    iDequeued: "{name} ya no está en la cola.",
     iReplaceTitle: '¿Instalar y reemplazar?',
     iReplaceText: 'Para que quede una sola copia, después de instalar y verificar la nueva se borrará:',
     iReplaceYes: 'Instalar y reemplazar',
@@ -3164,6 +3387,28 @@ var MSG = {
     iKind_image: "Image",
     iAsIs: "copié tel quel",
     iQueued: "En attente. Vous pouvez continuer à utiliser la page.",
+    iQueuedN: "{n} jeux en attente. Vous pouvez continuer à utiliser la page.",
+    iAdding: "Ajout à la file : {i} sur {n}...",
+    iPickN: "{n} jeux",
+    iPickTotal: "{size} au total",
+    iPickMore: "+{n} autres",
+    iClearPicks: "Effacer",
+    iInstallN: "Installer {n}",
+    iOverOpen: "Vue agrandie",
+    iOverHide: "Retour à la liste",
+    iOverNext: "Ensuite dans la file ({n})",
+    iOverTo: "sur {drive}",
+    iCancel: "Annuler",
+    iCancelAll: "Tout annuler",
+    iCancelYes: "Arrêter et supprimer",
+    iCancelTitle: "Annuler l'installation de {name} ?",
+    iCancelText: "Elle s'arrête, et ce qui a été copié est supprimé. Les jeux de la file continuent.",
+    iCancelAllTitle: "Annuler toutes les installations ?",
+    iCancelAllText: "L'installation en cours s'arrête et ce qu'elle a copié est supprimé ; les jeux de la file ne sont pas installés.",
+    iCancelling: "Annulation de {name}...",
+    iCancelled: "{name} : installation annulée.",
+    iDequeue: "Retirer {name} de la file",
+    iDequeued: "{name} retiré de la file.",
     iReplaceTitle: "Installer et remplacer ?",
     iReplaceText: "Pour qu'il ne reste qu'une copie, une fois la nouvelle installée et vérifiée, ceci sera supprimé :",
     iReplaceYes: "Installer et remplacer",
@@ -3500,6 +3745,28 @@ var MSG = {
     iKind_image: "イメージ",
     iAsIs: "そのままコピー",
     iQueued: "待機に追加しました。このまま引き続きページを使えます。",
+    iQueuedN: "{n} 本のゲームを待機に追加しました。このまま引き続きページを使えます。",
+    iAdding: "待機に追加中: {n} 本中 {i} 本目...",
+    iPickN: "{n} 本のゲーム",
+    iPickTotal: "合計 {size}",
+    iPickMore: "ほか {n} 本",
+    iClearPicks: "クリア",
+    iInstallN: "{n} 本をインストール",
+    iOverOpen: "大きく表示",
+    iOverHide: "リストに戻る",
+    iOverNext: "次に待機中 ({n})",
+    iOverTo: "{drive} へ",
+    iCancel: "キャンセル",
+    iCancelAll: "すべてキャンセル",
+    iCancelYes: "停止して削除",
+    iCancelTitle: "{name} のインストールをキャンセルしますか？",
+    iCancelText: "インストールを停止し、コピー済みのデータを削除します。待機中のゲームはそのまま続きます。",
+    iCancelAllTitle: "すべてのインストールをキャンセルしますか？",
+    iCancelAllText: "実行中のインストールを停止してコピー済みのデータを削除します。待機中のゲームはインストールされません。",
+    iCancelling: "{name} をキャンセル中...",
+    iCancelled: "{name}: インストールをキャンセルしました。",
+    iDequeue: "{name} を待機から外す",
+    iDequeued: "{name} を待機から外しました。",
     iReplaceTitle: "インストールして置き換えますか?",
     iReplaceText: "コピーを 1 つだけにするため、新しいものをインストールして検証したあとに、次を削除します:",
     iReplaceYes: "インストールして置き換える",
@@ -3843,6 +4110,28 @@ var MSG = {
     iKind_image: "Imagem",
     iAsIs: "copiado como está",
     iQueued: "Na fila. Você pode continuar usando a página.",
+    iQueuedN: "{n} jogos na fila. Você pode continuar usando a página.",
+    iAdding: "Adicionando à fila: {i} de {n}...",
+    iPickN: "{n} jogos",
+    iPickTotal: "{size} no total",
+    iPickMore: "+{n} outros",
+    iClearPicks: "Limpar",
+    iInstallN: "Instalar {n}",
+    iOverOpen: "Ver em tela cheia",
+    iOverHide: "Voltar à lista",
+    iOverNext: "Próximos na fila ({n})",
+    iOverTo: "em {drive}",
+    iCancel: "Cancelar",
+    iCancelAll: "Cancelar tudo",
+    iCancelYes: "Parar e excluir",
+    iCancelTitle: "Cancelar a instalação de {name}?",
+    iCancelText: "Ela para, e o que já foi copiado é excluído. Os jogos da fila continuam.",
+    iCancelAllTitle: "Cancelar todas as instalações?",
+    iCancelAllText: "A instalação em andamento para e o que ela copiou é excluído; os jogos da fila não são instalados.",
+    iCancelling: "Cancelando {name}...",
+    iCancelled: "{name}: instalação cancelada.",
+    iDequeue: "Tirar {name} da fila",
+    iDequeued: "{name} saiu da fila.",
     iReplaceTitle: "Instalar e substituir?",
     iReplaceText: "Para ficar só uma cópia, depois que a nova for instalada e verificada, isto será excluído:",
     iReplaceYes: "Instalar e substituir",
@@ -4187,6 +4476,28 @@ var MSG = {
     iKind_image: "Immagine",
     iAsIs: "copiato così com'è",
     iQueued: "In coda. Puoi continuare a usare la pagina.",
+    iQueuedN: "{n} giochi in coda. Puoi continuare a usare la pagina.",
+    iAdding: "Aggiunta alla coda: {i} di {n}...",
+    iPickN: "{n} giochi",
+    iPickTotal: "{size} in tutto",
+    iPickMore: "altri {n}",
+    iClearPicks: "Svuota",
+    iInstallN: "Installa {n}",
+    iOverOpen: "Vista grande",
+    iOverHide: "Torna all'elenco",
+    iOverNext: "Prossimi in coda ({n})",
+    iOverTo: "su {drive}",
+    iCancel: "Annulla",
+    iCancelAll: "Annulla tutto",
+    iCancelYes: "Ferma ed elimina",
+    iCancelTitle: "Annullare l'installazione di {name}?",
+    iCancelText: "Si ferma e ciò che è stato copiato viene eliminato. I giochi in coda continuano.",
+    iCancelAllTitle: "Annullare tutte le installazioni?",
+    iCancelAllText: "L'installazione in corso si ferma e ciò che ha copiato viene eliminato; i giochi in coda non vengono installati.",
+    iCancelling: "Annullamento di {name}...",
+    iCancelled: "{name}: installazione annullata.",
+    iDequeue: "Togli {name} dalla coda",
+    iDequeued: "{name} tolto dalla coda.",
     iReplaceTitle: "Installare e sostituire?",
     iReplaceText: "Perché resti una sola copia, una volta installata e verificata la nuova, questo verrà eliminato:",
     iReplaceYes: "Installa e sostituisci",
@@ -4522,6 +4833,28 @@ var MSG = {
     iKind_image: "이미지",
     iAsIs: "그대로 복사",
     iQueued: "대기열에 추가했습니다. 페이지를 계속 사용할 수 있습니다.",
+    iQueuedN: "게임 {n}개를 대기열에 추가했습니다. 페이지를 계속 사용할 수 있습니다.",
+    iAdding: "대기열에 추가 중: {n}개 중 {i}번째...",
+    iPickN: "게임 {n}개",
+    iPickTotal: "총 {size}",
+    iPickMore: "외 {n}개",
+    iClearPicks: "지우기",
+    iInstallN: "{n}개 설치",
+    iOverOpen: "크게 보기",
+    iOverHide: "목록으로 돌아가기",
+    iOverNext: "다음 대기열 ({n})",
+    iOverTo: "{drive}에",
+    iCancel: "취소",
+    iCancelAll: "모두 취소",
+    iCancelYes: "중지하고 삭제",
+    iCancelTitle: "{name} 설치를 취소할까요?",
+    iCancelText: "설치가 중지되고 이미 복사된 내용이 삭제됩니다. 대기열의 게임은 계속 설치됩니다.",
+    iCancelAllTitle: "모든 설치를 취소할까요?",
+    iCancelAllText: "진행 중인 설치가 중지되고 복사된 내용이 삭제되며, 대기열의 게임은 설치되지 않습니다.",
+    iCancelling: "{name} 취소 중...",
+    iCancelled: "{name}: 설치를 취소했습니다.",
+    iDequeue: "{name}을(를) 대기열에서 빼기",
+    iDequeued: "{name}을(를) 대기열에서 뺐습니다.",
     iReplaceTitle: "설치하고 교체할까요?",
     iReplaceText: "사본이 하나만 남도록, 새 사본을 설치하고 검증한 뒤 다음 항목을 삭제합니다:",
     iReplaceYes: "설치하고 교체",
@@ -4864,6 +5197,28 @@ var MSG = {
     iKind_image: "صورة",
     iAsIs: "نُسخت كما هي",
     iQueued: "أُضيفت إلى قائمة الانتظار. يمكنك متابعة استخدام الصفحة.",
+    iQueuedN: "أُضيفت {n} ألعاب إلى قائمة الانتظار. يمكنك متابعة استخدام الصفحة.",
+    iAdding: "جارٍ الإضافة إلى قائمة الانتظار: {i} من {n}...",
+    iPickN: "{n} ألعاب",
+    iPickTotal: "{size} إجمالًا",
+    iPickMore: "و{n} أخرى",
+    iClearPicks: "مسح",
+    iInstallN: "تثبيت {n}",
+    iOverOpen: "عرض كبير",
+    iOverHide: "العودة إلى القائمة",
+    iOverNext: "التالي في قائمة الانتظار ({n})",
+    iOverTo: "إلى {drive}",
+    iCancel: "إلغاء",
+    iCancelAll: "إلغاء الكل",
+    iCancelYes: "إيقاف وحذف",
+    iCancelTitle: "هل تريد إلغاء تثبيت {name}؟",
+    iCancelText: "سيتوقف التثبيت ويُحذف ما نُسخ. تستمر الألعاب في قائمة الانتظار.",
+    iCancelAllTitle: "هل تريد إلغاء كل عمليات التثبيت؟",
+    iCancelAllText: "يتوقف التثبيت الجاري ويُحذف ما نسخه، ولن تُثبَّت الألعاب في قائمة الانتظار.",
+    iCancelling: "جارٍ إلغاء {name}...",
+    iCancelled: "{name}: أُلغي التثبيت.",
+    iDequeue: "إخراج {name} من قائمة الانتظار",
+    iDequeued: "أُخرجت {name} من قائمة الانتظار.",
     iReplaceTitle: "تثبيت واستبدال؟",
     iReplaceText: "لتبقى نسخة واحدة فقط، سيُحذف ما يلي بعد تثبيت النسخة الجديدة والتحقق منها:",
     iReplaceYes: "تثبيت واستبدال",
@@ -5695,9 +6050,10 @@ function modalOpen() { return !$('modal').hidden; }
 // PS browser drives its own cursor, so only inert keeps it out of the layers behind the top one (as SMP does).
 function syncInert() {
   if (!PS) return;
-  var dialog = !$('confirm').hidden, below = dialog || modalOpen();
+  var dialog = !$('confirm').hidden, below = dialog || modalOpen() || overOpen();
   ['.topbar', '.banners', 'main'].forEach(function (q) { document.querySelector(q).inert = below; });
   $('modal').inert = dialog && modalOpen();
+  $('iover').inert = dialog && overOpen();
   tabSeat();
 }
 function closeModal() {
@@ -6240,9 +6596,14 @@ function closeConfirm() {
   confirmOpener = null;
   if (back && document.body.contains(back) && !back.disabled) back.focus();
   else if (modalOpen()) $('m-close').focus();
+  else if (overOpen()) $('io-hide').focus();
+  else if (!$('install').hidden && instControls().length) instControls()[0].focus();
   else focusChip();
 }
 function ask(title, message, yes, fn) {
+  var before = confirmNoFn;
+  confirmNoFn = null;
+  if (before) before();
   setText($('ctitle'), title);
   setText($('ctext'), message);
   setText($('cyes'), yes);
@@ -6252,10 +6613,25 @@ function ask(title, message, yes, fn) {
   syncInert();
   $('cno').focus();
 }
-$('cno').onclick = function () { confirmFn = null; closeConfirm(); };
+// ask() as a promise: true for yes, false for Cancel (or Circle).
+var confirmNoFn = null;
+function askAsync(title, message, yes) {
+  return new Promise(function (done) {
+    ask(title, message, yes, function () { done(true); });
+    confirmNoFn = function () { done(false); };
+  });
+}
+$('cno').onclick = function () {
+  var no = confirmNoFn;
+  confirmFn = null;
+  confirmNoFn = null;
+  closeConfirm();
+  if (no) no();
+};
 $('cyes').onclick = function () {
   var fn = confirmFn;
   confirmFn = null;
+  confirmNoFn = null;
   closeConfirm();
   if (fn) fn();
 };
@@ -6841,6 +7217,7 @@ function setView(v) {
   else if (opening) loadSettings();
   else if (v !== 'settings') settingsRequest++;
   instView(v === 'install');
+  if (v !== 'install') closeOver(true);
   fitInstall();
   logOpen = v === 'settings' && section === 'log';
   fitLog();
@@ -6857,7 +7234,7 @@ function currentView() {
 // L1/R1: the screen before or after, round. Not while the sheet or a dialog is open.
 var VIEWS = ['library', 'install', 'settings'];
 function stepView(d) {
-  if (modalOpen() || !$('confirm').hidden) return;
+  if (modalOpen() || !$('confirm').hidden || overOpen()) return;
   flashKey(d < 0 ? 'L1' : 'R1');
   // L1/R1 step by screen side, as L2/R2 do: the tabs run right to left in RTL.
   if (isRtl()) d = -d;
@@ -6868,7 +7245,7 @@ function stepView(d) {
 }
 // L2/R2 on the screen open: the type filter over the library, the list on Install, the section in Settings.
 function shoulderStep(d) {
-  if (modalOpen() || !$('confirm').hidden) return;
+  if (modalOpen() || !$('confirm').hidden || overOpen()) return;
   flashKey(d < 0 ? 'L2' : 'R2');
   if (!$('library').hidden) stepFilter(d);
   else if (!$('settings').hidden) stepSection(d);
@@ -7005,7 +7382,10 @@ $('grid').addEventListener('focusout', function (e) { if (!cardOf(e.relatedTarge
 // ---- chunk 4: Install, the phase-2 installer (/api/inst/<x> is its own /api/<x>) ----
 // Its answers: 200 {ok:true, ...} or {ok:false, code, detail} (detail in English, from the engine);
 // 503 {code:'starting'|'no_installer'} from the payload. Polled every second while the tab is open.
-var inst = null, instTimer = null, instOn = false, instSel = null, instDest = null, instExtra = [];
+var inst = null, instTimer = null, instOn = false, instDest = null, instExtra = [];
+// The games picked to install, in the order picked: the order of the queue. A .p5z that grew is never picked (it plays
+// from the .p5z; the engine would refuse it).
+var instPicks = [], instAdding = false;
 // instNames: every title id -> name seen, so a result still names a game gone from the lists.
 var instNames = {}, instLastKey = null, instStateErr = false;
 var instSpeed = { id: '', t: 0, done: 0, v: 0 };
@@ -7046,28 +7426,33 @@ async function instPost(name, body) {
   instSchedule(300);
   return j;
 }
+// Install polls every second while it is open; another screen goes on asking every 2 s while a cancel waits for its
+// game's turn or for the queue to end (instCancelOut), so it is done whichever screen is open.
 function instSchedule(ms) {
   clearTimeout(instTimer);
-  if (instOn && !stopped) instTimer = setTimeout(instPoll, document.hidden ? Math.max(ms, 15000) : ms);
+  if (stopped || !(instOn || instCancelOut())) return;
+  instTimer = setTimeout(instPoll, document.hidden ? Math.max(ms, 15000) : instOn ? ms : Math.max(ms, 2000));
 }
 function instView(on) {
   if (on === instOn) return;
   instOn = on;
-  if (on) instPoll(); else clearTimeout(instTimer);
+  if (on) instPoll(); else instSchedule(2000);
 }
 async function instPoll() {
-  if (!instOn || stopped) return;
+  if (stopped || !(instOn || instCancelOut())) return;
   try {
     var j = await instReq('GET', 'state');
     if (j.ok === false) {
-      instStateErr = true;
-      instError(j.code, j.code === 'starting' ? '' : j.detail);
+      if (instOn) { instStateErr = true; instError(j.code, j.code === 'starting' ? '' : j.detail); }
     } else {
       if (instStateErr) { instStateErr = false; setBanner('i-msg', false); }
       inst = j;
-      renderInst(false);
+      // A fresh state: what was queued and what was cancelled are brought in line with it, then drawn.
+      instReconcile();
+      instCancelTick();
+      if (instOn) renderInst(false);
     }
-  } catch (e) { instStateErr = true; instNet(); }
+  } catch (e) { if (instOn) { instStateErr = true; instNet(); } }
   // Also when the installer did not answer: a notice over the screens may have come or gone.
   fitInstall();
   instSchedule(1000);
@@ -7085,11 +7470,6 @@ function instAll() {
     if (!list.some(function (f) { return f.path === x.path; })) list.push(x);
   });
   return list;
-}
-function instKindOf(path) {
-  var list = instAll();
-  for (var i = 0; i < list.length; i++) if (list[i].path === path) return list[i].kind || 'p5z';
-  return 'p5z';
 }
 // The game's icon (src) over its initials; the initials stay when there is none.
 function instIcon(name, src) {
@@ -7127,29 +7507,65 @@ function instSize(item) {
   box.appendChild(nums);
   return box;
 }
-function instSelect(path) {
-  instSel = path;
-  // The chosen game over the destinations, drawn again only when it changes (Install polls every second).
-  var item = instItem(path), pick = $('i-pick');
-  var name = item ? item.name || item.title_id : t('iPickFirst');
-  var line = item ? [item.title_id, fmtSize(item.install_size)].join(' \u00b7 ') : '';
-  if (pick._key !== name + '|' + line) {
-    // A new choice comes in (not the first drawing, nor a language switch: same game).
-    var again = pick._key != null && pick._tid !== (item && item.title_id);
-    pick._key = name + '|' + line;
-    pick._tid = item && item.title_id;
-    if (again) { pick.classList.remove('pop'); void pick.offsetWidth; pick.classList.add('pop'); }
-    pick.classList.toggle('none', !item);
-    pick.textContent = name;
-    if (line) pick.appendChild(el('small', null, line));
+// A game pressed in the list: picked (last in the queue), or unpicked.
+function instTogglePick(path) {
+  var item = instItem(path);
+  if (!item) return;
+  var at = instPicks.indexOf(path);
+  if (at >= 0) instPicks.splice(at, 1);
+  else if (item.grown) { instError('grown_p5z'); return; }
+  else instPicks.push(path);
+  renderInstPicks();
+}
+// The picks over the destinations (one game by name; several as a count, their size and the first names, with Clear),
+// each picked row's place in the queue, and Install's label. Drawn again only when the picks change.
+function renderInstPicks() {
+  var items = instPicks.map(instItem).filter(Boolean), pick = $('i-pick');
+  var total = items.reduce(function (s, x) { return s + (Number(x.install_size) || 0); }, 0);
+  var key = lang + '|' + instPicks.join('|');
+  if (pick._key !== key) {
+    // One more picked comes in (not the first drawing, nor a language switch).
+    var grew = pick._key != null && items.length > (pick._n || 0);
+    pick._key = key;
+    pick._n = items.length;
+    if (grew) { pick.classList.remove('pop'); void pick.offsetWidth; pick.classList.add('pop'); }
+    pick.classList.toggle('none', !items.length);
+    pick.classList.toggle('has-clear', items.length > 1);
+    pick.textContent = '';
+    if (!items.length) pick.appendChild(document.createTextNode(t('iPickFirst')));
+    else if (items.length === 1) {
+      pick.appendChild(document.createTextNode(items[0].name || items[0].title_id));
+      pick.appendChild(el('small', null, [items[0].title_id, fmtSize(items[0].install_size)].join(' \u00b7 ')));
+    } else {
+      var head = el('span', 'inst-pick-head'), list = el('ol');
+      head.appendChild(el('span', null, t('iPickN', { n: items.length })));
+      head.appendChild(el('small', null, t('iPickTotal', { size: fmtSize(total) })));
+      items.slice(0, 4).forEach(function (x) { list.appendChild(el('li', null, x.name || x.title_id)); });
+      if (items.length > 4) list.appendChild(el('li', 'more', t('iPickMore', { n: items.length - 4 })));
+      pick.appendChild(head);
+      pick.appendChild(list);
+      var clear = el('button', 'small inst-clear', t('iClearPicks'));
+      clear.type = 'button';
+      clear.onclick = function () {
+        instPicks = [];
+        renderInstPicks();
+        var first = qsa('#i-found .inst-item')[0];
+        if (first) first.focus();
+      };
+      pick.appendChild(clear);
+    }
   }
-  var p5z = instKindOf(path) === 'p5z';
+  var p5z = items.some(function (x) { return (x.kind || 'p5z') === 'p5z'; });
   setHidden($('i-del-row'), !p5z);
   if (!p5z) $('i-del').checked = false;
   var rows = $('i-found').children;
-  for (var i = 0; i < rows.length; i++)
-    setAttr(rows[i], 'aria-checked', String(rows[i].getAttribute('data-path') === path));
-  // Each destination says whether the chosen game fits there.
+  for (var i = 0; i < rows.length; i++) {
+    var n = instPicks.indexOf(rows[i].getAttribute('data-path')) + 1;
+    setAttr(rows[i], 'aria-checked', String(n > 0));
+    setText(rows[i].querySelector('.inst-order'), n ? String(n) : '');
+  }
+  setText($('i-install'), items.length > 1 ? t('iInstallN', { n: items.length }) : t('iInstall'));
+  // Each destination says whether the picked games fit there, all of them together.
   if (inst) renderInstDrives(false);
 }
 function instItem(path) {
@@ -7162,21 +7578,31 @@ var INST_MARGIN = 256 * 1048576;
 // Bytes the game `item` is short of on drive `d`, 0 when it fits: its install size plus the margin
 // against the drive's free space, plus what an unfinished install of it already copied there (the
 // engine counts that as free too). The engine checks again when Install is pressed.
-function instShort(item, d) {
-  if (!item || !d || !(Number(item.install_size) > 0)) return 0;
-  var have = Number(d.free) || 0;
-  (inst && Array.isArray(inst.pending) ? inst.pending : []).forEach(function (p) {
-    if (p.title_id === item.title_id && p.dest === d.root) have += Number(p.bytes) || 0;
+function instShort(item, d) { return item ? instShortMany([item], d) : 0; }
+// The same for several games installed one after the other on drive d: their sizes, each with the margin, against
+// its free space (the engine plans each one when it is queued, against the space free then, so the page counts them
+// together).
+function instShortMany(items, d) {
+  if (!items.length || !d) return 0;
+  var need = 0, have = Number(d.free) || 0;
+  items.forEach(function (item) {
+    if (!(Number(item.install_size) > 0)) return;
+    need += Number(item.install_size) + INST_MARGIN;
+    (inst && Array.isArray(inst.pending) ? inst.pending : []).forEach(function (p) {
+      if (p.title_id === item.title_id && p.dest === d.root) have += Number(p.bytes) || 0;
+    });
   });
-  return Math.max(0, Number(item.install_size) + INST_MARGIN - have);
+  return Math.max(0, need - have);
 }
 function instFoundRow(item) {
   var b = el('button', 'inst-item'), info = el('span', 'inst-info');
   b.type = 'button';
-  b.setAttribute('role', 'radio');
+  b.setAttribute('role', 'checkbox');
   b.setAttribute('data-path', item.path);
-  setAttr(b, 'aria-checked', String(item.path === instSel));
+  var n = instPicks.indexOf(item.path) + 1;
+  setAttr(b, 'aria-checked', String(n > 0));
   b.appendChild(instIcon(item.name || item.title_id, '/api/inst/icon?p5z=' + encodeURIComponent(item.path)));
+  b.appendChild(el('span', 'inst-order', n ? String(n) : ''));
   info.appendChild(el('b', null, item.name || item.title_id));
   info.appendChild(el('span', null, [t('iKind_' + (item.kind || 'p5z')), item.title_id,
     item.version ? t('iVersion', { v: item.version }) : ''].filter(Boolean).join(' · ')));
@@ -7187,7 +7613,7 @@ function instFoundRow(item) {
   if (item.grown) info.appendChild(el('span', 'note', t('iGrownP5z')));
   b.appendChild(info);
   b.appendChild(instSize(item));
-  b.onclick = function () { instSelect(item.path); };
+  b.onclick = function () { instTogglePick(item.path); };
   return b;
 }
 // The data-path of the row (inside box) that holds node, or null.
@@ -7216,9 +7642,10 @@ function renderInstFound(force) {
   var list = instAll();
   if (force) $('i-found')._key = null;
   instRebuild($('i-found'), lang + JSON.stringify(list), list, instFoundRow);
-  if (!instSel && list.length === 1) instSel = list[0].path;
-  if (instSel && !list.some(function (f) { return f.path === instSel; })) instSel = null;
-  instSelect(instSel);
+  // A lone game is picked for you; a picked game gone from the list leaves the picks.
+  if (!instPicks.length && list.length === 1 && !list[0].grown && !instAdding) instPicks = [list[0].path];
+  instPicks = instPicks.filter(function (p) { return list.some(function (f) { return f.path === p; }); });
+  renderInstPicks();
   setHidden($('i-found-empty'), list.length > 0);
 }
 // A drive's size from the library's state (the installer's own list gives only its free space), or 0.
@@ -7231,10 +7658,10 @@ function renderInstDrives(force) {
   var drives = Array.isArray(inst.drives) ? inst.drives : [], box = $('i-drives');
   if (!drives.some(function (d) { return d.root === instDest; })) instDest = drives.length ? drives[0].root : null;
   if (force) box._key = null;
-  var item = instItem(instSel), shorts = drives.map(function (d) { return instShort(item, d); });
+  var items = instPicks.map(instItem).filter(Boolean), shorts = drives.map(function (d) { return instShortMany(items, d); });
   var totals = drives.map(function (d) { return driveTotal(d.root); });
   instRebuild(box, lang + JSON.stringify(drives) + JSON.stringify(shorts) + totals.join(), drives, function (d) {
-    var b = el('button', null, driveLabel(d.root)), short = instShort(item, d), total = driveTotal(d.root);
+    var b = el('button', null, driveLabel(d.root)), short = instShortMany(items, d), total = driveTotal(d.root);
     b.type = 'button';
     b.setAttribute('role', 'radio');
     b.setAttribute('data-path', d.root);
@@ -7307,9 +7734,10 @@ function instPendingRow(p) {
 function renderInstJob() {
   var j = inst.job;
   setHidden($('i-job'), !j);
-  if (!j) { instSpeed.id = ''; return; }
+  if (!j) { instSpeed.id = ''; renderOver(null); return; }
   var name = j.name || instName(j.title_id);
-  var label = j.kind === 'verify' ? 'iVerifying' : j.kind === 'uninstall' ? 'iUninstalling' : INST_STAGES[j.stage] || 'iCopying';
+  var label = j.kind === 'verify' ? 'iVerifying' : j.kind === 'uninstall' ? 'iUninstalling' :
+    instCancel.stop.indexOf(j.title_id) >= 0 ? 'iCancelling' : INST_STAGES[j.stage] || 'iCopying';
   setText($('i-job-what'), t(label, { name: name }));
   // The game's art (the library's, once MaxPack has it), else its initials; drawn again only for another game.
   var pic = $('i-job-pic');
@@ -7342,6 +7770,116 @@ function renderInstJob() {
   setHidden($('i-pause'), j.kind !== 'install');
   setText($('i-pause'), t(j.paused ? 'iPausing' : 'iPause'));
   setDisabled($('i-pause'), !!j.paused);
+  renderOver(j, t(label, { name: name }), frac, parts.filter(function (p) { return p !== t('iQueue', { n: inst.queue }); }));
+}
+// ---- The layer over everything while an install runs ----
+// It opens by itself when Install is pressed and when Install opens with an install running, unless closed since the
+// queue started (overDismissed, until the queue is empty); the strip's "Full view" opens it again.
+var overDismissed = false, overWanted = false;
+function overOpen() { return !$('iover').hidden; }
+function openOver() {
+  if (overOpen() || $('install').hidden || !inst || !inst.job) return;
+  overWanted = false;
+  setHidden($('iover'), false);
+  syncInert();
+  renderInstJob();
+  $('io-hide').focus();
+}
+function closeOver(quiet) {
+  if (!overOpen()) return;
+  // Focus inside the layer (it closed by itself: the queue ended) comes back to Install too.
+  var had = $('iover').contains(document.activeElement);
+  if (!quiet) overDismissed = true;
+  setHidden($('iover'), true);
+  syncInert();
+  if (quiet && !had) return;
+  var back = !$('i-job').hidden ? $('i-open') : qsa('#i-lists [aria-pressed="true"]')[0];
+  if (back && back.offsetParent !== null) back.focus();
+}
+// A cover: the picture when there is one, else the game's colours and initials, as the library's cards.
+function overCover(cls, name, tid, src) {
+  var box = el('div', cls);
+  box.style.background = coverStyle(gameHue(tid || name || '?'));
+  box.appendChild(el('span', null, initials(name)));
+  if (src) {
+    var img = el('img');
+    img.alt = '';
+    img.onload = function () { box.appendChild(img); };
+    img.src = src;
+  }
+  return box;
+}
+function overSrc(entry, tid) {
+  return entry ? '/api/inst/icon?p5z=' + encodeURIComponent(entry.path) : tid ? '/icon/' + encodeURIComponent(tid) : null;
+}
+function renderOver(j, what, frac, parts) {
+  if (!j) {
+    overDismissed = false;
+    if (overOpen()) closeOver(true);
+    return;
+  }
+  if (!overOpen() && !instAdding && (overWanted || !overDismissed) && j.kind === 'install' && !$('install').hidden && $('confirm').hidden) openOver();
+  if (!overOpen()) return;
+  var q = instQueueNow(), name = j.name || instName(j.title_id);
+  setText($('io-what'), what);
+  setText($('io-sub'), [j.title_id, q.cur && q.cur.dest ? t('iOverTo', { drive: driveLabel(q.cur.dest) }) : ''].filter(Boolean).join(' \u00b7 '));
+  setText($('io-pct'), Math.floor(frac * 100) + ' %');
+  setShare($('io-bar'), frac);
+  setText($('io-nums'), parts.join(' \u00b7 '));
+  $('iover').classList.toggle('paused', !!j.paused);
+  setHidden($('io-pause'), j.kind !== 'install');
+  setText($('io-pause'), t(j.paused ? 'iPausing' : 'iPause'));
+  setDisabled($('io-pause'), !!j.paused);
+  // The cover and the light behind it, drawn again only for another game.
+  var pic = $('io-pic');
+  if (pic._tid !== j.title_id) {
+    pic._tid = j.title_id;
+    var src = overSrc(q.cur, j.title_id), cover = overCover('iover-pic', name, j.title_id, src);
+    pic.parentNode.replaceChild(cover, pic);
+    cover.id = 'io-pic';
+    cover._tid = j.title_id;
+    cover.setAttribute('aria-hidden', 'true');
+    var bg = $('io-bg');
+    bg.textContent = '';
+    bg.style.background = coverStyle(gameHue(j.title_id || name));
+    if (src) {
+      var img = el('img');
+      img.alt = '';
+      img.onload = function () { bg.appendChild(img); };
+      img.src = src;
+    }
+  }
+  // The queue: the next games' covers, in order, and how many more the engine has that this page did not queue.
+  var key = lang + JSON.stringify(q.next) + q.more;
+  var box = $('io-queue');
+  if (box._key !== key) {
+    box._key = key;
+    box.textContent = '';
+    q.next.forEach(function (x, i) {
+      var item = el('div', 'iq-item'), out = el('button', 'iq-out', '\u00d7');
+      item.appendChild(overCover('iq-pic', x.name, x.title_id, overSrc(x)));
+      item.appendChild(el('span', 'inst-order', String(i + 2)));
+      out.type = 'button';
+      out.setAttribute('aria-label', t('iDequeue', { name: x.name }));
+      out.title = t('iDequeue', { name: x.name });
+      out.onclick = function () { instDequeue(x); };
+      item.appendChild(out);
+      item.appendChild(el('b', null, x.name));
+      item.appendChild(el('small', null, x.title_id + (x.dest ? ' \u00b7 ' + driveLabel(x.dest) : '')));
+      box.appendChild(item);
+    });
+    if (q.more > 0) {
+      var more = el('div', 'iq-item iq-more'), tile = el('div', 'iq-pic');
+      tile.appendChild(el('span', null, '+' + q.more));
+      more.appendChild(tile);
+      box.appendChild(more);
+    }
+    setText($('io-queue-title'), t('iOverNext', { n: q.next.length + Math.max(0, q.more) }));
+    setHidden($('io-queue-box'), !(q.next.length + Math.max(0, q.more)));
+  }
+  var cancelling = instCancel.stop.indexOf(j.title_id) >= 0;
+  setHidden($('io-cancel'), j.kind !== 'install' || cancelling || j.stage !== 'copiando');
+  setHidden($('io-cancel-all'), j.kind !== 'install' || instCancel.all || !(q.next.length + Math.max(0, q.more)));
 }
 function instDuration(secs) {
   if (!isFinite(secs) || secs <= 0) return '';
@@ -7358,6 +7896,8 @@ function renderInstLast() {
   if (key === instLastKey) return;
   instLastKey = key;
   if (first && !l.code) return;
+  // A cancel stops the job (stopped): its own note says it was cancelled.
+  if (l.code === 'stopped' && instCancelRecent[l.title_id]) return;
   var name = instName(l.title_id);
   if (l.code === 'needs_confirm' && l.existing && l.source) { instAskReplace(l.source, l.dest, l.existing, false); return; }
   var counts = function () { return l.files_ok !== undefined ? t('iCounts', { ok: l.files_ok, bad: l.files_bad }) : ''; };
@@ -7372,7 +7912,8 @@ function renderInst(force) {
   line.classList.toggle('on', !!smp.alive);
   setText(line, smp.alive ? t('iSmpOn', { version: smp.version || '' }) : state && !state.waiting ? t('iMounts') : '');
   renderInstJob();
-  var pending = Array.isArray(inst.pending) ? inst.pending : [];
+  // An unfinished install that is a cancel on its way out is not offered to resume.
+  var pending = (Array.isArray(inst.pending) ? inst.pending : []).filter(function (p) { return instCancel.stop.indexOf(p.title_id) < 0; });
   var installed = Array.isArray(inst.installed) ? inst.installed : [];
   // The lists first: once the last unfinished install goes, its list closes and the focus on its row moves to the
   // open list's chip before the row is taken away.
@@ -7456,6 +7997,8 @@ function instAskReplace(src, dst, existing, del) {
   });
 }
 async function instInstall(src, dst, replace, del) {
+  var again = instAll().concat(Array.isArray(inst && inst.pending) ? inst.pending : []).filter(function (x) { return (x.path || x.source) === src; })[0];
+  if (again) instUncancel(again.title_id);
   try {
     var j = await instReq('POST', 'install', { p5z: src, dest: dst, replace: replace || [], delete_p5z: !!del });
     if (j.ok) instShow(true, function () { return t('iQueued'); });
@@ -7467,19 +8010,207 @@ async function instInstall(src, dst, replace, del) {
   } catch (e) { instNet(); }
   instSchedule(300);
 }
-$('i-install').onclick = function () {
-  if (!instSel) { instShow(false, function () { return t('iPickFirst'); }); return; }
+// Install: the picks go to the engine's queue one after the other, in the order picked (a replace asks for its game
+// and the others go on; no space or an error stops the rest). The layer then opens over the screen.
+$('i-install').onclick = async function () {
+  if (instAdding) return;
+  var items = instPicks.map(instItem).filter(Boolean);
+  if (!items.length) { instShow(false, function () { return t('iPickFirst'); }); return; }
   // A .p5z that grew is refused at once, as the engine would refuse it when the job starts.
-  var picked = instItem(instSel);
-  if (picked && picked.grown) { instError('grown_p5z'); return; }
-  // The free-space check before any copy: nothing is asked of the engine when it cannot fit.
+  if (items.some(function (x) { return x.grown; })) { instError('grown_p5z'); return; }
+  // The free-space check before any copy, for all of them together: nothing is asked of the engine when they cannot fit.
   var drives = inst && Array.isArray(inst.drives) ? inst.drives : [], dest = null;
   for (var i = 0; i < drives.length; i++) if (drives[i].root === instDest) dest = drives[i];
-  var short = instShort(instItem(instSel), dest);
+  var short = instShortMany(items, dest);
   if (short) { instShow(false, function () { return t('iNoSpace', { size: fmtSize(short) }); }); return; }
-  instInstall(instSel, instDest, [], $('i-del').checked);
+  instAdding = true;
+  setDisabled($('i-install'), true);
+  instCancel.all = false;
+  saveCancel();
+  items.forEach(function (x) { instUncancel(x.title_id); });
+  var del = $('i-del').checked, queued = 0, to = instDest, halted = false;
+  for (i = 0; i < items.length; i++) {
+    var at = i + 1;
+    if (items.length > 1) instShow(true, function () { return t('iAdding', { i: at, n: items.length }); });
+    var r = await instQueueOne(items[i], to, del);
+    if (r === 'ok') {
+      queued++;
+      // A game queued again (it failed when its turn came, say) is in the list once, at its new place.
+      var tid = items[i].title_id;
+      instPlanned = instPlanned.filter(function (x) { return x.title_id !== tid; });
+      instPlanned.push({ path: items[i].path, title_id: tid, name: items[i].name || tid, dest: to });
+      instPicks = instPicks.filter(function (p) { return p !== items[i].path; });
+    }
+    if (r === 'stop') { halted = true; break; }
+  }
+  instAdding = false;
+  setDisabled($('i-install'), false);
+  savePlanned();
+  renderInstPicks();
+  if (queued) {
+    if (!halted) instShow(true, function () { return queued > 1 ? t('iQueuedN', { n: queued }) : t('iQueued'); });
+    overDismissed = false;
+    overWanted = true;
+  }
+  instSchedule(300);
 };
+// Queues one game: 'ok', 'skip' (a replace declined, or the engine has it already) or 'stop' (no space, an error).
+async function instQueueOne(item, dest, del) {
+  var replace = [];
+  for (;;) {
+    var j;
+    try { j = await instReq('POST', 'install', { p5z: item.path, dest: dest, replace: replace, delete_p5z: !!del }); }
+    catch (e) { instNet(); return 'stop'; }
+    if (j.ok) return 'ok';
+    if (j.code === 'needs_confirm' && j.existing && !replace.length) {
+      var lines = j.existing.map(function (x) { return x.path + ' (' + fmtSize(x.size) + ')'; });
+      var yes = await askAsync(t('iReplaceTitle'), (item.name || item.title_id) + '\n' + t('iReplaceText') + '\n' + lines.join('\n'), t('iReplaceYes'));
+      if (!yes) return 'skip';
+      replace = j.existing.map(function (x) { return x.path; });
+      continue;
+    }
+    if (j.code === 'no_space') {
+      var missing = Math.max(0, (j.need || 0) - (j.avail || 0));
+      instShow(false, function () { return t('iNoSpace', { size: fmtSize(missing) }); });
+      return 'stop';
+    }
+    instError(j.code, j.detail);
+    return j.code === 'busy' ? 'skip' : 'stop';
+  }
+}
+// What this page queued, in order (path, title id, name, destination), so the layer can show the covers of the games
+// still to install: the engine's state says only how many wait. Kept per browser, as the page may be reloaded while
+// the queue runs.
+var PLANNED_KEY = 'maxpack.instQueue', instPlanned = [];
+try { instPlanned = JSON.parse(localStorage.getItem(PLANNED_KEY) || '[]'); } catch (e) { /* blocked storage: none */ }
+if (!Array.isArray(instPlanned)) instPlanned = [];
+function savePlanned() {
+  try { localStorage.setItem(PLANNED_KEY, JSON.stringify(instPlanned)); } catch (e) { /* lasts until the page closes */ }
+}
+// The current job's entry (when this page queued it) and the next ones, as many as the engine says wait; the
+// entries before the current job's have run.
+// On every state: the engine idle, nothing is queued any more; a job of a game the page queued drops the entries
+// before it (they ran, or failed when their turn came).
+function instReconcile() {
+  var j = inst && inst.job, n = Math.max(0, Number(inst && inst.queue) || 0);
+  if (!j && !n) {
+    if (instPlanned.length && !instAdding) { instPlanned = []; savePlanned(); }
+    return;
+  }
+  for (var i = 0; j && i < instPlanned.length; i++) if (instPlanned[i].title_id === j.title_id) break;
+  if (j && i > 0 && i < instPlanned.length) { instPlanned = instPlanned.slice(i); savePlanned(); }
+}
+function instQueueNow() {
+  var j = inst && inst.job, n = Math.max(0, Number(inst && inst.queue) || 0);
+  if (!j && !n) return { cur: null, next: [], more: 0 };
+  var at = j && instPlanned.length && instPlanned[0].title_id === j.title_id ? 0 : -1;
+  var rest = at === 0 ? instPlanned.slice(1) : instPlanned.slice(0);
+  // Of the n the engine has waiting, the ones this page knows and did not take out of the queue; the rest unknown.
+  // "Cancel all": none of them will install.
+  if (instCancel.all) return { cur: at === 0 ? instPlanned[0] : null, next: [], more: 0 };
+  var first = rest.slice(0, n), next = first.filter(function (x) { return instCancel.wait.indexOf(x.title_id) < 0; });
+  return { cur: at === 0 ? instPlanned[0] : null, next: next, more: Math.max(0, n - first.length) };
+}
 $('i-pause').onclick = function () { instPost('pause', {}); };
+$('io-pause').onclick = function () { instPost('pause', {}); };
+$('io-hide').onclick = function () { closeOver(); };
+// ---- Cancel: an install stopped, and what it copied deleted ----
+// The engine stops a job (pause: it ends as an unfinished install) and deletes an unfinished install (discard), but
+// cannot take a game out of its queue. So a cancelled game is stopped and discarded as soon as it runs: the one at
+// work at once, one still in the queue when its turn comes (seen by a page open then; kept per browser). "Cancel all"
+// does that to every install until the queue is empty. wait: taken out of the queue, not started yet; stop: stopped
+// or being stopped, until what it copied is gone.
+var CANCEL_KEY = 'maxpack.instCancel', instCancel = { wait: [], stop: [], all: false }, instCancelBusy = {}, instCancelRecent = {};
+try {
+  var cancelSaved = JSON.parse(localStorage.getItem(CANCEL_KEY) || 'null');
+  if (cancelSaved && Array.isArray(cancelSaved.wait) && Array.isArray(cancelSaved.stop))
+    instCancel = { wait: cancelSaved.wait, stop: cancelSaved.stop, all: !!cancelSaved.all };
+} catch (e) { /* blocked storage: none */ }
+function saveCancel() {
+  try { localStorage.setItem(CANCEL_KEY, JSON.stringify(instCancel)); } catch (e) { /* lasts until the page closes */ }
+}
+// Each state of the installer: a cancelled game at work is stopped, and once stopped what it copied is discarded.
+// Something cancelled not done with yet: a game still to stop, or a stopped one whose copy is still to delete.
+function instCancelOut() { return instCancel.all || instCancel.wait.length > 0 || instCancel.stop.length > 0; }
+// Each fresh state of the installer: a cancelled game at work is stopped (pause, once per job: the flag stays until a
+// state shows another job), and its unfinished install is deleted (discard) once the engine is idle: the engine
+// deletes only between jobs (it waits for the job at work), and a discard waiting there would hold every request of
+// the page until the next game ended.
+function instCancelTick() {
+  var j = inst.job, idle = !j && !(Number(inst.queue) > 0), changed = false;
+  Object.keys(instCancelBusy).forEach(function (k) { if (k.charAt(0) === 'p' && !(j && 'p' + j.title_id === k)) delete instCancelBusy[k]; });
+  if (j && j.kind === 'install' && (instCancel.all || instCancel.wait.indexOf(j.title_id) >= 0 || instCancel.stop.indexOf(j.title_id) >= 0)) {
+    var tid = j.title_id;
+    if (instCancel.wait.indexOf(tid) >= 0) { instCancel.wait = instCancel.wait.filter(function (x) { return x !== tid; }); changed = true; }
+    if (instCancel.stop.indexOf(tid) < 0) { instCancel.stop.push(tid); changed = true; }
+    instCancelRecent[tid] = true;
+    if (!j.paused && !instCancelBusy['p' + tid]) {
+      instCancelBusy['p' + tid] = true;
+      instReq('POST', 'pause', {}).then(null, function () { delete instCancelBusy['p' + tid]; });
+    }
+  }
+  if (idle) {
+    // Nothing runs or waits: what was taken out of the queue is gone with it, and Cancel all is over.
+    if (instCancel.wait.length || instCancel.all) { instCancel.wait = []; instCancel.all = false; changed = true; }
+    var pending = Array.isArray(inst.pending) ? inst.pending : [], last = inst.last || {};
+    instCancel.stop.slice().forEach(function (tid) {
+      if (!pending.some(function (p) { return p.title_id === tid; })) {
+        // Deleted, or stopped before it copied anything. A game that ended installed before it could stop (its last
+        // stages do not stop) keeps its own note.
+        instCancel.stop = instCancel.stop.filter(function (x) { return x !== tid; });
+        changed = true;
+        if (!(last.title_id === tid && last.code === 'done'))
+          instShow(true, function () { return t('iCancelled', { name: instName(tid) }); });
+        return;
+      }
+      if (instCancelBusy['d' + tid]) return;
+      instCancelBusy['d' + tid] = true;
+      var done = function () { delete instCancelBusy['d' + tid]; instSchedule(200); };
+      instReq('POST', 'discard', { title_id: tid }).then(done, done);
+    });
+  }
+  if (changed) saveCancel();
+}
+// A game wanted again (queued, resumed): no cancel of it holds any more.
+function instUncancel(tid) {
+  if (instCancel.wait.indexOf(tid) < 0 && instCancel.stop.indexOf(tid) < 0) return;
+  instCancel.wait = instCancel.wait.filter(function (x) { return x !== tid; });
+  instCancel.stop = instCancel.stop.filter(function (x) { return x !== tid; });
+  delete instCancelRecent[tid];
+  saveCancel();
+}
+// A game of the queue taken out: it does not install (stopped when its turn comes, before it copies much).
+function instDequeue(x) {
+  if (instCancel.wait.indexOf(x.title_id) < 0) instCancel.wait.push(x.title_id);
+  instCancelRecent[x.title_id] = true;
+  saveCancel();
+  instShow(true, function () { return t('iDequeued', { name: x.name }); });
+  renderInstJob();
+  var first = qsa('#io-queue .iq-out')[0] || $('io-hide');
+  if (first) first.focus();
+}
+$('io-cancel').onclick = function () {
+  var j = inst && inst.job;
+  if (!j) return;
+  var tid = j.title_id, name = j.name || instName(tid);
+  ask(t('iCancelTitle', { name: name }), t('iCancelText'), t('iCancelYes'), function () {
+    // Answered too late (the game finished, or another one runs now): nothing to cancel.
+    if (!inst || !inst.job || inst.job.title_id !== tid) return;
+    if (instCancel.stop.indexOf(tid) < 0) instCancel.stop.push(tid);
+    instCancelRecent[tid] = true;
+    saveCancel();
+    instSchedule(100);
+  });
+};
+$('io-cancel-all').onclick = function () {
+  ask(t('iCancelAllTitle'), t('iCancelAllText'), t('iCancelYes'), function () {
+    instCancel.all = true;
+    instPlanned.forEach(function (x) { if (instCancel.wait.indexOf(x.title_id) < 0) instCancel.wait.push(x.title_id); instCancelRecent[x.title_id] = true; });
+    saveCancel();
+    instSchedule(100);
+  });
+};
+$('i-open').onclick = function () { overDismissed = false; openOver(); };
 $('i-rescan').onclick = function () { instPost('scan', {}); };
 $('i-manual').onsubmit = async function (e) {
   if (e) e.preventDefault();
@@ -7489,7 +8220,8 @@ $('i-manual').onsubmit = async function (e) {
     var j = await instReq('POST', 'probe', { path: path });
     if (!j.ok) { instError(j.code, j.detail); return false; }
     instExtra.push(j.found);
-    instSel = j.found.path;
+    // A game added by hand joins the picks.
+    if (instPicks.indexOf(j.found.path) < 0 && !j.found.grown) instPicks.push(j.found.path);
     $('i-path').value = '';
     if (inst) renderInst(false);
   } catch (err) { instNet(); }
@@ -7678,7 +8410,7 @@ function tabSlot(s) {
 }
 function tabMark(slot) { var o = { slot: slot }; o[TAB_SLOT] = 1; return o; }
 function tabCanon() {
-  var over = modalOpen() || !$('confirm').hidden;
+  var over = modalOpen() || !$('confirm').hidden || overOpen();
   return currentView() !== 'library' ? 2 : over ? 1 : 0;
 }
 // Moves the page to the entry its state asks for (history.go, so the entries stay as they are). Right after Circle
@@ -7704,9 +8436,9 @@ function tabPop(e) {
   tabAt = s;
   tabWant = null;
   circleAt = 0;
-  if (moved < 0 && !circle && (modalOpen() || !$('confirm').hidden)) {
-    // A step back with a sheet or a dialog open closes it, as Circle does.
-    if (!$('confirm').hidden) $('cno').click(); else closeModal();
+  if (moved < 0 && !circle && (modalOpen() || !$('confirm').hidden || overOpen())) {
+    // A step back with a sheet, a dialog or the install's layer open closes it, as Circle does.
+    if (!$('confirm').hidden) $('cno').click(); else if (overOpen()) closeOver(); else closeModal();
   } else if (!circle && moved !== 0 && Date.now() - tabKeyAt > 400) stepView(moved < 0 ? -1 : 1);
   tabSeat();
 }
@@ -7764,6 +8496,18 @@ document.addEventListener('keydown', function (e) {
     if (arrow && !PS) {
       e.preventDefault();
       (document.activeElement === $('cno') ? $('cyes') : $('cno')).focus();
+    }
+    return;
+  }
+  if (overOpen()) {
+    if (k === 'Escape' || (k === 'Backspace' && !typing)) { e.preventDefault(); closeOver(); return; }
+    var overButtons = qsa('#iover button').filter(function (b) { return !b.hidden && !b.disabled && b.offsetParent !== null; });
+    if (k === 'Tab') { keepTabInside(e, overButtons); return; }
+    if (arrow && !PS) {
+      e.preventDefault();
+      var oi = overButtons.indexOf(document.activeElement);
+      var to = overButtons[oi + (k === 'ArrowLeft' || k === 'ArrowUp' ? -1 : 1)] || overButtons[oi < 0 ? 0 : oi];
+      if (to) to.focus();
     }
     return;
   }

@@ -1568,6 +1568,37 @@ while there is one). Only the open list scrolls, inside its card. On the right, 
 where to install (two drives a row, each with a bar of its share used when the library knows its size) and Install.
 The D-pad (PC): Up/Down walk the controls, Right from a game goes to where to install and Left from the first drive
 of a row (or from Install) back to it.
+Several games are picked at once: a game pressed in the list joins the picks (its place in the queue on its icon's
+corner), pressed again it leaves; a `.p5z` that grew is never picked. Over the destinations the picks show by name
+(one) or as a count with their size, the first names and Clear; each drive says whether all of them fit together (each
+one's `install_size` plus the 256 MiB margin, as the engine plans them one by one against the space free then), and
+Install reads "Install N". Install sends the picks to the engine's queue (`vendor/maxpack/src/web/mp_api.c`: up to 32
+jobs, one at a time) one `POST /api/inst/install` after the other, in the order picked: a replace asks for its game and
+the others go on; no space or an error stops the rest. The engine's state says only how many jobs wait (`queue`), so
+the page keeps what it queued (path, title id, name, destination; `localStorage` `maxpack.instQueue`) to show their
+covers: the entries before the current job's are dropped, and of the `queue` waiting the ones it does not know show as
+"+N".
+While an install runs, a layer over everything (`#iover`, opaque) shows its cover large (the `.p5z`'s icon through
+`/api/inst/icon`, else the library's, else the game's colours and initials, as a card), with the cover again behind,
+drawn at 2 % and scaled 50 times so the browser's smoothing blurs it without a filter; the share in big figures, a
+thick bar with a sheen, the size, speed and time left, and under it the covers of the games queued after it, in order.
+It opens when Install is pressed and when Install opens with an install running, unless closed since the queue began;
+Circle or "Back to the list" close it, and the strip's "Full view" opens it again. While it is open L2/R2 and the
+keyboard's PageUp/PageDown do nothing; on the PS5 L1 arrives as a step back of the history and closes it, as Circle
+does; and what is under it is inert there.
+Cancel: the engine stops a job (`pause`: it ends as an unfinished install) and deletes an unfinished install
+(`discard`), but cannot take a game out of its queue, and a discard waits for the job at work (`run_mu`), holding
+every request behind it (web.rs passes them one at a time). So the page stops a cancelled game as soon as it runs and
+deletes what it copied once the engine is idle (`instCancelTick`, on each fresh state): Cancel stops the one at work
+(shown only while it copies: its last stages do not stop, and a game that ends installed keeps its own note), the ×
+on a queued cover takes that game out (it is stopped when its turn comes, before it copies much; an older unfinished
+copy of it goes too), and Cancel all stops every install until the queue is empty. What was cancelled is kept per
+browser (`maxpack.instCancel`); while some of it is still to do, the page asks the installer every 2 s on any screen,
+so a game whose turn comes while the page is open elsewhere is stopped too, and only one whose turn comes with no page
+open installs. The engine idle, what was taken out and Cancel all are over; queuing or resuming a game again clears
+its cancel. A cancelled game's unfinished install is not offered to resume, and its stop says "cancelled", not
+"paused". What the page queued is brought in line with each state: the engine idle, the list is empty; a job of one
+of its games drops the entries before it; a game queued again is listed once.
 The Log section's box likewise fills what is left of the window (`fitLog`). On a phone the page grows and scrolls as
 before.
 On the PS5 (`PS`, from the user agent) the page is `html.ps`, which leaves out what its browser redraws slowly:

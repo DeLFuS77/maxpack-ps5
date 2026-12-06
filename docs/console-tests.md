@@ -1392,6 +1392,14 @@ What you need:
     row. The list moves inside its card and reaches the last game; the right column and Install stay where they are.
     If the right stick scrolls nothing, or the last games cannot be reached, write it down: it is the one thing this
     layout needs from the PS5's browser.
+- [ ] **18.7b. Several games, the layer and Cancel.**
+  - In Install press three games of the list (they get 1, 2 and 3), pick a drive with room for them and press
+    "Install 3". Close the layer with Circle and open it again with "Full view". Press the × on the last cover of the
+    queue, then Cancel (and "Stop and delete").
+  - Expected: the layer opens with the first game's cover, its share and a bar that moves, and the second and third
+    covers under it. After the ×, the third is gone from the queue; after Cancel, "Cancelling..." and then the second
+    game starts, the first leaves nothing under "Unfinished installs", and the third never installs. Write down the
+    time between Cancel and the next game starting.
 - [ ] **18.8. Smooth on the PS5.**
   - Move the cursor across the cards of the library, change the filter with L2/R2 and open the sections of Settings.
   - Expected: no stutter. The first cards come in one after the other only when the page opens and on a new filter.

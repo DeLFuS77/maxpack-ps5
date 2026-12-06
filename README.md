@@ -333,6 +333,9 @@ The whole flow, from packing on the PC:
   `/data/maxpack/`; you can also type a path.
 - **Checks space first:** each drive says whether the game fits, and if it does not, the copy does not
   start.
+- **Several at once:** pick games in the list and they install one after the other; a layer over the screen shows
+  the game at work with its cover, share, speed and time left, and the covers of the next ones. **Cancel** stops one
+  (what it copied is deleted), the × takes a game out of the queue, and **Cancel all** stops them all.
 - **Pause and resume:** an install cut by a removed USB drive or rest mode waits under **Unfinished
   installs** (L2/R2 or its chip, beside the games to install), with **Resume** and **Discard**.
 - **Replace safely:** the page says what will be deleted and asks; the old copy goes only when the new
