@@ -379,6 +379,40 @@ pub fn deleted(l: Lang, name: &str) -> String {
     }
 }
 
+/// A .p5z was copied to another drive and checked (src/copy.rs).
+pub fn copied(l: Lang, name: &str) -> String {
+    match l {
+        Lang::En => format!("{name} copied"),
+        Lang::Ru => format!("{name}: копирование завершено"),
+        Lang::Zh => format!("{name} 已复制"),
+        Lang::De => format!("{name} kopiert"),
+        Lang::Es => format!("{name} copiado"),
+        Lang::Fr => format!("{name} copié"),
+        Lang::Ja => format!("{name} をコピーしました"),
+        Lang::Pt => format!("{name} copiado"),
+        Lang::It => format!("{name} copiato"),
+        Lang::Ko => format!("{name} 복사됨"),
+        Lang::Ar => format!("تم نسخ {name}"),
+    }
+}
+
+/// The copy of a .p5z failed (src/copy.rs): what it wrote is gone, the original stays.
+pub fn copy_failed(l: Lang, name: &str) -> String {
+    match l {
+        Lang::En => format!("Could not copy {name}"),
+        Lang::Ru => format!("Не удалось скопировать {name}"),
+        Lang::Zh => format!("无法复制 {name}"),
+        Lang::De => format!("{name} konnte nicht kopiert werden"),
+        Lang::Es => format!("No se pudo copiar {name}"),
+        Lang::Fr => format!("Impossible de copier {name}"),
+        Lang::Ja => format!("{name} をコピーできませんでした"),
+        Lang::Pt => format!("Não foi possível copiar {name}"),
+        Lang::It => format!("Impossibile copiare {name}"),
+        Lang::Ko => format!("{name}을(를) 복사하지 못했습니다"),
+        Lang::Ar => format!("تعذر نسخ {name}"),
+    }
+}
+
 /// kstuff does not answer its readiness probe: start-up waits for it (SMP SM_L10N_KSTUFF_WAITING).
 pub fn kstuff_waiting(l: Lang) -> &'static str {
     match l {

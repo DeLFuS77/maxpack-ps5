@@ -11,6 +11,7 @@ mod i18n;
 mod ampr_index;
 mod cache;
 mod config;
+mod copy;
 mod crash;
 mod image;
 mod installer;
@@ -1059,6 +1060,8 @@ fn main() {
     installer::start(state.clone(), BUNDLED_AMPR, BUNDLED_AMPR_VERSION);
     // The receive from the PC wakes the scan loop once a .p5z is in place.
     receive::init(state.clone());
+    // Copies of a .p5z to another drive (src/copy.rs): what one cut short by a crash left goes now.
+    copy::init(state.clone());
     let st = state.settings.lock().unwrap().clone();
     // Not gated on inject_ampr: pkg games get the ampr dir regardless.
     if st.ampr_auto_update {

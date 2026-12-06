@@ -333,6 +333,9 @@ The whole flow, from packing on the PC:
   `/data/maxpack/`; you can also type a path.
 - **Checks space first:** each drive says whether the game fits, and if it does not, the copy does not
   start.
+- **Copy a .p5z as it is:** to move a game to another drive (the internal SSD, say) without installing it, pick
+  "Copy the .p5z": the file is copied to that drive's `homebrew`, checked, and played from there; the original goes
+  once the copy checks out, unless you turn that off.
 - **Several at once:** pick games in the list and they install one after the other; a layer over the screen shows
   the game at work with its cover, share, speed and time left, and the covers of the next ones. **Cancel** stops one
   (what it copied is deleted), the × takes a game out of the queue, and **Cancel all** stops them all.

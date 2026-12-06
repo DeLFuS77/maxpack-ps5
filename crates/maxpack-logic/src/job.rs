@@ -33,6 +33,8 @@ pub enum Busy {
     Verify,
     /// A receive from the PC is under way (receiving or verifying what arrived).
     Receive,
+    /// A .p5z is being copied to another drive, or copies wait for their turn (src/copy.rs).
+    Copy,
 }
 
 impl Busy {
@@ -42,6 +44,7 @@ impl Busy {
             Busy::Install => "install_running",
             Busy::Verify => "verify_running",
             Busy::Receive => "receive_running",
+            Busy::Copy => "copy_running",
         }
     }
 
@@ -51,18 +54,21 @@ impl Busy {
             Busy::Install => "the installer is running a job; try again when it ends",
             Busy::Verify => "a .p5z or an .exfat is being verified on the console; try again when it ends",
             Busy::Receive => "a receive from the PC is under way; try again when it ends",
+            Busy::Copy => "a .p5z is being copied to another drive on the console; try again when it ends",
         }
     }
 }
 
-/// The first of the console's jobs that runs, in that order: the installer, a verify, a receive.
-pub fn busy(install: bool, verify: bool, receive: bool) -> Option<Busy> {
+/// The first of the console's jobs that runs, in that order: the installer, a verify, a receive, a copy.
+pub fn busy(install: bool, verify: bool, receive: bool, copy: bool) -> Option<Busy> {
     if install {
         Some(Busy::Install)
     } else if verify {
         Some(Busy::Verify)
     } else if receive {
         Some(Busy::Receive)
+    } else if copy {
+        Some(Busy::Copy)
     } else {
         None
     }
@@ -135,10 +141,12 @@ mod tests {
 
     #[test]
     fn busy_names_the_first_job() {
-        assert_eq!(busy(false, false, false), None);
-        assert_eq!(busy(true, true, true), Some(Busy::Install));
-        assert_eq!(busy(false, true, true), Some(Busy::Verify));
-        assert_eq!(busy(false, false, true), Some(Busy::Receive));
+        assert_eq!(busy(false, false, false, false), None);
+        assert_eq!(busy(true, true, true, true), Some(Busy::Install));
+        assert_eq!(busy(false, true, true, true), Some(Busy::Verify));
+        assert_eq!(busy(false, false, true, true), Some(Busy::Receive));
+        assert_eq!(busy(false, false, false, true), Some(Busy::Copy));
+        assert_eq!(Busy::Copy.code(), "copy_running");
         assert_eq!(Busy::Install.code(), "install_running");
         assert_eq!(Busy::Verify.code(), "verify_running");
         assert_eq!(Busy::Receive.code(), "receive_running");

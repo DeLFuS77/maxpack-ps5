@@ -246,7 +246,7 @@ let verifyJob = null, verifyTimer = null;
 // The image kinds MaxPack plays (/api/state games[].kind of an image game).
 function isImageKind(kind) { return IMAGE_KINDS.includes(kind); }
 // src/jobs.rs: a console job runs (a verify, a receive from the PC).
-function consoleBusy() { return verifyRunning() || recvUnder(); }
+function consoleBusy() { return verifyRunning() || recvUnder() || !!copyJob || copyList.length > 0; }
 // A p5z by its path, an image game by its image file (the exfat record of src/verify.rs); an image with neither a sent
 // SHA-256 nor maxpack.sums (--image-verify none) has no result.
 function withVerified(g) {
@@ -270,6 +270,7 @@ function verifyStart(tid, body) {
   if (currentJob()) return [409, 'install_running', 'the installer is running a job; try again when it ends'];
   if (verifyRunning()) return [409, 'verify_running', 'a .p5z is being verified on the console; try again when it ends'];
   if (recvUnder()) return [409, 'receive_running', 'a receive from the PC is under way; try again when it ends'];
+  if (copyJob || copyList.length) return [409, 'copy_running', 'a .p5z is being copied to another drive on the console; try again when it ends'];
   if (runningNow().length) return [409, 'game_running', 'a game is running: close it first'];
   // The quick phase reads the .p5z (10 % a second), the full one unpacks more (5 % a second); a damaged copy stops
   // after the quick one, as the payload does.
@@ -403,6 +404,7 @@ function apiState(req) {
     cache: { path: '/data/maxpack/caches', size: 2 * GB, free: 311 * GB, low_space: false, ampr_present: true },
     verify: verifyJob,
     receive: recvState(),
+    copy: copyState(),
     receive_left: leftState(),
     pairing: { on: pairing.on, code: isLoopback(req) && pairing.code ? pairing.code : null, here: isLoopback(req) },
     log: ['2026-11-23 20:00:00Z [1000] web UI on port 8095', '2026-11-23 20:00:02Z [3000] installer: ready in 412 ms'],
@@ -603,6 +605,89 @@ function instPost(name, body) {
   }
 }
 
+// ---- Copy a .p5z as it is (src/copy.rs): POST /api/copy/start and /api/copy/cancel, and /api/state copy ----
+// Refused as the payload refuses: while the installer runs or queues a job (install_running), for a path that is not
+// one of the .p5z files to install (not_p5z), one already on the drive (same_drive) or already copying or queued
+// (exists), a drive that is not one the library scans (bad_drive), or too little room (no_space). A copy runs about
+// 2 % a second, is checked for 3 s, then ends (last: done, deleted when the original was to go).
+let copyJob = null, copyList = [], copyLast = null, copySeq = 0;
+function copyItem(x) { return { path: x.path, title_id: x.title_id, name: x.name }; }
+function copyState() {
+  // drives: those a copy may go to (every drive of the mock's library scans its homebrew).
+  return { drives: stateDrives().map((d) => d.mount),
+    job: copyJob ? Object.assign(copyItem(copyJob), { drive: copyJob.drive, stage: copyJob.stage, done: copyJob.done, total: copyJob.total }) : null,
+    queue: copyList.map(copyItem), last: copyLast };
+}
+function copyStart(body) {
+  const no = (status, code, detail, more) => [status, Object.assign({ ok: false, code, detail }, more || {})];
+  // maxpack_logic::copy: parse_start, then the other jobs (maxpack_logic::job::busy), then check_start.
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (!items.length || typeof body.drive !== 'string') return no(400, 'bad_json', 'the body is not {"items":[{"path"}],"drive","delete_source"}');
+  if (items.length > 64) return no(400, 'too_many', 'at most 64 games at once');
+  if (extraJob || mock.job === 'on') return no(409, 'install_running', 'the installer is running a job; try again when it ends');
+  if (verifyRunning()) return no(409, 'verify_running', 'a .p5z or an .exfat is being verified on the console; try again when it ends');
+  if (recvUnder()) return no(409, 'receive_running', 'a receive from the PC is under way; try again when it ends');
+  const d = stateDrives().find((x) => x.mount === body.drive);
+  if (!d) return no(400, 'bad_drive', 'not a drive whose homebrew the library scans');
+  let need = 0;
+  const list = [];
+  for (const it of items) {
+    const p = String((it && it.path) || ''), f = found.find((x) => x.path === p);
+    if (!/[^/]\.p5z$/i.test(p)) return no(400, 'not_p5z', 'only a .p5z is copied as it is', { path: p });
+    if (!f) return no(400, 'bad_path', "not a file on one of the console's drives", { path: p });
+    if (p.startsWith(d.mount + '/')) return no(409, 'same_drive', 'it is already on that drive', { path: p });
+    const dest = d.mount + '/homebrew/' + p.split('/').pop();
+    if ([copyJob, ...copyList, ...list].some((x) => x && (x.path === p || x.dest === dest)))
+      return no(409, 'exists', 'that drive already has a file of that name, or it is being copied', { path: p });
+    need += f.p5z_size + 64 * MB;
+    list.push({ path: p, dest, title_id: f.title_id, name: f.name, drive: d.mount, total: f.p5z_size, del: !!body.delete_source });
+  }
+  if (need > d.free) return no(409, 'no_space', 'not enough room on the drive', { need, avail: d.free });
+  copyList.push(...list);
+  if (!copyJob) nextCopy();
+  return [200, { ok: true, queued: list.length }];
+}
+function nextCopy() {
+  copyJob = copyList.shift() || null;
+  if (!copyJob) return;
+  const job = copyJob;
+  job.done = 0;
+  job.stage = 'copiando';
+  const tick = setInterval(() => {
+    if (copyJob !== job) return clearInterval(tick);
+    if (job.stage === 'copiando') {
+      job.done = Math.min(job.total, job.done + Math.floor(job.total * 0.02));
+      if (job.done >= job.total) { job.stage = 'comprobando'; job.at = Date.now(); }
+    } else if (Date.now() - job.at > 3000) {
+      clearInterval(tick);
+      copyLast = Object.assign(copyItem(job), { seq: ++copySeq, code: 'done', drive: job.drive, deleted: job.del });
+      copyJob = null;
+      nextCopy();
+    }
+  }, 1000);
+}
+function copyCancel(body) {
+  // maxpack_logic::copy::parse_cancel: {"path"} or {"all":true}, nothing else.
+  const all = body.all === true && body.path === undefined, one = typeof body.path === 'string' && body.all !== true;
+  if (!all && !one) return [400, { ok: false, code: 'bad_json', detail: 'the body is not {"path"} or {"all":true}' }];
+  if (all) {
+    if (!copyJob && !copyList.length) return [404, { ok: false, code: 'not_found', detail: 'that .p5z is not being copied' }];
+    copyList = [];
+    if (copyJob) { copyLast = Object.assign(copyItem(copyJob), { seq: ++copySeq, code: 'cancelled', drive: copyJob.drive }); copyJob = null; }
+    return [200, { ok: true }];
+  }
+  const p = String(body.path || '');
+  if (copyJob && copyJob.path === p) {
+    copyLast = Object.assign(copyItem(copyJob), { seq: ++copySeq, code: 'cancelled', drive: copyJob.drive });
+    copyJob = null;
+    nextCopy();
+    return [200, { ok: true }];
+  }
+  const before = copyList.length;
+  copyList = copyList.filter((x) => x.path !== p);
+  return copyList.length < before ? [200, { ok: true }] : [404, { ok: false, code: 'not_found', detail: 'that .p5z is not being copied' }];
+}
+
 // ---- Receive games from the PC (src/receive.rs): Settings' switch and code, and the PC's /api/receive/* ----
 // The switch starts off (on with --receive); the code goes only to a page opened at localhost or 127.0.0.1, as the
 // payload gives it only to the console's own screen, and only such a page turns it on or makes a new code (403
@@ -767,6 +852,8 @@ function recvStart(body) {
   if (size < (isExfatName(name) ? 1048576 : 96)) return recvNo('bad_size', 400, 'a .p5z is at least 96 bytes, and an image (.exfat, .ffpkg, .ffpfs, .ffpfsc) at least 1 MiB (1048576 bytes)');
   const d = RECV_DRIVES.find((x) => x.id === drive);
   if (!d) return recvNo('no_drive', 404, 'no such drive on the console');
+  // maxpack_logic::receive::start_gate: no receive beside another job of the engine (a copy included).
+  if (copyJob || copyList.length) return recvNo('busy', 409, 'a .p5z is being copied to another drive on the console; try again when it ends');
   const dest = `${d.mount}/homebrew/${name}`;
   if (received.has(dest) || games().some((g) => g.path === dest)) return recvNo('exists', 409, 'a file of that name is already there');
   if (recvJob && recvJob.state === 'receiving' && recvSame(recvJob, name, drive) && recvJob.size === size) {
@@ -1165,6 +1252,12 @@ http.createServer((req, res) => {
       // The --many games have no picture, so their cards show their colours and initials.
       if (/\.p5z$/i.test(which) && !which.startsWith('/mnt/usb1/')) return send(res, 200, 'image/png', fs.readFileSync(path.join(root, 'ps5/icon0.png')));
       return send(res, 404, 'text/plain', '');
+    }
+    if (req.method === 'POST' && (p === '/api/copy/start' || p === '/api/copy/cancel')) {
+      let body = {};
+      try { body = chunks ? JSON.parse(chunks) : {}; } catch (e) { return json(res, 400, { ok: false, code: 'bad_json', detail: 'the body is not valid JSON' }); }
+      const [status, out] = p === '/api/copy/start' ? copyStart(body) : copyCancel(body);
+      return json(res, status, out);
     }
     if (req.method === 'POST' && p.startsWith('/api/inst/')) {
       let body = {};

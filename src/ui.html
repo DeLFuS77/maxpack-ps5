@@ -771,6 +771,13 @@ button.inst-item[aria-checked="true"] {
 .inst-pick.none { font-weight: 400; color: var(--muted); }
 .inst-job { background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), var(--glass-edge), var(--glass-drop); }
 #i-open { flex: none; }
+/* How: Install or Copy the .p5z, two chips across the side column, and a line on what each leaves. */
+.inst-mode { margin-top: 0.9rem; }
+.inst-mode-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.inst-mode-seg .seg-opt { height: 2.4rem; padding: 0 0.6rem; font-size: 0.9rem; white-space: normal; line-height: 1.1; }
+.inst-mode-seg .seg-opt[aria-checked="true"] { background: rgba(255, 255, 255, 0.94); color: #0b1220; }
+.inst-mode-hint { margin: 0.5rem 0 0; font-size: 0.82rem; color: var(--muted); }
+.inst-drives button:disabled { opacity: 0.55; }
 /* A picked game: the white ring, and its place in the queue on its icon's corner. */
 button.inst-item { position: relative; }
 .inst-order {
@@ -1172,9 +1179,17 @@ button.inst-item { position: relative; }
       </div>
       <div class="inst-side card2">
         <div class="inst-pick" id="i-pick"></div>
-        <h3 id="i-dest-title" data-i18n="iDest">Where to install</h3>
+        <h3 id="i-dest-title">Where to install</h3>
         <div class="inst-drives" id="i-drives" role="radiogroup" aria-labelledby="i-dest-title"></div>
-        <label class="row" id="i-del-row"><span class="lbl" data-i18n="iDeleteP5z">Delete the .p5z once it is installed and verified</span><input type="checkbox" id="i-del"></label>
+        <!-- How, when every pick is a .p5z: installed (a folder) or copied as it is to the drive's homebrew. -->
+        <div class="inst-mode" id="i-mode" hidden>
+          <div class="chips inst-mode-seg" role="radiogroup" aria-label="How" data-i18n-aria="iModeTitle">
+            <button class="seg-opt" type="button" role="radio" data-mode="install" aria-checked="true" data-i18n="iInstall">Install</button>
+            <button class="seg-opt" type="button" role="radio" data-mode="copy" aria-checked="false" data-i18n="iModeCopy">Copy the .p5z</button>
+          </div>
+          <p class="inst-mode-hint" id="i-mode-hint"></p>
+        </div>
+        <label class="row" id="i-del-row"><span class="lbl" id="i-del-lbl">Delete the .p5z once it is installed and verified</span><input type="checkbox" id="i-del"></label>
         <button class="primary" type="button" id="i-install" data-i18n="iInstall">Install</button>
       </div>
     </div>
@@ -1660,6 +1675,16 @@ var MSG = {
     iCancelAllTitle: 'Cancel every install?', iCancelAllText: 'The install at work stops and what it copied is deleted; the games in the queue are not installed.',
     iCancelling: 'Cancelling {name}...', iCancelled: '{name}: install cancelled.', iDequeue: 'Take {name} out of the queue',
     iDequeued: '{name} taken out of the queue.',
+    iModeTitle: 'How', iModeCopy: 'Copy the .p5z', iModeInstallHint: 'Installing leaves a folder of the game on the drive.',
+    iModeCopyHint: "Copies the same .p5z to the drive's homebrew folder, checks it, and the game plays from there.",
+    iDestCopy: 'Where to copy', iDeleteOrig: 'Delete the original .p5z once the copy is checked',
+    iCopyBtn: 'Copy', iCopyN: 'Copy {n}', iCopyHere: 'Already on this drive', iCopyingAsIs: 'Copying {name} as it is',
+    iCopyChecking: 'Checking the copy of {name}', iCopied: '{name} copied to {drive}.', iCopyMoved: '{name} moved to {drive}.',
+    iCopyFailed: 'Could not copy {name}.', iCopyCancelled: '{name}: copy cancelled.', iCopySame: '{name} is already on that drive.',
+    iCopyExists: 'That drive already has a file named as {name}.', iCopyNotP5z: 'Only a .p5z is copied as it is.',
+    iCopyBusy: 'Wait until the installs end: a copy does not run beside them.',
+    iCopyCancelText: 'It stops, and the part copied is deleted. The original stays.',
+    iCopyCancelAllText: 'The copy at work stops and its part is deleted; the games in the queue are not copied. The originals stay.',
     iReplaceTitle: 'Install and replace?',
     iReplaceText: 'So that only one copy is left, once the new one is installed and verified this will be deleted:',
     iReplaceYes: 'Install and replace',
@@ -1704,8 +1729,9 @@ var MSG = {
     verifyFail_install_running: "The installer is busy: try again when its job ends.",
     verifyFail_verify_running: "Another game file is being verified: try again when it ends.",
     verifyFail_receive_running: "A game is arriving from the PC: try again when it ends.",
+    verifyFail_copy_running: "A .p5z is being copied to another drive: try again when it ends.",
     verifyFail_not_p5z: "Only a .p5z or an image can be verified on the console.",
-    iConsoleBusy: "MaxPack is verifying a game file or receiving a game from the PC: try again when it ends.",
+    iConsoleBusy: "MaxPack is verifying a game file, receiving a game from the PC or copying a .p5z: try again when it ends.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verify quickly",
     verifyPhase_quick: "volumes and loose files",
@@ -2016,6 +2042,27 @@ var MSG = {
     iCancelled: "{name}: установка отменена.",
     iDequeue: "Убрать {name} из очереди",
     iDequeued: "{name} убрана из очереди.",
+    iModeTitle: "Как",
+    iModeCopy: "Копировать .p5z",
+    iModeInstallHint: "Установка оставляет на диске папку игры.",
+    iModeCopyHint: "Копирует тот же .p5z в папку homebrew диска, проверяет его, и игра запускается оттуда.",
+    iDestCopy: "Куда копировать",
+    iDeleteOrig: "Удалить исходный .p5z, когда копия проверена",
+    iCopyBtn: "Копировать",
+    iCopyN: "Копировать ({n})",
+    iCopyHere: "Уже на этом диске",
+    iCopyingAsIs: "Копирование {name} как есть",
+    iCopyChecking: "Проверка копии {name}",
+    iCopied: "{name} скопирована на {drive}.",
+    iCopyMoved: "{name} перенесена на {drive}.",
+    iCopyFailed: "Не удалось скопировать {name}.",
+    iCopyCancelled: "{name}: копирование отменено.",
+    iCopySame: "{name} уже на этом диске.",
+    iCopyExists: "На этом диске уже есть файл с именем {name}.",
+    iCopyNotP5z: "Как есть копируется только .p5z.",
+    iCopyBusy: "Дождитесь окончания установок: копирование не идёт одновременно с ними.",
+    iCopyCancelText: "Копирование остановится, а скопированная часть будет удалена. Оригинал останется.",
+    iCopyCancelAllText: "Текущее копирование остановится, а его часть будет удалена; игры в очереди не будут скопированы. Оригиналы останутся.",
     iReplaceTitle: "Установить с заменой?",
     iReplaceText: "Чтобы осталась одна копия, после установки и проверки новой будет удалено следующее:",
     iReplaceYes: "Установить с заменой",
@@ -2069,8 +2116,9 @@ var MSG = {
     verifyFail_install_running: "Установщик занят: повторите, когда его задача закончится.",
     verifyFail_verify_running: "Идёт проверка другого файла игры: повторите, когда она закончится.",
     verifyFail_receive_running: "С ПК приходит игра: повторите, когда приём закончится.",
+    verifyFail_copy_running: "Идёт копирование .p5z на другой диск: повторите, когда оно закончится.",
     verifyFail_not_p5z: "На консоли проверяются только файлы .p5z и образы.",
-    iConsoleBusy: "MaxPack проверяет файл игры или принимает игру с ПК: повторите, когда это закончится.",
+    iConsoleBusy: "MaxPack проверяет файл игры, принимает игру с ПК или копирует .p5z: повторите, когда это закончится.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Быстрая проверка",
     verifyPhase_quick: "тома и отдельные файлы",
@@ -2372,6 +2420,27 @@ var MSG = {
     iCancelled: "{name}：已取消安装。",
     iDequeue: "将 {name} 移出队列",
     iDequeued: "已将 {name} 移出队列。",
+    iModeTitle: "方式",
+    iModeCopy: "复制 .p5z",
+    iModeInstallHint: "安装会在磁盘上留下游戏文件夹。",
+    iModeCopyHint: "将同一个 .p5z 复制到磁盘的 homebrew 文件夹并进行检查，游戏从那里运行。",
+    iDestCopy: "复制到哪里",
+    iDeleteOrig: "副本检查通过后删除原始 .p5z",
+    iCopyBtn: "复制",
+    iCopyN: "复制 {n} 个",
+    iCopyHere: "已在此磁盘上",
+    iCopyingAsIs: "正在原样复制 {name}",
+    iCopyChecking: "正在检查 {name} 的副本",
+    iCopied: "{name} 已复制到 {drive}。",
+    iCopyMoved: "{name} 已移动到 {drive}。",
+    iCopyFailed: "无法复制 {name}。",
+    iCopyCancelled: "{name}：已取消复制。",
+    iCopySame: "{name} 已在该磁盘上。",
+    iCopyExists: "该磁盘上已有名为 {name} 的文件。",
+    iCopyNotP5z: "只有 .p5z 可以原样复制。",
+    iCopyBusy: "请等待安装结束：复制不会与安装同时进行。",
+    iCopyCancelText: "复制会停止，已复制的部分会被删除。原始文件保留。",
+    iCopyCancelAllText: "当前复制会停止并删除已复制的部分；队列中的游戏不会复制。原始文件保留。",
     iReplaceTitle: "安装并替换？",
     iReplaceText: "为了只保留一份，新副本安装并校验完成后，将删除以下内容：",
     iReplaceYes: "安装并替换",
@@ -2425,8 +2494,9 @@ var MSG = {
     verifyFail_install_running: "安装器正忙：请在其任务结束后再试。",
     verifyFail_verify_running: "正在校验另一个游戏文件：请在结束后再试。",
     verifyFail_receive_running: "正在从电脑接收游戏：请在结束后再试。",
+    verifyFail_copy_running: "正在把 .p5z 复制到另一个磁盘：请在结束后再试。",
     verifyFail_not_p5z: "主机上只能校验 .p5z 文件和镜像。",
-    iConsoleBusy: "MaxPack 正在校验游戏文件或从电脑接收游戏：请在结束后再试。",
+    iConsoleBusy: "MaxPack 正在校验游戏文件、从电脑接收游戏或复制 .p5z：请在结束后再试。",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "快速校验",
     verifyPhase_quick: "卷和散装文件",
@@ -2737,6 +2807,27 @@ var MSG = {
     iCancelled: "{name}: Installation abgebrochen.",
     iDequeue: "{name} aus der Warteschlange nehmen",
     iDequeued: "{name} aus der Warteschlange genommen.",
+    iModeTitle: "Wie",
+    iModeCopy: ".p5z kopieren",
+    iModeInstallHint: "Installieren legt einen Ordner des Spiels auf dem Laufwerk an.",
+    iModeCopyHint: "Kopiert dieselbe .p5z in den homebrew-Ordner des Laufwerks, prüft sie, und das Spiel läuft von dort.",
+    iDestCopy: "Wohin kopieren",
+    iDeleteOrig: "Die ursprüngliche .p5z löschen, sobald die Kopie geprüft ist",
+    iCopyBtn: "Kopieren",
+    iCopyN: "{n} kopieren",
+    iCopyHere: "Schon auf diesem Laufwerk",
+    iCopyingAsIs: "{name} wird unverändert kopiert",
+    iCopyChecking: "Kopie von {name} wird geprüft",
+    iCopied: "{name} nach {drive} kopiert.",
+    iCopyMoved: "{name} nach {drive} verschoben.",
+    iCopyFailed: "{name} konnte nicht kopiert werden.",
+    iCopyCancelled: "{name}: Kopieren abgebrochen.",
+    iCopySame: "{name} ist schon auf diesem Laufwerk.",
+    iCopyExists: "Auf diesem Laufwerk gibt es schon eine Datei namens {name}.",
+    iCopyNotP5z: "Nur eine .p5z wird unverändert kopiert.",
+    iCopyBusy: "Warte, bis die Installationen fertig sind: Eine Kopie läuft nicht gleichzeitig mit ihnen.",
+    iCopyCancelText: "Das Kopieren stoppt, und der kopierte Teil wird gelöscht. Das Original bleibt.",
+    iCopyCancelAllText: "Die laufende Kopie stoppt und ihr Teil wird gelöscht; die Spiele in der Warteschlange werden nicht kopiert. Die Originale bleiben.",
     iReplaceTitle: "Installieren und ersetzen?",
     iReplaceText: "Damit nur eine Kopie übrig bleibt, wird nach Installation und Prüfung der neuen Kopie Folgendes gelöscht:",
     iReplaceYes: "Installieren und ersetzen",
@@ -2790,8 +2881,9 @@ var MSG = {
     verifyFail_install_running: "Der Installer ist beschäftigt: versuche es erneut, wenn sein Auftrag endet.",
     verifyFail_verify_running: "Eine andere Spieldatei wird gerade geprüft: versuche es erneut, wenn das endet.",
     verifyFail_receive_running: "Gerade kommt ein Spiel vom PC: versuche es erneut, wenn das endet.",
+    verifyFail_copy_running: "Gerade wird eine .p5z auf ein anderes Laufwerk kopiert: versuche es erneut, wenn das endet.",
     verifyFail_not_p5z: "Auf der Konsole lassen sich nur .p5z-Dateien und Images prüfen.",
-    iConsoleBusy: "MaxPack prüft gerade eine Spieldatei oder empfängt ein Spiel vom PC: versuche es erneut, wenn das endet.",
+    iConsoleBusy: "MaxPack prüft gerade eine Spieldatei, empfängt ein Spiel vom PC oder kopiert eine .p5z: versuche es erneut, wenn das endet.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Schnell prüfen",
     verifyPhase_quick: "Volumes und lose Dateien",
@@ -3044,6 +3136,16 @@ var MSG = {
     iOverHide: "Volver a la lista",
     iOverNext: "Siguientes en la cola ({n})",
     iOverTo: "en {drive}",
+    iModeTitle: "Cómo", iModeCopy: "Copiar el .p5z", iModeInstallHint: "Instalar deja una carpeta del juego en el disco.",
+    iModeCopyHint: "Copia el mismo .p5z a la carpeta homebrew del disco, lo comprueba y el juego se juega desde allí.",
+    iDestCopy: "Dónde copiar", iDeleteOrig: "Borrar el .p5z original cuando la copia esté comprobada",
+    iCopyBtn: "Copiar", iCopyN: "Copiar {n}", iCopyHere: "Ya está en este disco", iCopyingAsIs: "Copiando {name} tal cual",
+    iCopyChecking: "Comprobando la copia de {name}", iCopied: "{name} copiado a {drive}.", iCopyMoved: "{name} movido a {drive}.",
+    iCopyFailed: "No se pudo copiar {name}.", iCopyCancelled: "{name}: copia cancelada.", iCopySame: "{name} ya está en ese disco.",
+    iCopyExists: "Ese disco ya tiene un archivo con el nombre de {name}.", iCopyNotP5z: "Solo un .p5z se copia tal cual.",
+    iCopyBusy: "Espera a que acaben las instalaciones: una copia no va a la vez que ellas.",
+    iCopyCancelText: "Se para y se borra la parte copiada. El original se queda.",
+    iCopyCancelAllText: "La copia en marcha se para y se borra su parte; los juegos de la cola no se copian. Los originales se quedan.",
     iCancel: "Cancelar",
     iCancelAll: "Cancelar todo",
     iCancelYes: "Parar y borrar",
@@ -3098,8 +3200,9 @@ var MSG = {
     verifyFail_install_running: "El instalador está ocupado: vuelve a intentarlo cuando termine su trabajo.",
     verifyFail_verify_running: "Se está verificando otro archivo de juego: vuelve a intentarlo cuando termine.",
     verifyFail_receive_running: "Está llegando un juego del PC: vuelve a intentarlo cuando termine.",
+    verifyFail_copy_running: "Se está copiando un .p5z a otro disco: vuelve a intentarlo cuando termine.",
     verifyFail_not_p5z: "En la consola solo se verifican archivos .p5z e imágenes.",
-    iConsoleBusy: "MaxPack está verificando un archivo de juego o recibiendo un juego del PC: vuelve a intentarlo cuando termine.",
+    iConsoleBusy: "MaxPack está verificando un archivo de juego, recibiendo un juego del PC o copiando un .p5z: vuelve a intentarlo cuando termine.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verificar rápido",
     verifyPhase_quick: "volúmenes y archivos sueltos",
@@ -3412,6 +3515,27 @@ var MSG = {
     iCancelled: "{name} : installation annulée.",
     iDequeue: "Retirer {name} de la file",
     iDequeued: "{name} retiré de la file.",
+    iModeTitle: "Comment",
+    iModeCopy: "Copier le .p5z",
+    iModeInstallHint: "L'installation laisse un dossier du jeu sur le disque.",
+    iModeCopyHint: "Copie le même .p5z dans le dossier homebrew du disque, le vérifie, et le jeu se lance depuis là.",
+    iDestCopy: "Où copier",
+    iDeleteOrig: "Supprimer le .p5z d'origine une fois la copie vérifiée",
+    iCopyBtn: "Copier",
+    iCopyN: "Copier {n}",
+    iCopyHere: "Déjà sur ce disque",
+    iCopyingAsIs: "Copie de {name} tel quel",
+    iCopyChecking: "Vérification de la copie de {name}",
+    iCopied: "{name} copié sur {drive}.",
+    iCopyMoved: "{name} déplacé sur {drive}.",
+    iCopyFailed: "Impossible de copier {name}.",
+    iCopyCancelled: "{name} : copie annulée.",
+    iCopySame: "{name} est déjà sur ce disque.",
+    iCopyExists: "Ce disque a déjà un fichier nommé {name}.",
+    iCopyNotP5z: "Seul un .p5z est copié tel quel.",
+    iCopyBusy: "Attendez la fin des installations : une copie ne se fait pas en même temps.",
+    iCopyCancelText: "Elle s'arrête, et la partie copiée est supprimée. L'original reste.",
+    iCopyCancelAllText: "La copie en cours s'arrête et sa partie est supprimée ; les jeux de la file ne sont pas copiés. Les originaux restent.",
     iReplaceTitle: "Installer et remplacer ?",
     iReplaceText: "Pour qu'il ne reste qu'une copie, une fois la nouvelle installée et vérifiée, ceci sera supprimé :",
     iReplaceYes: "Installer et remplacer",
@@ -3465,8 +3589,9 @@ var MSG = {
     verifyFail_install_running: "L'installateur est occupé : réessayez quand sa tâche est finie.",
     verifyFail_verify_running: "Un autre fichier de jeu est en cours de vérification : réessayez quand ce sera fini.",
     verifyFail_receive_running: "Un jeu arrive du PC : réessayez quand ce sera fini.",
+    verifyFail_copy_running: "Un .p5z est en cours de copie vers un autre disque : réessayez quand ce sera fini.",
     verifyFail_not_p5z: "Sur la console, seuls les fichiers .p5z et les images se vérifient.",
-    iConsoleBusy: "MaxPack vérifie un fichier de jeu ou reçoit un jeu du PC : réessayez quand ce sera fini.",
+    iConsoleBusy: "MaxPack vérifie un fichier de jeu, reçoit un jeu du PC ou copie un .p5z : réessayez quand ce sera fini.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Vérifier rapidement",
     verifyPhase_quick: "volumes et fichiers isolés",
@@ -3770,6 +3895,27 @@ var MSG = {
     iCancelled: "{name}: インストールをキャンセルしました。",
     iDequeue: "{name} を待機から外す",
     iDequeued: "{name} を待機から外しました。",
+    iModeTitle: "方法",
+    iModeCopy: ".p5z をコピー",
+    iModeInstallHint: "インストールするとディスクにゲームのフォルダーができます。",
+    iModeCopyHint: "同じ .p5z をディスクの homebrew フォルダーにコピーして確認し、そこからゲームを起動します。",
+    iDestCopy: "コピー先",
+    iDeleteOrig: "コピーの確認後に元の .p5z を削除",
+    iCopyBtn: "コピー",
+    iCopyN: "{n} 本をコピー",
+    iCopyHere: "すでにこのディスクにあります",
+    iCopyingAsIs: "{name} をそのままコピー中",
+    iCopyChecking: "{name} のコピーを確認中",
+    iCopied: "{name} を {drive} にコピーしました。",
+    iCopyMoved: "{name} を {drive} に移動しました。",
+    iCopyFailed: "{name} をコピーできませんでした。",
+    iCopyCancelled: "{name}: コピーをキャンセルしました。",
+    iCopySame: "{name} はすでにそのディスクにあります。",
+    iCopyExists: "そのディスクには {name} という名前のファイルがすでにあります。",
+    iCopyNotP5z: "そのままコピーできるのは .p5z だけです。",
+    iCopyBusy: "インストールが終わるまで待ってください。コピーはインストールと同時には行われません。",
+    iCopyCancelText: "コピーを停止し、コピー済みの部分を削除します。元のファイルは残ります。",
+    iCopyCancelAllText: "実行中のコピーを停止して途中の部分を削除します。待機中のゲームはコピーされません。元のファイルは残ります。",
     iReplaceTitle: "インストールして置き換えますか?",
     iReplaceText: "コピーを 1 つだけにするため、新しいものをインストールして検証したあとに、次を削除します:",
     iReplaceYes: "インストールして置き換える",
@@ -3823,8 +3969,9 @@ var MSG = {
     verifyFail_install_running: "インストーラーが作業中です。作業が終わってから再試行してください。",
     verifyFail_verify_running: "別のゲームファイルを検証中です。終わってから再試行してください。",
     verifyFail_receive_running: "PC からゲームを受信中です。終わってから再試行してください。",
+    verifyFail_copy_running: ".p5z を別のディスクにコピー中です。終わってから再試行してください。",
     verifyFail_not_p5z: "本体で検証できるのは .p5z ファイルとイメージだけです。",
-    iConsoleBusy: "MaxPack がゲームファイルを検証中か、PC からゲームを受信中です。終わってから再試行してください。",
+    iConsoleBusy: "MaxPack がゲームファイルを検証中か、PC からゲームを受信中か、.p5z をコピー中です。終わってから再試行してください。",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "すばやく検証",
     verifyPhase_quick: "ボリュームと個別ファイル",
@@ -4135,6 +4282,27 @@ var MSG = {
     iCancelled: "{name}: instalação cancelada.",
     iDequeue: "Tirar {name} da fila",
     iDequeued: "{name} saiu da fila.",
+    iModeTitle: "Como",
+    iModeCopy: "Copiar o .p5z",
+    iModeInstallHint: "Instalar deixa uma pasta do jogo no disco.",
+    iModeCopyHint: "Copia o mesmo .p5z para a pasta homebrew do disco, verifica e o jogo roda de lá.",
+    iDestCopy: "Para onde copiar",
+    iDeleteOrig: "Excluir o .p5z original quando a cópia for verificada",
+    iCopyBtn: "Copiar",
+    iCopyN: "Copiar {n}",
+    iCopyHere: "Já está neste disco",
+    iCopyingAsIs: "Copiando {name} como está",
+    iCopyChecking: "Verificando a cópia de {name}",
+    iCopied: "{name} copiado para {drive}.",
+    iCopyMoved: "{name} movido para {drive}.",
+    iCopyFailed: "Não foi possível copiar {name}.",
+    iCopyCancelled: "{name}: cópia cancelada.",
+    iCopySame: "{name} já está nesse disco.",
+    iCopyExists: "Esse disco já tem um arquivo com o nome de {name}.",
+    iCopyNotP5z: "Só um .p5z é copiado como está.",
+    iCopyBusy: "Espere as instalações terminarem: uma cópia não roda junto com elas.",
+    iCopyCancelText: "Ela para, e a parte copiada é excluída. O original fica.",
+    iCopyCancelAllText: "A cópia em andamento para e sua parte é excluída; os jogos da fila não são copiados. Os originais ficam.",
     iReplaceTitle: "Instalar e substituir?",
     iReplaceText: "Para ficar só uma cópia, depois que a nova for instalada e verificada, isto será excluído:",
     iReplaceYes: "Instalar e substituir",
@@ -4188,8 +4356,9 @@ var MSG = {
     verifyFail_install_running: "O instalador está ocupado: tente de novo quando a tarefa dele terminar.",
     verifyFail_verify_running: "Outro arquivo de jogo está sendo verificado: tente de novo quando terminar.",
     verifyFail_receive_running: "Um jogo está chegando do PC: tente de novo quando terminar.",
+    verifyFail_copy_running: "Um .p5z está sendo copiado para outro disco: tente de novo quando terminar.",
     verifyFail_not_p5z: "No console só é possível verificar arquivos .p5z e imagens.",
-    iConsoleBusy: "O MaxPack está verificando um arquivo de jogo ou recebendo um jogo do PC: tente de novo quando terminar.",
+    iConsoleBusy: "O MaxPack está verificando um arquivo de jogo, recebendo um jogo do PC ou copiando um .p5z: tente de novo quando terminar.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verificar rápido",
     verifyPhase_quick: "volumes e arquivos soltos",
@@ -4501,6 +4670,27 @@ var MSG = {
     iCancelled: "{name}: installazione annullata.",
     iDequeue: "Togli {name} dalla coda",
     iDequeued: "{name} tolto dalla coda.",
+    iModeTitle: "Come",
+    iModeCopy: "Copia il .p5z",
+    iModeInstallHint: "L'installazione lascia una cartella del gioco sul disco.",
+    iModeCopyHint: "Copia lo stesso .p5z nella cartella homebrew del disco, lo verifica e il gioco parte da lì.",
+    iDestCopy: "Dove copiare",
+    iDeleteOrig: "Elimina il .p5z originale quando la copia è verificata",
+    iCopyBtn: "Copia",
+    iCopyN: "Copia {n}",
+    iCopyHere: "Già su questo disco",
+    iCopyingAsIs: "Copia di {name} così com'è",
+    iCopyChecking: "Verifica della copia di {name}",
+    iCopied: "{name} copiato su {drive}.",
+    iCopyMoved: "{name} spostato su {drive}.",
+    iCopyFailed: "Impossibile copiare {name}.",
+    iCopyCancelled: "{name}: copia annullata.",
+    iCopySame: "{name} è già su quel disco.",
+    iCopyExists: "Quel disco ha già un file con il nome di {name}.",
+    iCopyNotP5z: "Solo un .p5z si copia così com'è.",
+    iCopyBusy: "Aspetta la fine delle installazioni: una copia non va insieme a loro.",
+    iCopyCancelText: "Si ferma e la parte copiata viene eliminata. L'originale resta.",
+    iCopyCancelAllText: "La copia in corso si ferma e la sua parte viene eliminata; i giochi in coda non vengono copiati. Gli originali restano.",
     iReplaceTitle: "Installare e sostituire?",
     iReplaceText: "Perché resti una sola copia, una volta installata e verificata la nuova, questo verrà eliminato:",
     iReplaceYes: "Installa e sostituisci",
@@ -4554,8 +4744,9 @@ var MSG = {
     verifyFail_install_running: "L'installatore è occupato: riprova quando il suo lavoro finisce.",
     verifyFail_verify_running: "È in corso la verifica di un altro file di gioco: riprova quando finisce.",
     verifyFail_receive_running: "Sta arrivando un gioco dal PC: riprova quando finisce.",
+    verifyFail_copy_running: "Si sta copiando un .p5z su un altro disco: riprova quando finisce.",
     verifyFail_not_p5z: "Sulla console si possono verificare solo i file .p5z e le immagini.",
-    iConsoleBusy: "MaxPack sta verificando un file di gioco o ricevendo un gioco dal PC: riprova quando finisce.",
+    iConsoleBusy: "MaxPack sta verificando un file di gioco, ricevendo un gioco dal PC o copiando un .p5z: riprova quando finisce.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "Verifica rapida",
     verifyPhase_quick: "volumi e file sciolti",
@@ -4858,6 +5049,27 @@ var MSG = {
     iCancelled: "{name}: 설치를 취소했습니다.",
     iDequeue: "{name}을(를) 대기열에서 빼기",
     iDequeued: "{name}을(를) 대기열에서 뺐습니다.",
+    iModeTitle: "방법",
+    iModeCopy: ".p5z 복사",
+    iModeInstallHint: "설치하면 디스크에 게임 폴더가 생깁니다.",
+    iModeCopyHint: "같은 .p5z를 디스크의 homebrew 폴더에 복사하고 확인한 뒤 거기서 게임을 실행합니다.",
+    iDestCopy: "복사할 위치",
+    iDeleteOrig: "복사본 확인 후 원본 .p5z 삭제",
+    iCopyBtn: "복사",
+    iCopyN: "{n}개 복사",
+    iCopyHere: "이미 이 디스크에 있음",
+    iCopyingAsIs: "{name} 그대로 복사 중",
+    iCopyChecking: "{name} 복사본 확인 중",
+    iCopied: "{name}을(를) {drive}에 복사했습니다.",
+    iCopyMoved: "{name}을(를) {drive}(으)로 옮겼습니다.",
+    iCopyFailed: "{name}을(를) 복사하지 못했습니다.",
+    iCopyCancelled: "{name}: 복사를 취소했습니다.",
+    iCopySame: "{name}은(는) 이미 그 디스크에 있습니다.",
+    iCopyExists: "그 디스크에 이미 {name} 이름의 파일이 있습니다.",
+    iCopyNotP5z: "그대로 복사되는 것은 .p5z뿐입니다.",
+    iCopyBusy: "설치가 끝날 때까지 기다리세요. 복사는 설치와 동시에 진행되지 않습니다.",
+    iCopyCancelText: "복사가 중지되고 복사된 부분이 삭제됩니다. 원본은 남습니다.",
+    iCopyCancelAllText: "진행 중인 복사가 중지되고 그 부분이 삭제되며, 대기열의 게임은 복사되지 않습니다. 원본은 남습니다.",
     iReplaceTitle: "설치하고 교체할까요?",
     iReplaceText: "사본이 하나만 남도록, 새 사본을 설치하고 검증한 뒤 다음 항목을 삭제합니다:",
     iReplaceYes: "설치하고 교체",
@@ -4911,8 +5123,9 @@ var MSG = {
     verifyFail_install_running: "설치 프로그램이 작업 중입니다. 작업이 끝나면 다시 시도하세요.",
     verifyFail_verify_running: "다른 게임 파일을 검증하는 중입니다. 끝나면 다시 시도하세요.",
     verifyFail_receive_running: "PC에서 게임을 받는 중입니다. 끝나면 다시 시도하세요.",
+    verifyFail_copy_running: ".p5z를 다른 디스크로 복사하는 중입니다. 끝나면 다시 시도하세요.",
     verifyFail_not_p5z: "콘솔에서는 .p5z 파일과 이미지만 검증할 수 있습니다.",
-    iConsoleBusy: "MaxPack이 게임 파일을 검증하거나 PC에서 게임을 받는 중입니다. 끝나면 다시 시도하세요.",
+    iConsoleBusy: "MaxPack이 게임 파일을 검증하거나, PC에서 게임을 받거나, .p5z를 복사하는 중입니다. 끝나면 다시 시도하세요.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "빠른 검증",
     verifyPhase_quick: "볼륨과 개별 파일",
@@ -5222,6 +5435,27 @@ var MSG = {
     iCancelled: "{name}: أُلغي التثبيت.",
     iDequeue: "إخراج {name} من قائمة الانتظار",
     iDequeued: "أُخرجت {name} من قائمة الانتظار.",
+    iModeTitle: "الطريقة",
+    iModeCopy: "نسخ ملف .p5z",
+    iModeInstallHint: "التثبيت يترك مجلدًا للعبة على القرص.",
+    iModeCopyHint: "ينسخ ملف .p5z نفسه إلى مجلد homebrew في القرص ويتحقق منه، وتعمل اللعبة من هناك.",
+    iDestCopy: "مكان النسخ",
+    iDeleteOrig: "حذف ملف .p5z الأصلي بعد التحقق من النسخة",
+    iCopyBtn: "نسخ",
+    iCopyN: "نسخ {n}",
+    iCopyHere: "موجودة على هذا القرص",
+    iCopyingAsIs: "جارٍ نسخ {name} كما هي",
+    iCopyChecking: "جارٍ التحقق من نسخة {name}",
+    iCopied: "نُسخت {name} إلى {drive}.",
+    iCopyMoved: "نُقلت {name} إلى {drive}.",
+    iCopyFailed: "تعذر نسخ {name}.",
+    iCopyCancelled: "{name}: أُلغي النسخ.",
+    iCopySame: "{name} موجودة على ذلك القرص.",
+    iCopyExists: "يوجد على ذلك القرص ملف باسم {name}.",
+    iCopyNotP5z: "لا يُنسخ كما هو إلا ملف .p5z.",
+    iCopyBusy: "انتظر انتهاء عمليات التثبيت: لا يجري النسخ في الوقت نفسه معها.",
+    iCopyCancelText: "يتوقف النسخ ويُحذف الجزء المنسوخ. يبقى الأصل.",
+    iCopyCancelAllText: "يتوقف النسخ الجاري ويُحذف جزؤه، ولن تُنسخ ألعاب قائمة الانتظار. تبقى الأصول.",
     iReplaceTitle: "تثبيت واستبدال؟",
     iReplaceText: "لتبقى نسخة واحدة فقط، سيُحذف ما يلي بعد تثبيت النسخة الجديدة والتحقق منها:",
     iReplaceYes: "تثبيت واستبدال",
@@ -5275,8 +5509,9 @@ var MSG = {
     verifyFail_install_running: "المُثبِّت مشغول: أعد المحاولة عند انتهاء مهمته.",
     verifyFail_verify_running: "يجري التحقق من ملف لعبة آخر: أعد المحاولة عند انتهائه.",
     verifyFail_receive_running: "تصل لعبة من الحاسوب: أعد المحاولة عند انتهاء ذلك.",
+    verifyFail_copy_running: "يُنسخ ملف .p5z إلى قرص آخر: أعد المحاولة عند انتهاء ذلك.",
     verifyFail_not_p5z: "لا يمكن التحقق على الجهاز إلا من ملفات .p5z والصور.",
-    iConsoleBusy: "يتحقق MaxPack من ملف لعبة أو يستقبل لعبة من الحاسوب: أعد المحاولة عند انتهاء ذلك.",
+    iConsoleBusy: "يتحقق MaxPack من ملف لعبة أو يستقبل لعبة من الحاسوب أو ينسخ ملف .p5z: أعد المحاولة عند انتهاء ذلك.",
     // "Verify quickly" (the engine's quick verify) and the two phases of "Verify fully"
     verifyQuick: "تحقق سريع",
     verifyPhase_quick: "الأجزاء والملفات المنفصلة",
@@ -6201,7 +6436,7 @@ function overlayOptional(g) { return (g.kind === 'folder' || IMAGE_KINDS.indexOf
 // src/verify.rs): the verify of this run (state.verify) shows on the sheet of the .p5z it reads, with its phase (a
 // full one runs the quick one first); the last result (g.verified) stays while the file is the one verified.
 var VERIFY_FAILS = { install_running: 'verifyFail_install_running', verify_running: 'verifyFail_verify_running',
-  receive_running: 'verifyFail_receive_running', not_p5z: 'verifyFail_not_p5z', not_verifiable: 'verifyFail_not_verifiable',
+  receive_running: 'verifyFail_receive_running', copy_running: 'verifyFail_copy_running', not_p5z: 'verifyFail_not_p5z', not_verifiable: 'verifyFail_not_verifiable',
   game_running: 'iGameRunning' };
 function verifyRunning() { var v = state && state.verify; return !!v && v.state === 'running'; }
 // What a verify found: OK with its date, or what is damaged and what to do. The quick one counts volumes and files.
@@ -7389,6 +7624,23 @@ var inst = null, instTimer = null, instOn = false, instDest = null, instExtra = 
 // The games picked to install, in the order picked: the order of the queue. A .p5z that grew is never picked (it plays
 // from the .p5z; the engine would refuse it).
 var instPicks = [], instAdding = false;
+// How the picks go: 'install' (the engine's install: a folder) or 'copy' (the .p5z as it is, src/copy.rs), offered
+// when every pick is a .p5z.
+var instMode = 'install';
+function instCopying() { return instMode === 'copy'; }
+// The bytes a game takes on the drive it goes to: the copy of a .p5z is the .p5z.
+function instNeed(item) { return Number(instCopying() ? item.p5z_size : item.install_size) || 0; }
+// A path on the drive whose root is root (the internal SSD's is /data).
+function instOnDrive(item, root) { return !!item && typeof item.path === 'string' && item.path.indexOf(root + '/') === 0; }
+qsa('#i-mode .seg-opt').forEach(function (b) {
+  b.onclick = function () {
+    var was = instMode;
+    instMode = b.getAttribute('data-mode');
+    // A copy usually takes the game's place on the other drive: the original goes once the copy is checked.
+    if (was !== instMode) $('i-del').checked = instMode === 'copy';
+    renderInstPicks();
+  };
+});
 // instNames: every title id -> name seen, so a result still names a game gone from the lists.
 var instNames = {}, instLastKey = null, instStateErr = false;
 var instSpeed = { id: '', t: 0, done: 0, v: 0 };
@@ -7516,7 +7768,6 @@ function instTogglePick(path) {
   if (!item) return;
   var at = instPicks.indexOf(path);
   if (at >= 0) instPicks.splice(at, 1);
-  else if (item.grown) { instError('grown_p5z'); return; }
   else instPicks.push(path);
   renderInstPicks();
 }
@@ -7561,13 +7812,22 @@ function renderInstPicks() {
   var p5z = items.some(function (x) { return (x.kind || 'p5z') === 'p5z'; });
   setHidden($('i-del-row'), !p5z);
   if (!p5z) $('i-del').checked = false;
+  // Copy the .p5z: offered when every pick is one (a folder and an image are copied as they are by Install).
+  var canCopy = items.length > 0 && items.every(function (x) { return (x.kind || 'p5z') === 'p5z'; });
+  if (!canCopy) instMode = 'install';
+  setHidden($('i-mode'), !canCopy);
+  qsa('#i-mode .seg-opt').forEach(function (b) { setAttr(b, 'aria-checked', String(b.getAttribute('data-mode') === instMode)); });
+  setText($('i-mode-hint'), t(instCopying() ? 'iModeCopyHint' : 'iModeInstallHint'));
+  setText($('i-dest-title'), t(instCopying() ? 'iDestCopy' : 'iDest'));
+  setText($('i-del-lbl'), t(instCopying() ? 'iDeleteOrig' : 'iDeleteP5z'));
   var rows = $('i-found').children;
   for (var i = 0; i < rows.length; i++) {
     var n = instPicks.indexOf(rows[i].getAttribute('data-path')) + 1;
     setAttr(rows[i], 'aria-checked', String(n > 0));
     setText(rows[i].querySelector('.inst-order'), n ? String(n) : '');
   }
-  setText($('i-install'), items.length > 1 ? t('iInstallN', { n: items.length }) : t('iInstall'));
+  setText($('i-install'), instCopying() ? (items.length > 1 ? t('iCopyN', { n: items.length }) : t('iCopyBtn'))
+    : items.length > 1 ? t('iInstallN', { n: items.length }) : t('iInstall'));
   // Each destination says whether the picked games fit there, all of them together.
   if (inst) renderInstDrives(false);
 }
@@ -7589,8 +7849,10 @@ function instShortMany(items, d) {
   if (!items.length || !d) return 0;
   var need = 0, have = Number(d.free) || 0;
   items.forEach(function (item) {
-    if (!(Number(item.install_size) > 0)) return;
-    need += Number(item.install_size) + INST_MARGIN;
+    if (!(instNeed(item) > 0)) return;
+    // A copy keeps 64 MiB free beside it (maxpack_logic::copy::MARGIN), an install the engine's 256 MiB.
+    need += instNeed(item) + (instCopying() ? 64 * 1048576 : INST_MARGIN);
+    if (instCopying()) return;
     (inst && Array.isArray(inst.pending) ? inst.pending : []).forEach(function (p) {
       if (p.title_id === item.title_id && p.dest === d.root) have += Number(p.bytes) || 0;
     });
@@ -7659,12 +7921,20 @@ function driveTotal(mount) {
 }
 function renderInstDrives(force) {
   var drives = Array.isArray(inst.drives) ? inst.drives : [], box = $('i-drives');
+  // A copy goes only to a drive whose homebrew the library scans (/api/state copy.drives).
+  var copyTo = state && state.copy && Array.isArray(state.copy.drives) ? state.copy.drives : null;
+  if (instCopying() && copyTo) drives = drives.filter(function (d) { return copyTo.indexOf(d.root) >= 0; });
   if (!drives.some(function (d) { return d.root === instDest; })) instDest = drives.length ? drives[0].root : null;
   if (force) box._key = null;
   var items = instPicks.map(instItem).filter(Boolean), shorts = drives.map(function (d) { return instShortMany(items, d); });
   var totals = drives.map(function (d) { return driveTotal(d.root); });
-  instRebuild(box, lang + JSON.stringify(drives) + JSON.stringify(shorts) + totals.join(), drives, function (d) {
+  var here = drives.map(function (d) { return instCopying() && items.length > 0 && items.every(function (x) { return instOnDrive(x, d.root); }); });
+  // The destination chosen holds every pick: the first other drive instead.
+  var at = drives.map(function (d) { return d.root; }).indexOf(instDest);
+  if (at >= 0 && here[at]) { var other = drives.filter(function (d, i) { return !here[i]; })[0]; if (other) instDest = other.root; }
+  instRebuild(box, lang + instMode + JSON.stringify(drives) + JSON.stringify(shorts) + totals.join() + here.join(), drives, function (d) {
     var b = el('button', null, driveLabel(d.root)), short = instShortMany(items, d), total = driveTotal(d.root);
+    var already = here[drives.indexOf(d)];
     b.type = 'button';
     b.setAttribute('role', 'radio');
     b.setAttribute('data-path', d.root);
@@ -7674,6 +7944,11 @@ function renderInstDrives(force) {
       setShare(bar, Math.max(0, Math.min(1, (total - (Number(d.free) || 0)) / total)));
       meter.appendChild(bar);
       b.appendChild(meter);
+    }
+    if (already) {
+      b.disabled = true;
+      b.appendChild(el('span', 'short', t('iCopyHere')));
+      return b;
     }
     b.appendChild(el('span', short ? 'short' : null,
       short ? t('iShort', { size: fmtSize(short) }) : t('iFree', { free: fmtSize(d.free) })));
@@ -7735,17 +8010,19 @@ function instPendingRow(p) {
   return row;
 }
 function renderInstJob() {
-  var j = inst.job;
+  renderCopyLast();
+  var j = instJobNow();
   setHidden($('i-job'), !j);
   if (!j) { instSpeed.id = ''; renderOver(null); return; }
   var name = j.name || instName(j.title_id);
-  var label = j.kind === 'verify' ? 'iVerifying' : j.kind === 'uninstall' ? 'iUninstalling' :
+  var label = j.kind === 'copy' ? (j.stage === 'comprobando' ? 'iCopyChecking' : 'iCopyingAsIs') :
+    j.kind === 'verify' ? 'iVerifying' : j.kind === 'uninstall' ? 'iUninstalling' :
     instCancel.stop.indexOf(j.title_id) >= 0 ? 'iCancelling' : INST_STAGES[j.stage] || 'iCopying';
   setText($('i-job-what'), t(label, { name: name }));
   // The game's art (the library's, once MaxPack has it), else its initials; drawn again only for another game.
-  var pic = $('i-job-pic');
-  if (pic._tid !== j.title_id) {
-    pic._tid = j.title_id;
+  var pic = $('i-job-pic'), who = j.title_id || j.path || name;
+  if (pic._tid !== who) {
+    pic._tid = who;
     pic.textContent = '';
     pic.appendChild(instIcon(name, j.title_id ? '/icon/' + encodeURIComponent(j.title_id) : null));
   }
@@ -7754,7 +8031,7 @@ function renderInstJob() {
   setText($('i-job-pct'), Math.floor(frac * 100) + ' %');
   setShare($('i-job-bar'), frac);
   // Speed: a smoothed bytes/s over the polls of one stage.
-  var now = Date.now(), id = j.title_id + '|' + j.stage;
+  var now = Date.now(), id = (j.title_id || j.path || name) + '|' + j.stage;
   if (instSpeed.id !== id) instSpeed = { id: id, t: now, done: j.done, v: 0 };
   else if (now > instSpeed.t && j.done >= instSpeed.done) {
     var v = (j.done - instSpeed.done) / ((now - instSpeed.t) / 1000);
@@ -7768,12 +8045,13 @@ function renderInstJob() {
     var left = instDuration((j.total - j.done) / instSpeed.v);
     if (left) parts.push(t('iLeft', { time: left }));
   }
-  if (inst.queue) parts.push(t('iQueue', { n: inst.queue }));
+  var waiting = j.kind === 'copy' ? copyQueue().length : inst.queue;
+  if (waiting) parts.push(t('iQueue', { n: waiting }));
   setText($('i-job-nums'), parts.join(' · '));
   setHidden($('i-pause'), j.kind !== 'install');
   setText($('i-pause'), t(j.paused ? 'iPausing' : 'iPause'));
   setDisabled($('i-pause'), !!j.paused);
-  renderOver(j, t(label, { name: name }), frac, parts.filter(function (p) { return p !== t('iQueue', { n: inst.queue }); }));
+  renderOver(j, t(label, { name: name }), frac, parts.filter(function (p) { return p !== t('iQueue', { n: waiting }); }));
 }
 // ---- The layer over everything while an install runs ----
 // It opens by itself when Install is pressed and when Install opens with an install running, unless closed since the
@@ -7781,7 +8059,7 @@ function renderInstJob() {
 var overDismissed = false, overWanted = false;
 function overOpen() { return !$('iover').hidden; }
 function openOver() {
-  if (overOpen() || $('install').hidden || !inst || !inst.job) return;
+  if (overOpen() || $('install').hidden || !instJobNow()) return;
   overWanted = false;
   setHidden($('iover'), false);
   syncInert();
@@ -7821,7 +8099,7 @@ function renderOver(j, what, frac, parts) {
     if (overOpen()) closeOver(true);
     return;
   }
-  if (!overOpen() && !instAdding && (overWanted || !overDismissed) && j.kind === 'install' && !$('install').hidden && $('confirm').hidden) openOver();
+  if (!overOpen() && !instAdding && (overWanted || !overDismissed) && (j.kind === 'install' || j.kind === 'copy') && !$('install').hidden && $('confirm').hidden) openOver();
   if (!overOpen()) return;
   var q = instQueueNow(), name = j.name || instName(j.title_id);
   setText($('io-what'), what);
@@ -7834,13 +8112,13 @@ function renderOver(j, what, frac, parts) {
   setText($('io-pause'), t(j.paused ? 'iPausing' : 'iPause'));
   setDisabled($('io-pause'), !!j.paused);
   // The cover and the light behind it, drawn again only for another game.
-  var pic = $('io-pic');
-  if (pic._tid !== j.title_id) {
-    pic._tid = j.title_id;
+  var pic = $('io-pic'), who = j.title_id || j.path || name;
+  if (pic._tid !== who) {
+    pic._tid = who;
     var src = overSrc(q.cur, j.title_id), cover = overCover('iover-pic', name, j.title_id, src);
     pic.parentNode.replaceChild(cover, pic);
     cover.id = 'io-pic';
-    cover._tid = j.title_id;
+    cover._tid = who;
     cover.setAttribute('aria-hidden', 'true');
     var bg = $('io-bg');
     bg.textContent = '';
@@ -7881,8 +8159,8 @@ function renderOver(j, what, frac, parts) {
     setHidden($('io-queue-box'), !(q.next.length + Math.max(0, q.more)));
   }
   var cancelling = instCancel.stop.indexOf(j.title_id) >= 0;
-  setHidden($('io-cancel'), j.kind !== 'install' || cancelling || j.stage !== 'copiando');
-  setHidden($('io-cancel-all'), j.kind !== 'install' || instCancel.all || !(q.next.length + Math.max(0, q.more)));
+  setHidden($('io-cancel'), j.kind === 'copy' ? false : j.kind !== 'install' || cancelling || j.stage !== 'copiando');
+  setHidden($('io-cancel-all'), j.kind === 'copy' ? !q.next.length : j.kind !== 'install' || instCancel.all || !(q.next.length + Math.max(0, q.more)));
 }
 function instDuration(secs) {
   if (!isFinite(secs) || secs <= 0) return '';
@@ -8019,6 +8297,7 @@ $('i-install').onclick = async function () {
   if (instAdding) return;
   var items = instPicks.map(instItem).filter(Boolean);
   if (!items.length) { instShow(false, function () { return t('iPickFirst'); }); return; }
+  if (instCopying()) { instCopyStart(items); return; }
   // A .p5z that grew is refused at once, as the engine would refuse it when the job starts.
   if (items.some(function (x) { return x.grown; })) { instError('grown_p5z'); return; }
   // The free-space check before any copy, for all of them together: nothing is asked of the engine when they cannot fit.
@@ -8057,6 +8336,75 @@ $('i-install').onclick = async function () {
   }
   instSchedule(300);
 };
+// Copy: the picks go to the console's copy queue in one request, which refuses all of them or takes all of them.
+var COPY_CODES = { install_running: 'iCopyBusy', verify_running: 'iConsoleBusy', receive_running: 'iConsoleBusy',
+  same_drive: 'iCopySame', exists: 'iCopyExists', no_space: 'iNoSpace', not_p5z: 'iCopyNotP5z', bad_drive: 'iBadDest',
+  bad_path: 'iBadPath', game_running: 'iGameRunning' };
+async function instCopyStart(items) {
+  var drives = inst && Array.isArray(inst.drives) ? inst.drives : [], dest = null;
+  for (var i = 0; i < drives.length; i++) if (drives[i].root === instDest) dest = drives[i];
+  var short = instShortMany(items, dest);
+  if (short) { instShow(false, function () { return t('iNoSpace', { size: fmtSize(short) }); }); return; }
+  var same = items.filter(function (x) { return instOnDrive(x, instDest); })[0];
+  if (same) { instShow(false, function () { return t('iCopySame', { name: same.name || same.title_id }); }); return; }
+  instAdding = true;
+  setDisabled($('i-install'), true);
+  try {
+    var r = await fetch('/api/copy/start', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: items.map(function (x) { return { path: x.path }; }), drive: instDest, delete_source: $('i-del').checked }) });
+    var j = null;
+    try { j = await r.json(); } catch (e) { /* not JSON */ }
+    if (j && j.ok) {
+      var n = items.length;
+      instPicks = [];
+      instShow(true, function () { return n > 1 ? t('iQueuedN', { n: n }) : t('iQueued'); });
+      overDismissed = false;
+      overWanted = true;
+    } else {
+      var who = j && j.path && instItem(j.path), name = who ? who.name || who.title_id : '';
+      var code = j && j.code, detail = j && j.detail;
+      instShow(false, function () {
+        var key = COPY_CODES[code];
+        return key ? t(key, { name: name, size: fmtSize(Math.max(0, (j.need || 0) - (j.avail || 0))), file: name }) : instCode(code) + (detail ? '\n' + detail : '');
+      });
+    }
+  } catch (e) { instNet(); }
+  instAdding = false;
+  setDisabled($('i-install'), false);
+  renderInstPicks();
+  schedule(300);
+  instSchedule(300);
+}
+// Cancel a copy: one (by its path: the one at work or one in the queue) or all of them.
+function copyCancel(body) {
+  return fetch('/api/copy/cancel', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body) }).then(function () { schedule(200); }, function () { instNet(); });
+}
+// The copy at work, in the form of an installer job, for the strip and the layer (a copy never runs beside one).
+function instJobNow() {
+  if (inst && inst.job) return inst.job;
+  var c = state && state.copy && state.copy.job;
+  return c ? { kind: 'copy', title_id: c.title_id, name: c.name, stage: c.stage, done: c.done, total: c.total, paused: false,
+    path: c.path, drive: c.drive } : null;
+}
+function copyQueue() { return state && state.copy && Array.isArray(state.copy.queue) ? state.copy.queue : []; }
+// The last copy's result, once (its seq): copied (and moved), cancelled, or why it failed.
+var copyLastSeq = null;
+function renderCopyLast() {
+  var l = state && state.copy && state.copy.last;
+  // Nothing has ended yet in this run: the first end to come is new.
+  if (!l) { if (state && state.copy && copyLastSeq === null) copyLastSeq = 0; return; }
+  if (l.seq === copyLastSeq) return;
+  var first = copyLastSeq === null;
+  copyLastSeq = l.seq;
+  if (first) return;
+  var name = l.name || l.title_id || '';
+  instShow(l.code === 'done', function () {
+    if (l.code === 'done') return t(l.deleted ? 'iCopyMoved' : 'iCopied', { name: name, drive: driveLabel(l.drive) }) + (l.detail ? '\n' + l.detail : '');
+    if (l.code === 'cancelled') return t('iCopyCancelled', { name: name });
+    return t('iCopyFailed', { name: name }) + (l.detail ? '\n' + l.detail : '');
+  });
+}
 // Queues one game: 'ok', 'skip' (a replace declined, or the engine has it already) or 'stop' (no space, an error).
 async function instQueueOne(item, dest, del) {
   var replace = [];
@@ -8104,6 +8452,11 @@ function instReconcile() {
   if (j && i > 0 && i < instPlanned.length) { instPlanned = instPlanned.slice(i); savePlanned(); }
 }
 function instQueueNow() {
+  var c = instJobNow();
+  if (c && c.kind === 'copy') {
+    return { cur: { path: c.path, title_id: c.title_id, name: c.name, dest: c.drive },
+      next: copyQueue().map(function (x) { return { path: x.path, title_id: x.title_id, name: x.name, dest: c.drive }; }), more: 0 };
+  }
   var j = inst && inst.job, n = Math.max(0, Number(inst && inst.queue) || 0);
   if (!j && !n) return { cur: null, next: [], more: 0 };
   var at = j && instPlanned.length && instPlanned[0].title_id === j.title_id ? 0 : -1;
@@ -8184,6 +8537,12 @@ function instUncancel(tid) {
 }
 // A game of the queue taken out: it does not install (stopped when its turn comes, before it copies much).
 function instDequeue(x) {
+  var now = instJobNow();
+  if (now && now.kind === 'copy') {
+    copyCancel({ path: x.path });
+    instShow(true, function () { return t('iDequeued', { name: x.name }); });
+    return;
+  }
   if (instCancel.wait.indexOf(x.title_id) < 0) instCancel.wait.push(x.title_id);
   instCancelRecent[x.title_id] = true;
   saveCancel();
@@ -8193,8 +8552,13 @@ function instDequeue(x) {
   if (first) first.focus();
 }
 $('io-cancel').onclick = function () {
-  var j = inst && inst.job;
+  var j = instJobNow();
   if (!j) return;
+  if (j.kind === 'copy') {
+    var path = j.path, label = j.name || instName(j.title_id);
+    ask(t('iCancelTitle', { name: label }), t('iCopyCancelText'), t('iCancelYes'), function () { copyCancel({ path: path }); });
+    return;
+  }
   var tid = j.title_id, name = j.name || instName(tid);
   ask(t('iCancelTitle', { name: name }), t('iCancelText'), t('iCancelYes'), function () {
     // Answered too late (the game finished, or another one runs now): nothing to cancel.
@@ -8206,6 +8570,11 @@ $('io-cancel').onclick = function () {
   });
 };
 $('io-cancel-all').onclick = function () {
+  var now = instJobNow();
+  if (now && now.kind === 'copy') {
+    ask(t('iCancelAllTitle'), t('iCopyCancelAllText'), t('iCancelYes'), function () { copyCancel({ all: true }); });
+    return;
+  }
   ask(t('iCancelAllTitle'), t('iCancelAllText'), t('iCancelYes'), function () {
     instCancel.all = true;
     instPlanned.forEach(function (x) { if (instCancel.wait.indexOf(x.title_id) < 0) instCancel.wait.push(x.title_id); instCancelRecent[x.title_id] = true; });

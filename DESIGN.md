@@ -1287,20 +1287,59 @@ ampr-emu-ng now" answers `tls_unchecked` until `--tls passed`, then installs, or
 refuses, or with `--ampr-fail older` refuses an older release).
 
 ## Console jobs (`src/jobs.rs`, `maxpack_logic::job`)
-The console runs jobs of the MaxPack engine of its own: the game sheet's verify (Verify on the console) and the
-receive from the PC (Receive from the PC), besides the installer's (install, verify, uninstall). The engine's progress
+The console runs jobs of the MaxPack engine of its own: the game sheet's verify (Verify on the console), the
+receive from the PC (Receive from the PC) and the copies of a `.p5z` to another drive (Copy a .p5z), besides the
+installer's (install, verify, uninstall). The engine's progress
 hook and cancel flag are one per process, so one job of the engine runs at a time: a console job does not start while
 the installer runs or queues one (`installer::idle`) or another console job runs (409 `install_running`,
-`verify_running`, `receive_running`; the receive's start says `busy`), and the installer's `install`, `verify` and
-`uninstall` are 409 `console_busy` while one runs. `jobs::gate` is held while a console job checks and sets itself up
+`verify_running`, `receive_running`, `copy_running`; the receive's start says `busy`), and the installer's `install`,
+`verify` and `uninstall` are 409 `console_busy` while one runs. The copies count from the first one queued to the last
+one's end; a start while they run adds to them. `jobs::gate` is held while a console job checks and sets itself up
 and while web.rs forwards such an installer request (`hold_off`), so neither slips in beside the other. A receive
 counts from its start to the end of its verify, also while it waits for the PC, but 10 minutes with nothing from the PC
 pause it (Receive from the PC), and the banner's Stop pauses it at once, its file kept. Any game
 running blocks a verify: MaxPack's launches (`running`) and every process's app info title id
 (`launch::games_running`, as `launch::title_runs` reads one; not MaxPack's tile, not a system app; a walk that fails
 counts as a game). Quitting (`POST /api/quit`, another copy taking the port) cancels a verify and stops a receive's
-verify keeping its file; a receive's PUT ends with the process and its bytes stay. Delete and eject wait for a verify
+verify keeping its file, and stops the copies deleting what was written; a receive's PUT ends with the process and its
+bytes stay. Delete and eject wait for a copy from or to that file or drive (409), and for a verify
 of that file or drive (409), and eject for a receive writing on that drive.
+
+## Copy a .p5z (`src/copy.rs`, `maxpack_logic::copy`)
+Install's "Copy the .p5z", offered when every game picked is a `.p5z` (Install already copies a folder or an image as
+it is): the same file on another drive's homebrew, played from there; with "Delete the original" (on by default in
+that mode) a move. `POST /api/copy/start {"items":[{"path"}], "drive", "delete_source"}` checks the whole request
+(`copy::check_start`, in order for each game: a `.p5z` name; a plain path on a drive, `/data`, `/mnt/usb<n>` or
+`/mnt/ext<n>`, reached without a link; a regular file; not on the destination drive (`same_drive`: it plays where it is);
+not being copied or queued, by its path or its destination name, nor asked twice; `<drive>/homebrew/<name>` and its
+partial not there (`exists`); then all of them together fit, each with 64 MiB (`no_space` with `need` and `avail`)) and
+refuses it whole (`{"ok":false,"code","detail","path"?}`) or queues all of it (`{"ok":true,"queued"}`). The destination
+is a drive whose homebrew the library scans (receive's `usable_drives`); a start is refused while another job of the
+engine runs or is queued (`install_running`...), under `jobs::gate`. A thread copies the queue one game after the
+other: read and written 8 MiB at a time to `<drive>/homebrew/<name>.maxpack-copy` (never a `.p5z` name, so neither the
+scan nor the installer's list takes it for a game, and not the receive's `.maxpack-recv`), its length checked and
+flushed; then the engine's quick verify of the copy against its own index (`engine_quick`, as a received `.p5z`);
+then renamed onto nothing to `<name>` and the folder flushed, and its quick verify recorded for the sheet, as a receive
+does. With `delete_source`, the original goes then, only a plain file, while its game does not run and nothing verifies
+or receives it; its cache stays, and the scan relinks it to the copy (`Fresh::Moved`, `moved ... relinking`: nothing
+is extracted again). Kept, the original stays the game when it comes first in scan order (`/data/homebrew` before the
+extended drives before the USB drives) and the copy is a duplicate; else the other way round. `POST /api/copy/cancel
+{"path"}` stops the one at work (what it wrote is deleted) or takes one out of the queue, `{"all":true}` both; 404
+`not_found` when there is no such copy. `/api/state` `copy`: `{job: {path, title_id, name, drive, stage:
+"copiando"|"comprobando", done, total}|null, queue: [{path, title_id, name, drive}], last: {seq, path, title_id, name,
+drive, code: "done"|"cancelled"|"failed", deleted, detail}|null}` (the title from the library's last scan, else the
+file name). A copy that fails or is cancelled deletes what it wrote; quitting drops the queue and stops the one at work
+the same way; a `.maxpack-copy` a crash left goes at the next start. Eject refuses a drive a copy reads or writes. A
+copy that ends says so (`i18n::copied`, `i18n::copy_failed`) when notifications are on. On Install the copy at work
+shows in the strip and the layer as an install does ("Copying ... as it is", "Checking the copy of ..."), with its
+queue's covers, Cancel, the ×s and Cancel all, from `/api/state` (exactly: no list kept by the page). At a game's turn
+its drive must still be mounted with room (unplugged meanwhile, its mount could be another drive's); a second request
+to a drive counts what the copies already queued there, and the rest of the one at work, will still write. A cancel
+that comes before the rename leaves nothing; one after it keeps the original. The original goes only when the copy's
+folder was flushed after the rename and the file at its path is still the one read (device, inode, length, mtime),
+and the scan is woken once more after the stability wait, since the rename makes the copy look just changed. Kept, an
+original that the copy now comes before in scan order makes the copy the game and its cache is built again.
+`/api/state` `copy.drives` lists the drives a copy may go to; the page offers only those in that mode.
 
 ## Verify on the console (`src/verify.rs`, `ps5/verify.c`, `maxpack_logic::verify`)
 A library `.p5z`'s or image game's (`.exfat`, `.ffpkg`, `.ffpfs`, `.ffpfsc`) sheet has "Verify quickly" and "Verify fully" (`POST /api/verify/<TID>`, body `quick`

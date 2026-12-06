@@ -259,7 +259,7 @@ fn homebrew_ok(p: &Path) -> bool {
 }
 
 /// The drives the PC may send to: each mounted drive whose homebrew the scan lists (DriveFacts::usable).
-fn usable_drives(state: &State) -> Vec<(String, crate::storage::Drive)> {
+pub(crate) fn usable_drives(state: &State) -> Vec<(String, crate::storage::Drive)> {
     let (roots, exclude) = roots(state);
     crate::storage::drives().into_iter().filter_map(|d| {
         let id = logic::drive_id(&d.mount)?;
@@ -340,7 +340,7 @@ fn start_once(state: &State, req: &logic::StartReq, writer: bool) -> Option<Answ
     if !state.settings.lock().unwrap_or_else(|e| e.into_inner()).receive_from_pc {
         return Some(Refusal::Off.into());
     }
-    let busy = maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), false);
+    let busy = maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), false, crate::copy::active());
     let facts = StartFacts { req: req.clone(), drive, dest_exists, partial: partial_len, failed_before, active, busy };
     let verdict = logic::start_gate(&facts);
     if verdict.as_ref().is_ok_and(|s| logic::start_needs_writer(*s) && !writer) {

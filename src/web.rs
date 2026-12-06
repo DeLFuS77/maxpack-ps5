@@ -287,6 +287,7 @@ fn rebind(state: &State) -> TcpListener {
                 log!("web: port {PORT} taken by another copy; quitting");
                 crate::verify::stop();
                 crate::receive::stop();
+                crate::copy::stop();
                 crate::installer::stop();
                 std::process::exit(0)
             }
@@ -546,6 +547,15 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
         (_, p) if p.starts_with("/api/inst/") => installer(state, head, method, target, body, loopback),
         // The PC's routes to send a .p5z here (also in installer-only mode: they mount nothing).
         (_, p) if p.starts_with("/api/receive/") => receive_route(state, head, method, path, query, body, peer),
+        // Install's "Copy the .p5z" (src/copy.rs; also in installer-only mode: a copy mounts nothing).
+        ("POST", "/api/copy/start") => {
+            let (status, v) = crate::copy::start(state, body);
+            reply(status, "application/json", v.to_string())
+        }
+        ("POST", "/api/copy/cancel") => {
+            let (status, v) = crate::copy::cancel(body);
+            reply(status, "application/json", v.to_string())
+        }
         ("GET", "/") => cached("text/html; charset=utf-8", UI.replace("__VERSION__", env!("CARGO_PKG_VERSION"))),
         ("GET", "/maxpack.appcache") => cached("text/cache-manifest", appcache()),
         ("GET", "/app-icon.png") => cached("image/png", APP_ICON),
@@ -616,9 +626,11 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
                 if toast {
                     sys::notify(crate::i18n::stopped(crate::i18n::lang()));
                 }
-                // A verify is cancelled; an install in progress pauses, so it resumes at the next start.
+                // A verify is cancelled; an install in progress pauses, so it resumes at the next start; a copy stops
+                // and deletes what it wrote.
                 crate::verify::stop();
                 crate::receive::stop();
+                crate::copy::stop();
                 crate::installer::stop();
                 std::thread::sleep(Duration::from_millis(200));
                 std::process::exit(0)
@@ -709,9 +721,9 @@ fn installer(state: &State, head: &str, method: &str, target: &str, body: &[u8],
     // (src/jobs.rs): not while one runs, and none starts while this is forwarded.
     let _job = if maxpack_logic::job::blocks_installer(method, &path) {
         let Some(g) = crate::jobs::hold_off() else {
-            log!("installer: {path} refused: a verify or a receive from the PC runs on the console");
+            log!("installer: {path} refused: a verify, a receive from the PC or a copy runs on the console");
             let body = serde_json::json!({"ok": false, "code": "console_busy",
-                "detail": "a .p5z or an image is being verified or a game is arriving from the PC"}).to_string();
+                "detail": "a .p5z or an image is being verified, a game is arriving from the PC, or a .p5z is being copied"}).to_string();
             return reply(409, "application/json", body);
         };
         Some(g)
@@ -1152,6 +1164,8 @@ fn api_state(state: &State, loopback: bool) -> Vec<u8> {
         "receive": crate::receive::json(),
         // The .maxpack-recv files sends left on the drives: [{path, name, size}].
         "receive_left": crate::receive::leftovers_json(state),
+        // The copies of a .p5z to another drive (src/copy.rs): the one at work, the queue, the last end.
+        "copy": crate::copy::json(state),
         "pairing": {
             "on": settings.receive_from_pc,
             "code": (loopback && maxpack_logic::receive::valid_code(&settings.receive_code)).then_some(settings.receive_code.as_str()),
@@ -1448,6 +1462,10 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
     if crate::verify::uses(src.origin()) {
         return reply(409, "text/plain", "the game is being verified");
     }
+    // Copied to another drive now (src/copy.rs): its copy would land and bring the game back.
+    if crate::copy::uses(src.origin()) {
+        return reply(409, "text/plain", "the game is being copied to another drive");
+    }
     let roots = {
         let settings = state.settings.lock().unwrap();
         if settings.scan_paths.is_empty() { storage::default_scan_roots() } else { settings.scan_paths.clone() }
@@ -1595,6 +1613,10 @@ fn eject(state: &State, body: &[u8]) -> Reply {
     if crate::receive::uses(Path::new(&path)) {
         log!("eject {path}: refused: a game from the PC is arriving on it");
         return reply(409, "text/plain", "a game from the PC is arriving on this drive");
+    }
+    if crate::copy::uses(Path::new(&path)) {
+        log!("eject {path}: refused: a .p5z is being copied from or to it");
+        return reply(409, "text/plain", "a .p5z is being copied from or to this drive");
     }
     // Eject unmounts every /system_ex/app/<TID> from the drive, whoever mounted it.
     if let Err(r) = mounts_or_409(state) {

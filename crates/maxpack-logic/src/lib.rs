@@ -1,6 +1,7 @@
 //! Logic of the MaxPack payload that needs no PS5: it is tested on the PC (`cargo test -p maxpack-logic`).
 pub mod ampr;
 pub mod cache;
+pub mod copy;
 pub mod crash;
 pub mod dups;
 pub mod exclude;
