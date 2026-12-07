@@ -53,14 +53,14 @@ pub fn mount_from_is(from: &str, cut: bool, want: &str) -> bool {
     from == want || (cut && !head.is_empty() && want.starts_with(head))
 }
 
-/// The top mount at `/system_ex/app/<TID>` is MaxPack's own: a nullfs or backport overlay that this run of MaxPack
-/// mounted there (`made`: the source of each), or a nullfs of a folder in its cache `caches` (a `.pkg`'s or a
-/// `.p5z`'s `app0`, which no other tool mounts), also from an earlier run. Only such a mount is taken back once an
-/// installed copy of the title shows: another tool's mount of the same game folder, or the system's mount of the
-/// installed game, stays.
-pub fn ours_at_system_ex(fstype: &str, from: &str, cut: bool, made: &[String], caches: &str) -> bool {
+/// The top mount at `/system_ex/app/<TID>` (its statfs `fsid`) is MaxPack's own: that very nullfs or backport overlay
+/// this run of MaxPack mounted there (`made`: the fsid and source of each), or a nullfs of a folder in its cache
+/// `caches` (a `.pkg`'s or a `.p5z`'s `app0`, which no other tool mounts), also from an earlier run. Only such a mount
+/// is taken back once an installed copy of the title shows: another tool's mount of the same game folder (another
+/// fsid), or the system's mount of the installed game, stays.
+pub fn ours_at_system_ex(fstype: &str, from: &str, cut: bool, fsid: u64, made: &[(u64, String)], caches: &str) -> bool {
     match fstype {
-        "nullfs" | "unionfs" if made.iter().any(|m| mount_from_is(from, cut, m)) => true,
+        "nullfs" | "unionfs" if made.iter().any(|(id, m)| *id == fsid && mount_from_is(from, cut, m)) => true,
         "nullfs" => from.strip_prefix(caches).is_some_and(|rest| rest.starts_with('/') && rest.len() > 1),
         _ => false,
     }
@@ -135,22 +135,34 @@ mod tests {
     #[test]
     fn only_maxpack_s_own_mount_is_taken_back_from_system_ex() {
         const CACHES: &str = "/data/maxpack/caches";
+        let ours = |fstype: &str, from: &str, cut: bool, fsid: u64, made: &[(u64, String)]| {
+            ours_at_system_ex(fstype, from, cut, fsid, made, CACHES)
+        };
         let folder = "/data/homebrew/Copper Vale [PPSA01234]".to_string();
         let backport = "/data/homebrew/backports/PPSA01234".to_string();
-        let made = [folder.clone(), backport.clone()];
-        // What this run mounted there: its nullfs of the game folder, its backport overlay on top.
-        assert!(ours_at_system_ex("nullfs", &folder, false, &made, CACHES));
-        assert!(ours_at_system_ex("unionfs", &backport, false, &made, CACHES));
+        let made = [(7, folder.clone()), (8, backport.clone())];
+        // What this run mounted there, that very mount (its fsid): its nullfs of the game folder, its backport overlay.
+        assert!(ours("nullfs", &folder, false, 7, &made));
+        assert!(ours("unionfs", &backport, false, 8, &made));
+        // statfs cut the source short: still that mount.
+        assert!(ours("nullfs", "/data/homebrew/Copper Va", true, 7, &made));
+        assert!(!ours("nullfs", &format!("{folder}/x"), true, 7, &made));
+        // The same folder mounted again since (another loader's mount, another fsid), or this run's fsid with another
+        // source: not this run's.
+        assert!(!ours("nullfs", &folder, false, 9, &made));
+        assert!(!ours("nullfs", &backport, false, 7, &made));
         // A nullfs of MaxPack's cache (a .pkg's or a .p5z's app0), also one an earlier run mounted.
-        assert!(ours_at_system_ex("nullfs", "/data/maxpack/caches/PPSA01234", false, &[], CACHES));
-        assert!(!ours_at_system_ex("unionfs", "/data/maxpack/caches/PPSA01234", false, &[], CACHES));
-        assert!(!ours_at_system_ex("nullfs", "/data/maxpack/cachesX/PPSA01234", false, &[], CACHES));
+        assert!(ours("nullfs", "/data/maxpack/caches/PPSA01234", false, 1, &[]));
+        assert!(!ours("unionfs", "/data/maxpack/caches/PPSA01234", false, 1, &[]));
+        assert!(!ours("nullfs", "/data/maxpack/caches/", false, 1, &[]));
+        assert!(!ours("nullfs", "/data/maxpack/cachesX/PPSA01234", false, 1, &[]));
         // Another tool's nullfs of the same game folder, which this run did not mount: left alone.
-        assert!(!ours_at_system_ex("nullfs", &folder, false, &[], CACHES));
-        // The system's own mount of the installed game (it runs now), another tool's folder: left alone.
-        assert!(!ours_at_system_ex("pfs", "/user/app/PPSA01234/app.pkg", false, &made, CACHES));
-        assert!(!ours_at_system_ex("nullfs", "/data/othertool/PPSA01234", false, &made, CACHES));
-        assert!(!ours_at_system_ex("nullfs", "", true, &made, CACHES));
+        assert!(!ours("nullfs", &folder, false, 7, &[]));
+        // The system's own mount of the installed game (it runs now), even with a recorded fsid and source: left alone.
+        assert!(!ours("pfs", "/user/app/PPSA01234/app.pkg", false, 1, &made));
+        assert!(!ours("pfs", &folder, false, 7, &made));
+        assert!(!ours("nullfs", "/data/othertool/PPSA01234", false, 7, &made));
+        assert!(!ours("nullfs", "", true, 7, &made));
     }
 
     #[test]

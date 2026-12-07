@@ -623,13 +623,17 @@ Whenever a title steps aside (`main::step_aside`) for a copy that is surely ther
 very pass), MaxPack takes back what this run did for it, as `register` records it (`register::Made`): the files it
 staged in `/user/app/<TID>` (`maxpack_logic::sony::staged_paths`: `sce_sys` and `icon0.png`), each only while it is
 still the one staged (device, inode, length, mtime) and only in a real folder, not a link (`register::unstage`); and its
-mounts at `/system_ex/app/<TID>`, a nullfs or backport overlay this run made there or a nullfs of a cache folder
+mounts at `/system_ex/app/<TID>`: that very nullfs or backport overlay this run made there (by the fsid statfs gave it
+right after the mount; a nullfs found in place and used is not recorded), or a nullfs of a cache folder
 (`maxpack_logic::sony::ours_at_system_ex`), top first, never forced, retried every pass while busy
-(`register::release_ours`). Another tool's mount of the same game folder, the system's mount of the installed game, the
-app.db rows and the appmeta stay as they are. Not covered: an install that starts during the
-sceAppInstUtilAppInstallAll call itself (about 20 s); the `sce_sys` of a title registered by an earlier run, which stays
-unless the installer clears it (it asks to overwrite that registration first); and a mount the system makes at
-`/system_ex/app/<TID>` between `release_ours`'s statfs and its unmount by path.
+(`register::release_ours`). Another tool's mount of the same game folder (another fsid), the system's mount of the
+installed game, the app.db rows and the appmeta stay as they are; a staged file is recorded after a failed copy only
+when written since the copy began, and the record drops what `unmount_title`, `release_ours` and `forget` took away.
+Not covered: an install that starts during the sceAppInstUtilAppInstallAll call itself (about 20 s); the `sce_sys` of a
+title registered by an earlier run, which stays unless the installer clears it (it asks to overwrite that registration
+first); a folder game's nullfs or overlay mounted by an earlier run (only a cache nullfs is known without the record); a
+title whose copy only a drive answering badly shows, when this pass did not stage it (it steps aside without undoing);
+and a mount the system makes at `/system_ex/app/<TID>` between `release_ours`'s statfs and its unmount by path.
 Auto-update (ampr-emu-ng, `main::ampr_update`, `maxpack_logic::ampr`): every game loads the
 `libSceAmpr.sprx` it installs, so it is checked as the self-update checks `maxpack.elf` (Self-update, below:
 the same `SHA256SUMS` parsing, checksum check and gate). At start, when `ampr_auto_update` is on (whatever
