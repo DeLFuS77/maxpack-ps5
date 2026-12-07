@@ -311,6 +311,8 @@ pub struct ReadManifest {
     pub console: String,
     /// (path in the zip, size, mode, sha256).
     pub files: Vec<(String, u64, u32, String)>,
+    /// What the backup left out (a restore of an open backup that left files out is refused).
+    pub skipped: Vec<String>,
 }
 
 /// Reads a `manifest.json` of format 1.
@@ -337,7 +339,8 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<ReadManifest, String> {
             .ok_or("manifest.json: a file without sha256")?.to_ascii_lowercase();
         files.push((path, size, mode, sha));
     }
-    Ok(ReadManifest { kind, title_id, dir_name, uid, console, files })
+    let skipped = v["skipped"].as_array().map(|a| a.iter().map(|x| x.as_str().unwrap_or("?").to_string()).collect()).unwrap_or_default();
+    Ok(ReadManifest { kind, title_id, dir_name, uid, console, files, skipped })
 }
 
 /// Why a backup does not go back to the slot asked for.

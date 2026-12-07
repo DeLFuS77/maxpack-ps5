@@ -99,7 +99,7 @@ pub fn init(state: Arc<State>) {
             }
         }
     }
-    for (_, dir) in drives() {
+    for (_, dir) in source_dirs() {
         let Ok(rd) = fs::read_dir(&dir) else { continue };
         for e in rd.flatten() {
             if e.file_name().to_string_lossy().ends_with(".mpsave.part") && e.file_type().is_ok_and(|t| t.is_file()) {
@@ -408,6 +408,18 @@ impl Drop for Mounted {
     }
 }
 
+impl Mounted {
+    /// Takes the mount down now and says whether it went (an image still mounted is never copied into a slot).
+    fn finish(self) -> Result<(), String> {
+        std::mem::forget(self);
+        let r = unsafe { mp_saves_umount(cstr(MNT).as_ptr()) };
+        if r != 0 {
+            return Err(format!("the new image could not be unmounted (0x{:08x}); nothing was restored", r as u32));
+        }
+        Ok(())
+    }
+}
+
 const STOPPED: &str = "cancelled";
 
 /// Copies `from` to `to` in chunks, with progress over `base + done` of `total`; stops on a cancel.
@@ -495,7 +507,11 @@ fn console_id() -> String {
         return String::new();
     }
     let id: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    let _ = fs::write(p, &id);
+    // Only an id that is kept is given: a new one each time would make every exact backup "another console's".
+    if fs::write(p, &id).is_err() || fs::read_to_string(p).ok().as_deref() != Some(id.as_str()) {
+        log!("saves: {p} cannot be written: exact backups made now will not restore");
+        return String::new();
+    }
     id
 }
 
@@ -736,17 +752,20 @@ fn mounted(img: &Path) -> bool {
 }
 
 /// What keeps a slot from being written now: its game runs (or the process list cannot be read), or it is mounted.
-fn slot_busy(state: &State, title_id: &str, img: &Path) -> Option<(&'static str, String)> {
+/// Any game counts (one may use another title's saves), and a process list that cannot be read too.
+fn slot_busy(state: &State, img: &Path) -> Option<(&'static str, String)> {
     if let Some(g) = crate::jobs::game_running(state) {
-        if g.contains(title_id) || g.starts_with("the process list") {
-            return Some(("game_running", format!("close the game first ({g})")));
-        }
+        return Some(("game_running", format!("close the game first ({g})")));
     }
     mounted(img).then(|| ("save_in_use", format!("{} is in use by the system; close the game or restart the console", img.display())))
 }
 
 struct Restore {
     src: PathBuf,
+    /// The backup as it was opened and checked in `restore`: the job reads only through this handle.
+    file: File,
+    entries: Vec<ZipEntry>,
+    manifest: ReadManifest,
     uid: u32,
     title_id: String,
     dir: String,
@@ -759,9 +778,13 @@ struct Restore {
 pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
     let Ok(req) = serde_json::from_slice::<Value>(body) else { return refuse(400, "bad_request", "expected a JSON object") };
     let s = |k: &str| req.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let (drive, name) = (s("drive"), s("name"));
-    if !logic::is_backup_name(&name) {
-        return refuse(400, "bad_request", "expected drive and the name of a backup");
+    let (drive, name, uid_s, title_id, dir) = (s("drive"), s("name"), s("uid"), s("title_id"), s("dir"));
+    let uid = u32::from_str_radix(&uid_s, 16).ok().filter(|_| uid_s.len() == 8);
+    let Some(uid) = uid.filter(|_| logic::is_backup_name(&name) && logic::valid_title_id(&title_id) && logic::valid_dir(&dir)) else {
+        return refuse(400, "bad_request", "expected drive, name, and the slot shown: uid, title_id, dir");
+    };
+    if dir.starts_with("sce_bu_") {
+        return refuse(400, "bad_request", "the system's spare copy is never a target");
     }
     let Some(src) = source_dir(&drive).map(|d| d.join(&name)).filter(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_file())) else {
         return refuse(404, "not_found", "no such backup");
@@ -769,10 +792,16 @@ pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
     if QUIT.load(Ordering::SeqCst) {
         return refuse(503, "stopping", "MaxPack is quitting");
     }
-    let m = match open_backup(&src) {
-        Ok((_, _, m)) => m,
+    let (file, entries, m) = match open_backup(&src) {
+        Ok(x) => x,
         Err(e) => return refuse(422, "bad_backup", e),
     };
+    if m.kind == Kind::Decrypted && !m.skipped.is_empty() {
+        return refuse(409, "incomplete_backup", format!("this backup left out {}: restoring it would lose them", m.skipped.join("; ")));
+    }
+    if m.kind == Kind::Decrypted && !m.files.iter().any(|f| f.0.starts_with("files/")) {
+        return refuse(422, "bad_backup", "this backup has no file of the save");
+    }
     if logic::is_ps4(&m.title_id) {
         return refuse(400, "ps4_later", "PS4 saves are not restored yet");
     }
@@ -781,18 +810,19 @@ pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
         Ok(x) if x.is_file() => x.len(),
         _ => return refuse(404, "no_slot", format!("{} is not there: play the game and save once, then restore", slot.display())),
     };
-    if let Err(r) = logic::check_restore(&m, m.uid, &m.title_id, &m.dir_name, &console_id()) {
+    // The slot the page showed (from the file name) must be the manifest's: a renamed file cannot aim elsewhere.
+    if let Err(r) = logic::check_restore(&m, uid, &title_id, &dir, &console_id()) {
         return refuse(409, r.code(), match r {
             logic::RestoreRefusal::OtherConsole => "an exact backup goes back only to the console that made it".to_string(),
             logic::RestoreRefusal::OtherSlot => "this backup is of another save".to_string(),
         });
     }
-    if let Some((code, detail)) = slot_busy(state, &m.title_id, &slot) {
+    if let Some((code, detail)) = slot_busy(state, &slot) {
         return refuse(409, code, detail);
     }
     // The automatic backup (on /data) and the new image's work copy, with the margin of a backup.
     let need = size.saturating_mul(3).saturating_add(DATA_MARGIN);
-    if crate::storage::free("/data").is_ok_and(|f| f < need) {
+    if crate::storage::free("/data").map_or(true, |f| f < need) {
         return refuse(507, "no_space", format!("/data needs about {need} bytes free"));
     }
     let _gate = crate::jobs::gate();
@@ -805,7 +835,7 @@ pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
         c.cur = Some(Cur { title_id: m.title_id.clone(), dir: m.dir_name.clone(), kind: "restore", drive: drive.clone(),
             stage: "restore_check", done: 0, total: size, cancel: false })
     });
-    let job = Restore { src, uid: m.uid, title_id: m.title_id, dir: m.dir_name, kind: m.kind, slot, size };
+    let job = Restore { src, file, entries, uid: m.uid, title_id: m.title_id.clone(), dir: m.dir_name.clone(), kind: m.kind, manifest: m, slot, size };
     if let Err(e) = std::thread::Builder::new().name("saves".into()).spawn(move || restore_worker(job)) {
         with(|c| c.cur = None);
         return refuse(500, "io_error", format!("cannot start the restore: {e}"));
@@ -815,8 +845,9 @@ pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
 
 /// The new image of the slot, built in WORK_JOB/new: the backup's image (exact), or the slot's own image with the
 /// backup's files put in it (open: its `sce_sys/keystone` and `sce_sys/param.sfo` are the slot's, kept).
-fn build_image(job: &Restore, new: &Path) -> Result<(), String> {
-    let (mut f, entries, m) = open_backup(&job.src)?;
+fn build_image(job: &Restore, new: &Path) -> Result<String, String> {
+    let mut f = job.file.try_clone().map_err(|e| format!("the backup: {e}"))?;
+    let (entries, m) = (&job.entries, &job.manifest);
     let entry = |p: &str| entries.iter().find(|e| e.name == p).cloned().ok_or(format!("{p} is not in the backup"));
     match job.kind {
         Kind::Encrypted => {
@@ -824,7 +855,8 @@ fn build_image(job: &Restore, new: &Path) -> Result<(), String> {
             let (_, _, mode, sha) = m.files.iter().find(|x| x.0 == p).ok_or(format!("{p} is not in the manifest"))?.clone();
             let e = entry(&p)?;
             let mut base = 0;
-            extract(&mut f, &e, &sha, new, mode, &mut base, e.size)
+            extract(&mut f, &e, &sha, new, mode, &mut base, e.size)?;
+            Ok(sha)
         }
         Kind::Decrypted => {
             let before = stamp(&job.slot);
@@ -843,6 +875,8 @@ fn build_image(job: &Restore, new: &Path) -> Result<(), String> {
                 .collect();
             {
                 let _m = Mounted;
+                // The files take the owner of the slot's own sce_sys/param.sfo.
+                let owner = fs::symlink_metadata(Path::new(MNT).join("sce_sys/param.sfo")).map(|x| (x.uid(), x.gid())).unwrap_or((0, 0));
                 // What the slot had besides sce_sys goes; the backup's files come in their place.
                 let (mut old, mut skipped) = (Vec::new(), Vec::new());
                 walk(Path::new(MNT), "", &mut old, &mut skipped);
@@ -852,14 +886,30 @@ fn build_image(job: &Restore, new: &Path) -> Result<(), String> {
                 for rel in old.iter().filter(|r| !r.starts_with("sce_sys/")) {
                     fs::remove_file(Path::new(MNT).join(rel)).map_err(|e| format!("remove {rel} in the slot's image: {e}"))?;
                 }
+                // The folders left empty outside sce_sys go too (deepest first).
+                let mut dirs: Vec<PathBuf> = old.iter().filter(|r| !r.starts_with("sce_sys/"))
+                    .flat_map(|r| Path::new(r).ancestors().skip(1).filter(|a| !a.as_os_str().is_empty()).map(Path::to_path_buf).collect::<Vec<_>>())
+                    .collect();
+                dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+                dirs.dedup();
+                for d in dirs {
+                    let _ = fs::remove_dir(Path::new(MNT).join(d));
+                }
                 let mut base = copied;
                 let total = copied.saturating_add(wanted.iter().map(|(r, _, _)| entry(&format!("files/{r}")).map_or(0, |e| e.size)).sum());
                 for (rel, mode, sha) in &wanted {
                     let to = Path::new(MNT).join(rel);
                     if let Some(parent) = to.parent() {
                         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+                        let mut a = Path::new(rel).parent();
+                        while let Some(d) = a.filter(|d| !d.as_os_str().is_empty()) {
+                            let _ = std::os::unix::fs::chown(Path::new(MNT).join(d), Some(owner.0), Some(owner.1));
+                            a = d.parent();
+                        }
                     }
-                    extract(&mut f, &entry(&format!("files/{rel}"))?, sha, &to, *mode, &mut base, total)?;
+                    let mode = if mode & 0o777 == 0 { 0o644 } else { *mode };
+                    extract(&mut f, &entry(&format!("files/{rel}"))?, sha, &to, mode, &mut base, total)?;
+                    std::os::unix::fs::chown(&to, Some(owner.0), Some(owner.1)).map_err(|e| format!("chown {rel}: {e}"))?;
                 }
             }
             // Read back from a fresh mount: every file as the backup has it.
@@ -867,13 +917,14 @@ fn build_image(job: &Restore, new: &Path) -> Result<(), String> {
             if r != 0 {
                 return Err(format!("cannot open the new image to check it (mount 0x{:08x})", r as u32));
             }
-            let _m = Mounted;
+            let m = Mounted;
             for (rel, _, sha) in &wanted {
                 if &sha_of(&Path::new(MNT).join(rel))? != sha {
                     return Err(format!("{rel} reads back wrong from the new image"));
                 }
             }
-            Ok(())
+            m.finish()?;
+            sha_of(new)
         }
     }
 }
@@ -891,7 +942,7 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
     let _work = WorkJob;
     fs::create_dir_all(WORK_JOB).map_err(|e| format!("{WORK_JOB}: {e}"))?;
     let new = Path::new(WORK_JOB).join("new");
-    build_image(job, &new)?;
+    let new_sha = build_image(job, &new)?;
     // 3. Beside the slot, then over it in one rename; never with the game open or the save mounted, nor when the
     // slot changed since its automatic backup.
     progress("restore_swap", 0, job.size);
@@ -900,13 +951,16 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
     let meta = fs::symlink_metadata(&job.slot).map_err(|e| format!("{}: {e}", job.slot.display()))?;
     let placed = (|| -> Result<(), String> {
         copy_file(&new, &tmp, "restore_swap", 0, job.size)?;
+        if sha_of(&tmp)? != new_sha {
+            return Err("the image copied beside the slot reads back wrong; nothing was restored".into());
+        }
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&tmp, fs::Permissions::from_mode(meta.mode() & 0o7777)).map_err(|e| format!("chmod: {e}"))?;
         std::os::unix::fs::chown(&tmp, Some(meta.uid()), Some(meta.gid())).map_err(|e| format!("chown: {e}"))?;
         if cancelled() {
             return Err(STOPPED.into());
         }
-        if let Some((_, detail)) = slot_busy(state, &job.title_id, &job.slot) {
+        if let Some((_, detail)) = slot_busy(state, &job.slot) {
             return Err(detail);
         }
         if stamp(&job.slot) != before {

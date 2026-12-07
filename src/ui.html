@@ -8199,12 +8199,13 @@ function renderSaves() {
     row.appendChild(main);
     // Restore: only this user's backups (the name carries the user); the console checks the rest.
     var slot = svSlotOf(b.name);
-    if (slot && slot.uid === svUser) {
+    if (slot && slot.uid === svUser && slot.tid.indexOf('CUSA') !== 0 && slot.dir.indexOf('sce_bu_') !== 0) {
       var rb = el('button', null, t('savesRestore'));
       rb.type = 'button';
       rb.disabled = !!job || svPending;
       rb.addEventListener('click', function () {
-        ask(t('savesRestoreTitle'), t('savesRestoreAsk', { save: slot.tid + ' ' + slot.dir }), t('savesRestoreDir'), function () { svRestore(b); });
+        var what = slot.tid + ' ' + slot.dir + ' (' + t(slot.kind === 'x' ? 'savesExact' : 'savesOpen') + ', ' + slot.date + ')';
+        ask(t('savesRestoreTitle'), t('savesRestoreAsk', { save: what }), t('savesRestoreDir'), function () { svRestore(b, slot); });
       });
       row.appendChild(rb);
     }
@@ -8213,16 +8214,16 @@ function renderSaves() {
 }
 // <TITLEID>_<dir>_<uid>_<date>_<x|o>.mpsave (the dir may hold `_`): its slot, or null.
 function svSlotOf(name) {
-  var m = /^([A-Z]{4}\d{5})_(.+)_([0-9a-f]{8})_(\d{8}-\d{6})_[xo]\.mpsave$/.exec(name || '');
-  return m ? { tid: m[1], dir: m[2], uid: m[3] } : null;
+  var m = /^([A-Z]{4}\d{5})_(.+)_([0-9a-f]{8})_(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)\d\d_([xo])\.mpsave$/.exec(name || '');
+  return m ? { tid: m[1], dir: m[2], uid: m[3], date: m[4] + '-' + m[5] + '-' + m[6] + ' ' + m[7] + ':' + m[8], kind: m[9] } : null;
 }
-async function svRestore(b) {
+async function svRestore(b, slot) {
   if (svPending) return;
   svPending = true;
   renderSaves();
   try {
     var r = await fetch('/api/saves/restore', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ drive: b.drive, name: b.name }) });
+      body: JSON.stringify({ drive: b.drive, name: b.name, uid: slot.uid, title_id: slot.tid, dir: slot.dir }) });
     var j = null;
     try { j = await r.json(); } catch (e) { /* not JSON */ }
     if (j && j.ok) svShow(false, null);

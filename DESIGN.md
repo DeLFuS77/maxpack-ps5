@@ -1368,18 +1368,26 @@ for a backup.
 - **Download** (`GET /api/saves/file?drive=&name=`): a finished backup's name only (`is_backup_name`), streamed with
   `Content-Length` and `Content-Disposition` (`Reply.file`), for MaxPack on the PC (it sends the pairing code). The page
   has no download link: the console's browser keeps no files and a PC's browser cannot send the code.
-- **Restore** (`POST /api/saves/restore {"drive","name"}`; `drive` may also be `auto`): a backup goes back only to
-  its own slot (the manifest's user, title and save: `check_restore`), which must exist (404 `no_slot`: play and save
-  once). An exact one only on the console that made it (409 `other_console`, by `console`); an open one from any
+- **Restore** (`POST /api/saves/restore {"drive","name","uid","title_id","dir"}`; `drive` may also be `auto`; the
+  slot is the one the page showed, from the file name): a backup goes back only to its own slot, the one its manifest
+  names too (409 `other_slot`: `check_restore`; never a `sce_bu_` spare), which must exist (404 `no_slot`: play and
+  save once). An open backup that left files out (`skipped`) is 409 `incomplete_backup`; one with no file of the save
+  422 `bad_backup`. The backup is opened and checked once, and the job reads only through that open file. An exact one only on the console that made it (409 `other_console`, by `console`); an open one from any
   console. Refused too: 422 `bad_backup` (the zip index, `manifest.json` and its CRC, every listed file there with its
-  size: `read_index`, `parse_manifest`), 409 `game_running` or `save_in_use` (getmntinfo shows the slot's image as a
-  mount's source; unknown counts as in use), a busy job, 507 `no_space` (/data needs three times the image plus 256 MiB).
+  size: `read_index`, `parse_manifest`), 409 `game_running` (any game: one may use another title's saves) or
+  `save_in_use` (getmntinfo shows the slot's image as a mount's source; unknown counts as in use), a busy job, 507
+  `no_space` (/data needs three times the image plus 256 MiB; unknown free space refuses). `console` is
+  `/data/maxpack/console-id`, made once and read back; when it cannot be kept it is empty, and an exact backup with
+  an empty one never restores.
   The job (`kind` `restore`): an exact backup of the slot as it is goes first to `/data/maxpack/saves/auto/` (listed as
   the drive `auto`, never deleted by MaxPack; if it fails nothing is restored); then the new image is built in
   `.work/job/new`: an exact backup's image (CRC and SHA-256 checked), or for an open one a copy of the slot's own image
-  mounted, every file outside `sce_sys/` removed, the backup's `files/` written in (but `sce_sys/keystone` and
-  `sce_sys/param.sfo`, which stay the slot's; each checked), then mounted again and read back. It is copied beside the
-  slot as `.sdimg_<dir>.maxpack-new` (synced, the slot's mode and owner), and, if the game is still closed, the image
+  mounted, every file and then every emptied folder outside `sce_sys/` removed, the backup's `files/` written in (but
+  `sce_sys/keystone` and `sce_sys/param.sfo`, which stay the slot's; each checked; owned like the slot's
+  `sce_sys/param.sfo`, a mode of 0 as 0644), then mounted again, read back and unmounted (an unmount that fails stops
+  the restore). It is copied beside the
+  slot as `.sdimg_<dir>.maxpack-new` (synced, read back against the new image's SHA-256, the slot's mode and owner),
+  and, if the game is still closed, the image
   not mounted and unchanged since its automatic backup, renamed over `sdimg_<dir>` and the folder synced; on any
   failure the `.maxpack-new` goes and the slot is as it was. savedata.db, `savedata_prospero_meta` and the system's
   spare `sdimg_sce_bu_<dir>` are never touched. At start `saves::init` deletes a `.sdimg_*.maxpack-new` a restore cut
