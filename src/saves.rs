@@ -515,7 +515,7 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
     let part = job.dest.join(logic::part_name(&name));
     let fin = job.dest.join(&name);
     let out = File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
-    let result = (|| -> Result<(), String> {
+    let result = (|| -> Result<usize, String> {
         let mut z = ZipWriter::new(BufWriter::with_capacity(CHUNK, out));
         let mut files = Vec::new();
         let mut skipped = Vec::new();
