@@ -38,9 +38,12 @@
 - **Verify on the console**, new in 1.1.0 (the `.exfat` images too, new in 1.2.0, the `.ffpkg` images new in 1.3.0,
   the `.ffpfs` and `.ffpfsc` images new in 1.4.0): a `.p5z` or an image game's sheet checks the file
   ([more](#check-a-p5z-or-an-image-on-the-console)).
+- **A page made for the TV**, new in 1.5.0: every screen fits it, L1/R1 and L2/R2 move between screens and sections,
+  several games install one after the other in a layer with their covers, and a `.p5z` can be copied or moved to
+  another drive as it is ([more](#an-installer-with-space-checks-and-resume)).
 
 > [!NOTE]
-> **Status: early release, help us test.** MaxPack 1.1.0 is the current release (1.0.0 was the first public one). It has
+> **Status: early release, help us test.** MaxPack 1.5.0 is the current release (1.0.0 was the first public one). It has
 > been tested on one console (firmware 13.60) with a handful of games, so expect rough edges. Testing
 > on other firmwares, games and drives is the most useful help right now:
 > [here is how](#help-test-maxpack).
@@ -439,7 +442,8 @@ the game, excluded paths and the `payloads.json` catalog for ps5-payload-manager
 
 ### Protections
 
-- It never registers or mounts a title that is **installed on the console**.
+- It never registers or mounts a title that is **installed on the console**. When the console installs a game
+  MaxPack has (a `.pkg` from Package Installer, say), MaxPack steps aside and takes back its own mount of it.
 - It never scans system or data folders, and never opens excluded paths.
 - Port 8095 answers only the page opened at the console's IP (or `localhost`), not other websites.
 - Updates come only from this repository's releases (ampr-emu-ng's from DeLFuS77/ampr-emu-ng's), are
@@ -623,7 +627,7 @@ PFS image, one level deep).
 
 ## Status
 
-MaxPack for the console **1.1.0** is the current release (1.0.0 was the first public one). Honestly, this
+MaxPack for the console **1.5.0** is the current release (1.0.0 was the first public one). Honestly, this
 is where it stands:
 
 | Area | State |
@@ -638,6 +642,8 @@ is where it stands:
 | Playing, receiving and verifying `.ffpfs` and `.ffpfsc` images | Done; to be tested on a PS5 (13.60) with the console checklist, section 17. |
 | Receiving a `.p5z` from the PC | **Tested on a real PS5** (firmware 13.60): two `.p5z` of 7.5 GB and 35.5 GB arrived over the console's Wi-Fi at about 24 MB/s, checked out in 42 s and 3 min 36 s and showed up in the library; the one whose game runs on that firmware started from it. A send by cable is still to measure. |
 | Verify on the console | **Tested on a real PS5**: **Verify quickly** read a 35.5 GB `.p5z` from the internal SSD in about 3 minutes (about 180 MB/s). |
+| The page of 1.5.0 (screens that fit the TV, several installs in a queue, copying or moving a `.p5z`) | The page **used on a real PS5** (firmware 13.60) while it was made, and a 1 GB `.p5z` moved from an M.2 drive to the internal SSD. Installing from the queue, Cancel and a copy that keeps its original are still to test (console checklist, section 18). |
+| Stepping aside when the console installs a `.pkg` MaxPack has | Done and tested on the PC; to be tested on a PS5 with the console checklist, B.12b. |
 | The library, Play, hide, Copy report, installer, excluded paths, living with ShadowMountPlus and Kraken Mount, the tile, the self-update | Done and tested on the PC; their pass through the console checklist is still under way. |
 | Everything inherited from Kraken Mount 0.3.1 | Kept as in Kraken Mount, a released mounter; MaxPack's own pass through that part of the checklist (section B) is still to do. |
 
