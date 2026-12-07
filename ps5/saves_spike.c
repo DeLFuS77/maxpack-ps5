@@ -468,7 +468,7 @@ static void image_path(char *out, size_t cap, const char *uid, const char *tid, 
 /* Steps 5 and 6 work on what step 4 left (test.img, files/): only for the same save. */
 static void mark_source(const char *uid, const char *tid, const char *dir) {
     int fd = open(SPIKE "/test.src", O_CREAT | O_WRONLY | O_TRUNC, 0644);
-    if (fd >= 0) { dprintf(fd, "%s %s %s", uid, tid, dir); close(fd); }
+    if (fd >= 0) { char t[160]; int n = snprintf(t, sizeof t, "%s %s %s", uid, tid, dir); (void)!write(fd, t, (size_t)n); close(fd); }
 }
 
 static int same_source(const char *uid, const char *tid, const char *dir) {
@@ -527,7 +527,7 @@ static int step_param(const char *uid, const char *tid, const char *dir) {
             if (fd >= 0) { (void)!write(fd, blob, BLOB_BYTES); close(fd); }
             snprintf(path, sizeof path, SPIKE "/ps5param.cmd");
             fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0644);
-            if (fd >= 0) { dprintf(fd, "%s %08x\n", dev, cmd); close(fd); }
+            if (fd >= 0) { char t[96]; int n = snprintf(t, sizeof t, "%s %08x\n", dev, cmd); (void)!write(fd, t, (size_t)n); close(fd); }
             ok = 1;
         }
     }
