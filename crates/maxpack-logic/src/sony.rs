@@ -46,18 +46,22 @@ pub fn staged_paths(tid: &str) -> [String; 2] {
     [format!("/user/app/{tid}/sce_sys"), format!("/user/app/{tid}/icon0.png")]
 }
 
-/// A mount's source (statfs f_mntfromname) is `want`, or a prefix of it that statfs cut short (`cut`).
+/// A mount's source (statfs f_mntfromname, read as lossy UTF-8) is `want`, or a prefix of it that statfs cut short
+/// (`cut`); a cut inside a character of several bytes leaves U+FFFD at the end, which is not compared.
 pub fn mount_from_is(from: &str, cut: bool, want: &str) -> bool {
-    from == want || (cut && !from.is_empty() && want.starts_with(from))
+    let head = if cut { from.trim_end_matches('\u{FFFD}') } else { from };
+    from == want || (cut && !head.is_empty() && want.starts_with(head))
 }
 
-/// The top mount at `/system_ex/app/<TID>` is MaxPack's own: its nullfs of the game's `app0`, or its backport
-/// overlay on top of that. Only such a mount is taken back once an installed copy of the title shows; the
-/// system's mount of the installed game, or another tool's, stays.
-pub fn ours_at_system_ex(fstype: &str, from: &str, cut: bool, app0: &str, backport: Option<&str>) -> bool {
-    match (fstype, backport) {
-        ("nullfs", _) => mount_from_is(from, cut, app0),
-        ("unionfs", Some(b)) => mount_from_is(from, cut, b),
+/// The top mount at `/system_ex/app/<TID>` is MaxPack's own: a nullfs or backport overlay that this run of MaxPack
+/// mounted there (`made`: the source of each), or a nullfs of a folder in its cache `caches` (a `.pkg`'s or a
+/// `.p5z`'s `app0`, which no other tool mounts), also from an earlier run. Only such a mount is taken back once an
+/// installed copy of the title shows: another tool's mount of the same game folder, or the system's mount of the
+/// installed game, stays.
+pub fn ours_at_system_ex(fstype: &str, from: &str, cut: bool, made: &[String], caches: &str) -> bool {
+    match fstype {
+        "nullfs" | "unionfs" if made.iter().any(|m| mount_from_is(from, cut, m)) => true,
+        "nullfs" => from.strip_prefix(caches).is_some_and(|rest| rest.starts_with('/') && rest.len() > 1),
         _ => false,
     }
 }
@@ -130,19 +134,37 @@ mod tests {
 
     #[test]
     fn only_maxpack_s_own_mount_is_taken_back_from_system_ex() {
-        let (app0, bp) = ("/data/maxpack/caches/PPSA01234", Some("/data/homebrew/backports/PPSA01234"));
-        // Its nullfs of the game, and its backport overlay on top of it.
-        assert!(ours_at_system_ex("nullfs", app0, false, app0, None));
-        assert!(ours_at_system_ex("unionfs", "/data/homebrew/backports/PPSA01234", false, app0, bp));
-        // statfs cut the name short (88 bytes): a prefix of ours is ours.
-        assert!(ours_at_system_ex("nullfs", "/data/maxpack/caches/PPSA", true, app0, None));
-        assert!(!ours_at_system_ex("nullfs", "/data/maxpack/caches/PPSA", false, app0, None));
-        // The system's own mount of the installed game (it runs now), another tool's nullfs, an overlay with no
-        // backport of ours: left alone.
-        assert!(!ours_at_system_ex("pfs", "/user/app/PPSA01234/app.pkg", false, app0, bp));
-        assert!(!ours_at_system_ex("nullfs", "/data/othertool/PPSA01234", false, app0, bp));
-        assert!(!ours_at_system_ex("unionfs", "/data/homebrew/backports/PPSA01234", false, app0, None));
-        assert!(!ours_at_system_ex("nullfs", "", true, app0, None));
+        const CACHES: &str = "/data/maxpack/caches";
+        let folder = "/data/homebrew/Copper Vale [PPSA01234]".to_string();
+        let backport = "/data/homebrew/backports/PPSA01234".to_string();
+        let made = [folder.clone(), backport.clone()];
+        // What this run mounted there: its nullfs of the game folder, its backport overlay on top.
+        assert!(ours_at_system_ex("nullfs", &folder, false, &made, CACHES));
+        assert!(ours_at_system_ex("unionfs", &backport, false, &made, CACHES));
+        // A nullfs of MaxPack's cache (a .pkg's or a .p5z's app0), also one an earlier run mounted.
+        assert!(ours_at_system_ex("nullfs", "/data/maxpack/caches/PPSA01234", false, &[], CACHES));
+        assert!(!ours_at_system_ex("unionfs", "/data/maxpack/caches/PPSA01234", false, &[], CACHES));
+        assert!(!ours_at_system_ex("nullfs", "/data/maxpack/cachesX/PPSA01234", false, &[], CACHES));
+        // Another tool's nullfs of the same game folder, which this run did not mount: left alone.
+        assert!(!ours_at_system_ex("nullfs", &folder, false, &[], CACHES));
+        // The system's own mount of the installed game (it runs now), another tool's folder: left alone.
+        assert!(!ours_at_system_ex("pfs", "/user/app/PPSA01234/app.pkg", false, &made, CACHES));
+        assert!(!ours_at_system_ex("nullfs", "/data/othertool/PPSA01234", false, &made, CACHES));
+        assert!(!ours_at_system_ex("nullfs", "", true, &made, CACHES));
+    }
+
+    #[test]
+    fn a_mount_source_cut_short_by_statfs_still_matches() {
+        let want = "/mnt/usb0/homebrew/Copper Vale \u{2122} [PPSA01234]";
+        // statfs keeps 88 bytes: a prefix matches only when it says it was cut.
+        assert!(mount_from_is("/mnt/usb0/homebrew/Copper", true, want));
+        assert!(!mount_from_is("/mnt/usb0/homebrew/Copper", false, want));
+        assert!(mount_from_is(want, false, want));
+        // Cut inside a character of more than one byte: the lossy text ends in U+FFFD.
+        assert!(mount_from_is("/mnt/usb0/homebrew/Copper Vale \u{FFFD}", true, want));
+        assert!(!mount_from_is("/mnt/usb0/homebrew/Copper Vale \u{FFFD}", false, want));
+        assert!(!mount_from_is("\u{FFFD}", true, want));
+        assert!(!mount_from_is("", true, want));
     }
 
     #[test]

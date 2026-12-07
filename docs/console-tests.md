@@ -123,9 +123,11 @@ one game of each kind of source: an unpacked folder, one packed with zstd, one w
     title exists (...)`, then `<TITLE_ID>: an installed copy exists: unmounted /system_ex/app/<TITLE_ID> (nullfs of
     /data/maxpack/caches/<TITLE_ID>)`. When the install ends, the installed game starts from its tile, and the
     library shows the `.pkg` with "This title is installed on the console".
-  - Repeat with the install started within a few seconds of starting MaxPack (MaxPack still preparing its games). If
-    the install came first, the log may say instead `<TITLE_ID>: an install started: removed the staged
-    /user/app/<TITLE_ID>/sce_sys`. Either way the installed game starts.
+  - Repeat with the install started within a few seconds of starting MaxPack (MaxPack still preparing its games). The
+    log may also say `<TITLE_ID>: an installed copy exists: removed the staged /user/app/<TITLE_ID>/sce_sys`, or that
+    it was left as it is because it is not the one MaxPack staged. Either way the installed game starts.
+  - With a game folder that another loader (ShadowMountPlus, say) has mounted and that is also installed: MaxPack
+    leaves that loader's mount alone (no `unmounted` line for it).
 - [ ] **B.13. Another website cannot touch MaxPack.** From a PC on the same network:
   - `curl -i -X POST -H "Origin: http://example.com" http://<console-ip>:8095/api/rescan`.
     Expected: `403` and "MaxPack: request refused: it did not come from the MaxPack page."

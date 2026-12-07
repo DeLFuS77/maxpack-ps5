@@ -251,13 +251,19 @@ fn mount_title_nullfs(title_id: &str, src: &str) -> io::Result<()> {
     for _ in 0..4 {
         let what = match mount_source(&dst) {
             Ok(None) => {
-                return ctx(nmount(&[("fstype", "nullfs"), ("from", src), ("fspath", &dst)], 0), || {
+                ctx(nmount(&[("fstype", "nullfs"), ("from", src), ("fspath", &dst)], 0), || {
                     format!("nullfs {src} -> {dst}")
-                });
+                })?;
+                made_mount(title_id, src);
+                return Ok(());
             }
             // Same source path is not enough: a rebuilt (deleted, recreated) cache dir leaves this
             // mount on the old inode, and ShellCore then sees an empty app (0x80940033).
-            Ok(Some(m)) if m.fstype == "nullfs" && m.from_is(src) && same_inode(&dst, src) => return Ok(()),
+            // Kept as this run's own (made_mount), as it is used for the title from now on.
+            Ok(Some(m)) if m.fstype == "nullfs" && m.from_is(src) && same_inode(&dst, src) => {
+                made_mount(title_id, src);
+                return Ok(());
+            }
             Ok(Some(m)) => {
                 log!("{title_id}: {dst} is a {} of {} (not ours, or stale); unmounting it", m.fstype, m.from);
                 format!("a {} of {}", m.fstype, m.from)
@@ -293,7 +299,9 @@ fn mount_backport_overlay(title_id: &str, backport: &Path) -> io::Result<()> {
         ("copymode", Some("transparent")), ("noatime", None), ("fnodup", None),
     ];
     let ro = if flags & libc::MNT_RDONLY as u64 != 0 { libc::MNT_RDONLY } else { 0 };
-    ctx(crate::sys::nmount_opt(&opts, ro), || format!("unionfs {src} -> {dst}"))
+    ctx(crate::sys::nmount_opt(&opts, ro), || format!("unionfs {src} -> {dst}"))?;
+    made_mount(title_id, src);
+    Ok(())
 }
 
 type InstallTitleDir =
@@ -448,15 +456,16 @@ pub fn register(title_id: &str, app0: &Path, sce_sys: &Path, backport: Option<&P
 }
 
 fn register_inner(title_id: &str, app0: &Path, sce_sys: &Path, backport: Option<&Path>) -> io::Result<bool> {
-    let app_dir = Path::new(APP_BASE).join(title_id);
-    let user_sce_sys = app_dir.join("sce_sys");
-    ctx(copy_dir(title_id, sce_sys, &user_sce_sys), || {
-        format!("copy {} -> {}", sce_sys.display(), user_sce_sys.display())
-    })?;
-    let (icon_src, icon_dst) = (sce_sys.join("icon0.png"), app_dir.join("icon0.png"));
-    ctx(copy_file(title_id, &icon_src, &icon_dst), || {
-        format!("copy {} -> {}", icon_src.display(), icon_dst.display())
-    })?;
+    // What staging writes in /user/app/<TID>, as `unstage` knows it; each is recorded as written (`made_staged`), also
+    // when the copy fails half way.
+    let [user_sce_sys, icon_dst] = maxpack_logic::sony::staged_paths(title_id).map(PathBuf::from);
+    let r = copy_dir(title_id, sce_sys, &user_sce_sys);
+    made_staged(title_id, &user_sce_sys, &user_sce_sys.join("param.json"));
+    ctx(r, || format!("copy {} -> {}", sce_sys.display(), user_sce_sys.display()))?;
+    let icon_src = sce_sys.join("icon0.png");
+    let r = copy_file(title_id, &icon_src, &icon_dst);
+    made_staged(title_id, &icon_dst, &icon_dst);
+    ctx(r, || format!("copy {} -> {}", icon_src.display(), icon_dst.display()))?;
     let appmeta = Path::new(APPMETA_BASE).join(title_id);
     ctx(copy_appmeta(title_id, sce_sys, &appmeta), || format!("appmeta -> {}", appmeta.display()))?;
     ctx(update_trophy_metadata(title_id, sce_sys), || "trophy metadata".into())?;
@@ -499,45 +508,113 @@ pub fn look(p: &str) -> maxpack_logic::sony::Look {
     }
 }
 
+/// What this run of MaxPack did for a title: the source of each mount it made at /system_ex/app/<TID> (its nullfs, its
+/// backport overlay), and each thing it staged in /user/app/<TID> with the identity (device, inode, length, mtime) of
+/// the file that shows it (the sce_sys folder by its param.json). Only these are taken back once an installed copy of
+/// the title shows (`release_ours`, `unstage`): nothing another tool or the system put there.
+#[derive(Default)]
+struct Made {
+    mounts: Vec<String>,
+    staged: Vec<(PathBuf, PathBuf, Identity)>,
+}
+type Identity = (u64, u64, u64, i64);
+static MADE: Mutex<Vec<(String, Made)>> = Mutex::new(Vec::new());
+
+fn with_made<R>(title_id: &str, f: impl FnOnce(&mut Made) -> R) -> R {
+    let mut v = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    let i = match v.iter().position(|(t, _)| t == title_id) {
+        Some(i) => i,
+        None => {
+            v.push((title_id.to_string(), Made::default()));
+            v.len() - 1
+        }
+    };
+    f(&mut v[i].1)
+}
+
+fn identity(p: &Path) -> Option<Identity> {
+    use std::os::unix::fs::MetadataExt;
+    fs::symlink_metadata(p).ok().map(|m| (m.dev(), m.ino(), m.len(), m.mtime()))
+}
+
+/// A mount this run made at /system_ex/app/<TID> from `src` (nullfs, or the backport overlay).
+fn made_mount(title_id: &str, src: &str) {
+    with_made(title_id, |m| {
+        if !m.mounts.iter().any(|s| s == src) {
+            m.mounts.push(src.to_string());
+        }
+    });
+}
+
+/// `path` staged now, known by the identity of `shown_by` (nothing when it is not there).
+fn made_staged(title_id: &str, path: &Path, shown_by: &Path) {
+    let Some(id) = identity(shown_by) else { return };
+    with_made(title_id, |m| {
+        m.staged.retain(|(p, _, _)| p != path);
+        m.staged.push((path.to_path_buf(), shown_by.to_path_buf(), id));
+    });
+}
+
 /// Once an installed copy of `title_id` shows (`installed_copy`): takes back MaxPack's own mounts at
-/// /system_ex/app/<TID> (its nullfs of `app0`, its backport overlay; maxpack_logic::sony::ours_at_system_ex), top
-/// first, never MNT_FORCE. The system's mount of the installed game (while it runs) or another tool's stays, and so
-/// does what lies under it. A failure (EBUSY) is returned; the next pass tries again.
-pub fn release_ours(title_id: &str, app0: &Path, backport: Option<&Path>) -> io::Result<()> {
+/// /system_ex/app/<TID>, top first, never MNT_FORCE: one this run made there (`Made`), or a nullfs of a cache folder
+/// (maxpack_logic::sony::ours_at_system_ex). The system's mount of the installed game (while it runs), another tool's
+/// (also of the same game folder), and what lies under it, stay. A failure (EBUSY) is returned; the next pass tries
+/// again.
+pub fn release_ours(title_id: &str) -> io::Result<()> {
     let dst = format!("{SYSTEM_EX_APP}/{title_id}");
-    let (app0, backport) = (app0.to_string_lossy(), backport.map(|b| b.to_string_lossy()));
+    let made = with_made(title_id, |m| m.mounts.clone());
     for _ in 0..4 {
         // Not a mount point, or no such folder: nothing of ours there. A statfs that fails otherwise (a stale
         // mount) cannot say whose it is: left as it is.
         let m = match mount_source(&dst) {
-            Ok(Some(m)) if maxpack_logic::sony::ours_at_system_ex(&m.fstype, &m.from, m.cut, &app0, backport.as_deref()) => m,
+            Ok(Some(m)) if maxpack_logic::sony::ours_at_system_ex(&m.fstype, &m.from, m.cut, &made, crate::cache::CACHES) => m,
             Ok(_) => return Ok(()),
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
             Err(e) => return ctx(Err(e), || format!("statfs {dst}")),
         };
+        // ponytail: unmount(2) by path takes the newest mount there; one the system made between the statfs and this
+        // call (the installed game started in that instant) would be the one taken. Not by fsid: untried on the PS5.
         ctx(crate::sys::unmount(&dst, 0), || format!("unmount {dst} ({} of {})", m.fstype, m.from))?;
         log!("{title_id}: an installed copy exists: unmounted {dst} ({} of {})", m.fstype, m.from);
     }
     Ok(())
 }
 
-/// When an install of `title_id` started after this pass staged it (main.rs install_staged): takes MaxPack's staged
-/// files back out of /user/app/<TID> (maxpack_logic::sony::staged_paths) before sceAppInstUtilAppInstallAll, which
-/// would register that folder. Nothing else there is touched; what is already gone is fine; errors are logged only.
+/// Once an installed copy of `title_id` shows: takes back out of /user/app/<TID> what this run staged there
+/// (`Made`), so sceAppInstUtilAppInstallAll, which registers every folder of /user/app with a sce_sys, does not
+/// register it over that install. Only a file that is still the one staged (same device, inode, length and mtime) is
+/// removed, and only in a real /user/app/<TID> folder (not a link); anything else there is left, and so is what is
+/// already gone. A removal that fails is logged and tried again next time.
 pub fn unstage(title_id: &str) {
-    for p in maxpack_logic::sony::staged_paths(title_id) {
-        let path = Path::new(&p);
-        let r = match fs::symlink_metadata(path) {
-            Ok(m) if m.is_dir() => fs::remove_dir_all(path),
-            Ok(_) => fs::remove_file(path),
-            Err(e) => Err(e),
-        };
+    let staged = with_made(title_id, |m| std::mem::take(&mut m.staged));
+    if staged.is_empty() {
+        return;
+    }
+    let app_dir = Path::new(APP_BASE).join(title_id);
+    if !fs::symlink_metadata(&app_dir).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let mut left = Vec::new();
+    for (path, shown_by, id) in staged {
+        match identity(&shown_by) {
+            None => continue,
+            Some(now) if now != id => {
+                log!("{title_id}: {} left as it is: it is not the one MaxPack staged", path.display());
+                continue;
+            }
+            Some(_) => {}
+        }
+        let r = if path == shown_by { fs::remove_file(&path) } else { fs::remove_dir_all(&path) };
         match r {
-            Ok(()) => log!("{title_id}: an install started: removed the staged {p}"),
+            Ok(()) => log!("{title_id}: an installed copy exists: removed the staged {}", path.display()),
             Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => log!("{title_id}: an install started: remove the staged {p}: {e}"),
+            Err(e) => {
+                log!("{title_id}: an installed copy exists: remove the staged {}: {e}", path.display());
+                left.push((path, shown_by, id));
+            }
         }
     }
+    with_made(title_id, |m| m.staged.extend(left));
 }
 
 /// Ok when the home-screen title looks like one MaxPack staged; Err(path) when the path

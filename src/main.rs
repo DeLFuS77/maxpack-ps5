@@ -213,11 +213,22 @@ fn relink_moved(s: &Settings, src: &Source, from: &std::path::Path) -> std::io::
 /// Titles stepping aside for an installed copy (`step_aside`), logged once per run while it stays.
 static INSTALLED_LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// The installed copy at `p` is there (not only a drive that answers badly, maxpack_logic::sony::Look::Unknown):
+/// only then does a title that steps aside take back what MaxPack did for it (`step_aside`'s `undo`).
+fn surely_installed(p: &std::path::Path) -> bool {
+    register::look(&p.to_string_lossy()) == maxpack_logic::sony::Look::Present
+}
+
+/// Per title, the last error of register::release_ours, logged when it changes.
+static RELEASE_ERR: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
 /// The title steps aside for an installed copy of it on the console (register::installed_copy shows it at `p`):
-/// not registered or mounted by MaxPack, nothing of it watched at launch, and MaxPack's own mount of the game at
-/// /system_ex/app/<TID> taken back (register::release_ours) when it was there first: registered before the console's
-/// Package Installer installed the same title, or staged while that install started. The game is the installed one.
-fn step_aside(state: &State, src: &Source, registered: &mut HashSet<String>, p: &std::path::Path) {
+/// not registered or mounted by MaxPack and nothing of it watched at launch. With `undo` (the copy is surely there,
+/// not only a drive answering badly, or this pass staged the title), what MaxPack did for the game before the install
+/// showed is taken back: its files staged in /user/app/<TID> (register::unstage) and its mounts at
+/// /system_ex/app/<TID> (register::release_ours), as when it registered the game before the console's Package
+/// Installer installed the same title, or staged it while that install started. The game is the installed one.
+fn step_aside(state: &State, src: &Source, registered: &mut HashSet<String>, p: &std::path::Path, undo: bool) {
     let tid = &src.title_id;
     let e = format!("{tid} ({}): an installed copy of this title exists ({}): MaxPack does not register or mount this copy",
         src.path.display(), p.display());
@@ -234,10 +245,26 @@ fn step_aside(state: &State, src: &Source, registered: &mut HashSet<String>, p: 
     }
     registered.remove(tid);
     state.titles.lock().unwrap().remove(tid);
-    // Tried again every pass while it fails (EBUSY); logged the first time.
-    if let Err(err) = register::release_ours(tid, &cache::app0(src), backport_of(src)) {
-        if first {
-            log!("{tid}: {err}; tried again next pass");
+    if undo {
+        register::unstage(tid);
+        // Tried again every pass while it fails (EBUSY); logged when the error changes.
+        let r = register::release_ours(tid).err().map(|e| e.to_string());
+        let mut last = RELEASE_ERR.lock().unwrap_or_else(|e| e.into_inner());
+        let was = last.iter().position(|(t, _)| t == tid);
+        match (r, was) {
+            (Some(e), Some(i)) if last[i].1 == e => {}
+            (Some(e), Some(i)) => {
+                log!("{tid}: {e}; tried again next pass");
+                last[i].1 = e;
+            }
+            (Some(e), None) => {
+                log!("{tid}: {e}; tried again next pass");
+                last.push((tid.clone(), e));
+            }
+            (None, Some(i)) => {
+                last.remove(i);
+            }
+            (None, None) => {}
         }
     }
     state.update(&src.path, |g| {
@@ -279,7 +306,7 @@ fn process(
     // the system): no register, no mount on its /system_ex/app/<TID>, no overlay at its launch.
     // Looked at every pass: the title goes on as usual once that install is gone.
     match register::installed_copy(tid) {
-        Some(p) => return step_aside(state, src, registered, &p),
+        Some(p) => return step_aside(state, src, registered, &p, surely_installed(&p)),
         None => INSTALLED_LOGGED.lock().unwrap_or_else(|e| e.into_inner()).retain(|t| t != tid),
     }
     let forced = state.forced.lock().unwrap().remove(tid);
@@ -315,7 +342,7 @@ fn process(
         }
         // Not in `registered` nor `failed`: the next pass that mounts takes it again.
         Ok(Reg::Deferred) => state.update(&src.path, |g| g.status = "pending"),
-        Ok(Reg::Installed(p)) => step_aside(state, src, registered, &p),
+        Ok(Reg::Installed(p)) => step_aside(state, src, registered, &p, surely_installed(&p)),
         r => finish(state, s, src, registered, failed, r.map(|reg| reg == Reg::New), true),
     }
 }
@@ -331,13 +358,13 @@ fn install_staged(
     }
     // sceAppInstUtilAppInstallAll registers every folder of /user/app with a sce_sys: a title the console started
     // installing since this pass staged it (its Package Installer, say) has MaxPack's staged files taken back out of
-    // its folder first, and steps aside, so the call does not register it in the middle of that install.
+    // its folder first, and steps aside, so the call does not register it in the middle of that install. Staged by
+    // this very pass, it is undone even when only a drive answering badly shows the copy: it is not registered now.
     let all: Vec<String> = staged.iter().map(|g| g.title_id.clone()).collect();
     let (tids, aside) = maxpack_logic::sony::split_staged(&all, register::look);
     for (tid, p) in &aside {
-        register::unstage(tid);
         if let Some(src) = staged.iter().find(|g| &g.title_id == tid) {
-            step_aside(state, src, registered, std::path::Path::new(p));
+            step_aside(state, src, registered, std::path::Path::new(p), true);
         }
     }
     staged.retain(|g| tids.contains(&g.title_id));
