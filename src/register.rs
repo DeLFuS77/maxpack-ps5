@@ -178,6 +178,16 @@ fn mount_source(dst: &str) -> io::Result<Option<Mnt>> {
 /// keeps its stack: EBUSY is returned). A statfs failure there (removed USB under a nullfs:
 /// EPIPE/EAGAIN/EIO/ENOENT) counts as a stale mount; unmount(2) finds it by path string.
 pub fn unmount_title(tid: &str) -> io::Result<()> {
+    let r = unmount_title_stack(tid);
+    // Once gone, a mount at the same place from the same folder is not this run's any more (release_ours): another
+    // loader may make it.
+    if r.is_ok() {
+        with_made(tid, |m| m.mounts.clear());
+    }
+    r
+}
+
+fn unmount_title_stack(tid: &str) -> io::Result<()> {
     let dst = format!("{SYSTEM_EX_APP}/{tid}");
     for _ in 0..4 {
         match mount_source(&dst) {
@@ -259,11 +269,8 @@ fn mount_title_nullfs(title_id: &str, src: &str) -> io::Result<()> {
             }
             // Same source path is not enough: a rebuilt (deleted, recreated) cache dir leaves this
             // mount on the old inode, and ShellCore then sees an empty app (0x80940033).
-            // Kept as this run's own (made_mount), as it is used for the title from now on.
-            Ok(Some(m)) if m.fstype == "nullfs" && m.from_is(src) && same_inode(&dst, src) => {
-                made_mount(title_id, src);
-                return Ok(());
-            }
+            // Used as it is, but not recorded as made by this run (made_mount): it may be another loader's.
+            Ok(Some(m)) if m.fstype == "nullfs" && m.from_is(src) && same_inode(&dst, src) => return Ok(()),
             Ok(Some(m)) => {
                 log!("{title_id}: {dst} is a {} of {} (not ours, or stale); unmounting it", m.fstype, m.from);
                 format!("a {} of {}", m.fstype, m.from)
@@ -395,6 +402,8 @@ pub fn uninstall(tid: &str) -> io::Result<()> {
 /// bytes, and a deleted row can survive in a free page. Removing the staged
 /// /user/app/<TID>/sce_sys/param.json makes it false, so a returning source registers in full.
 pub fn forget(tid: &str) {
+    // What this run staged is gone or no longer the title's registration: not taken back later (`unstage`).
+    with_made(tid, |m| m.staged.clear());
     let p = Path::new(APP_BASE).join(tid).join("sce_sys/param.json");
     match fs::remove_file(&p) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => log!("{tid}: remove {}: {e}", p.display()),
@@ -456,16 +465,18 @@ pub fn register(title_id: &str, app0: &Path, sce_sys: &Path, backport: Option<&P
 }
 
 fn register_inner(title_id: &str, app0: &Path, sce_sys: &Path, backport: Option<&Path>) -> io::Result<bool> {
-    // What staging writes in /user/app/<TID>, as `unstage` knows it; each is recorded as written (`made_staged`), also
-    // when the copy fails half way.
+    // What staging writes in /user/app/<TID>, as `unstage` knows it; each is recorded once written (`made_staged`).
+    // A copy that failed is not: what is there may be an older staging, another loader's.
     let [user_sce_sys, icon_dst] = maxpack_logic::sony::staged_paths(title_id).map(PathBuf::from);
-    let r = copy_dir(title_id, sce_sys, &user_sce_sys);
+    ctx(copy_dir(title_id, sce_sys, &user_sce_sys), || {
+        format!("copy {} -> {}", sce_sys.display(), user_sce_sys.display())
+    })?;
     made_staged(title_id, &user_sce_sys, &user_sce_sys.join("param.json"));
-    ctx(r, || format!("copy {} -> {}", sce_sys.display(), user_sce_sys.display()))?;
     let icon_src = sce_sys.join("icon0.png");
-    let r = copy_file(title_id, &icon_src, &icon_dst);
+    ctx(copy_file(title_id, &icon_src, &icon_dst), || {
+        format!("copy {} -> {}", icon_src.display(), icon_dst.display())
+    })?;
     made_staged(title_id, &icon_dst, &icon_dst);
-    ctx(r, || format!("copy {} -> {}", icon_src.display(), icon_dst.display()))?;
     let appmeta = Path::new(APPMETA_BASE).join(title_id);
     ctx(copy_appmeta(title_id, sce_sys, &appmeta), || format!("appmeta -> {}", appmeta.display()))?;
     ctx(update_trophy_metadata(title_id, sce_sys), || "trophy metadata".into())?;
@@ -576,6 +587,8 @@ pub fn release_ours(title_id: &str) -> io::Result<()> {
         // call (the installed game started in that instant) would be the one taken. Not by fsid: untried on the PS5.
         ctx(crate::sys::unmount(&dst, 0), || format!("unmount {dst} ({} of {})", m.fstype, m.from))?;
         log!("{title_id}: an installed copy exists: unmounted {dst} ({} of {})", m.fstype, m.from);
+        // Taken back: the same source mounted there later is not this run's (another loader's, say).
+        with_made(title_id, |r| r.mounts.retain(|s| !maxpack_logic::sony::mount_from_is(&m.from, m.cut, s)));
     }
     Ok(())
 }
