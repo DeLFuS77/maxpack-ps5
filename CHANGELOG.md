@@ -7,7 +7,7 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## 1.5.0 - 2026-12-07
 
-Tried on a console (firmware 13.60): the new page, and a `.p5z` moved from an M.2 drive to the internal SSD. Not tried on a console yet: installing several games from the queue, Cancel, a copy that keeps its original or goes to a USB drive, and the fix for a `.pkg` the console installs.
+Tried on a console (firmware 13.60): the new page, a `.p5z` moved from an M.2 drive to the internal SSD, and a `.pkg` that MaxPack had registered, installed over it from Package Installer onto an M.2 drive: MaxPack stepped aside and took back its mount, and the installed game started. Not tried on a console yet: installing several games from the queue, Cancel, a copy that keeps its original or goes to a USB drive, and an install that starts while MaxPack is still preparing the same game.
 
 ### Added
 
