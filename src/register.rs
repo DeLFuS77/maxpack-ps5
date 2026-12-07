@@ -151,7 +151,7 @@ struct Mnt {
 impl Mnt {
     /// `from` is `want`, or a cut-off prefix of it.
     fn from_is(&self, want: &str) -> bool {
-        self.from == want || (self.cut && !self.from.is_empty() && want.starts_with(&self.from))
+        maxpack_logic::sony::mount_from_is(&self.from, self.cut, want)
     }
 }
 
@@ -486,13 +486,58 @@ pub fn spawn_snd0info(title_id: &str, delay_ms: u64) {
 /// None when there is none. Only ENOENT/ENOTDIR is "absent": any other stat error (a drive that
 /// answers badly) protects. MaxPack never registers, mounts or uninstalls such a title id.
 pub fn installed_copy(title_id: &str) -> Option<PathBuf> {
+    maxpack_logic::sony::installed_copy(title_id, look).map(PathBuf::from)
+}
+
+/// An lstat of `p` for maxpack_logic::sony: only ENOENT/ENOTDIR is absent.
+pub fn look(p: &str) -> maxpack_logic::sony::Look {
     use maxpack_logic::sony::Look;
-    let look = |p: &str| match fs::symlink_metadata(p) {
+    match fs::symlink_metadata(p) {
         Ok(_) => Look::Present,
         Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)) => Look::Absent,
         Err(_) => Look::Unknown,
-    };
-    maxpack_logic::sony::installed_copy(title_id, look).map(PathBuf::from)
+    }
+}
+
+/// Once an installed copy of `title_id` shows (`installed_copy`): takes back MaxPack's own mounts at
+/// /system_ex/app/<TID> (its nullfs of `app0`, its backport overlay; maxpack_logic::sony::ours_at_system_ex), top
+/// first, never MNT_FORCE. The system's mount of the installed game (while it runs) or another tool's stays, and so
+/// does what lies under it. A failure (EBUSY) is returned; the next pass tries again.
+pub fn release_ours(title_id: &str, app0: &Path, backport: Option<&Path>) -> io::Result<()> {
+    let dst = format!("{SYSTEM_EX_APP}/{title_id}");
+    let (app0, backport) = (app0.to_string_lossy(), backport.map(|b| b.to_string_lossy()));
+    for _ in 0..4 {
+        // Not a mount point, or no such folder: nothing of ours there. A statfs that fails otherwise (a stale
+        // mount) cannot say whose it is: left as it is.
+        let m = match mount_source(&dst) {
+            Ok(Some(m)) if maxpack_logic::sony::ours_at_system_ex(&m.fstype, &m.from, m.cut, &app0, backport.as_deref()) => m,
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(e) => return ctx(Err(e), || format!("statfs {dst}")),
+        };
+        ctx(crate::sys::unmount(&dst, 0), || format!("unmount {dst} ({} of {})", m.fstype, m.from))?;
+        log!("{title_id}: an installed copy exists: unmounted {dst} ({} of {})", m.fstype, m.from);
+    }
+    Ok(())
+}
+
+/// When an install of `title_id` started after this pass staged it (main.rs install_staged): takes MaxPack's staged
+/// files back out of /user/app/<TID> (maxpack_logic::sony::staged_paths) before sceAppInstUtilAppInstallAll, which
+/// would register that folder. Nothing else there is touched; what is already gone is fine; errors are logged only.
+pub fn unstage(title_id: &str) {
+    for p in maxpack_logic::sony::staged_paths(title_id) {
+        let path = Path::new(&p);
+        let r = match fs::symlink_metadata(path) {
+            Ok(m) if m.is_dir() => fs::remove_dir_all(path),
+            Ok(_) => fs::remove_file(path),
+            Err(e) => Err(e),
+        };
+        match r {
+            Ok(()) => log!("{title_id}: an install started: removed the staged {p}"),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => log!("{title_id}: an install started: remove the staged {p}: {e}"),
+        }
+    }
 }
 
 /// Ok when the home-screen title looks like one MaxPack staged; Err(path) when the path

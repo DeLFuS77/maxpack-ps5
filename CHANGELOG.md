@@ -15,6 +15,10 @@ What changed in each version of MaxPack for the console. The format follows
 - **A faster page on the PS5.** Moving the cursor over the games and scrolling cost the console's browser about three times less work: there the card in focus grows without fades and without its halo, the light behind the page changes without a fade, nothing comes in one after the other, and the sheet and the dialogs lie on a plain dark veil instead of a blur. The covers are kept small in the browser after their first load, so the page decodes a 15 KB picture per game instead of the console's 420 KB one.
 - **A lighter page for the PS5's browser.** A poll that finds nothing new no longer rewrites the page, only the language in use is kept in memory, the covers load as they come near the screen and fade in, and the page asks less often while it is not on screen. New motion, all of it on the GPU: the cards come in one after the other, the open section's marker slides, and the keycaps answer a press.
 
+### Fixed
+
+- **A `.pkg` the console installs while MaxPack runs is left to the console.** MaxPack plays a `.pkg` from the root of a USB drive, where the console's Package Installer (Debug Settings › Game) also looks. When the console installed one while MaxPack was preparing the same game, both registered it, and MaxPack kept its own mount of the game where the console mounts the installed one. MaxPack now looks for an installed copy again right before it mounts or registers a game, and once one shows it takes back its own mount of that game (and its files staged for it, if the install started while it was staging), so the installed game is the only one left. Only an install that starts during the registration call itself (about 20 seconds) can still cross it.
+
 ## 1.4.1 - 2026-12-05
 
 Tested on a console (firmware 13.60) with a game installed from a `.p5z`: it now starts.

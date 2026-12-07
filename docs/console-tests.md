@@ -116,6 +116,16 @@ one game of each kind of source: an unpacked folder, one packed with zstd, one w
     - the installed game stays as it was: its tile, and launching it starts the installed one, with no
       `overlay MOUNTED` for that `<TITLE_ID>` in the log.
   - Remove the folder when done.
+- [ ] **B.12b. A `.pkg` installed from the debug settings while MaxPack runs.**
+  - With MaxPack running and a small game's `.pkg` in the root of an exFAT USB drive, wait until MaxPack shows it in
+    the library, then install it from Debug Settings › Game › Package Installer (say yes if it asks to overwrite).
+  - Expected: within a few seconds the log says, once, `<TITLE_ID> (/mnt/usb0/<name>.pkg): an installed copy of this
+    title exists (...)`, then `<TITLE_ID>: an installed copy exists: unmounted /system_ex/app/<TITLE_ID> (nullfs of
+    /data/maxpack/caches/<TITLE_ID>)`. When the install ends, the installed game starts from its tile, and the
+    library shows the `.pkg` with "This title is installed on the console".
+  - Repeat with the install started within a few seconds of starting MaxPack (MaxPack still preparing its games). If
+    the install came first, the log may say instead `<TITLE_ID>: an install started: removed the staged
+    /user/app/<TITLE_ID>/sce_sys`. Either way the installed game starts.
 - [ ] **B.13. Another website cannot touch MaxPack.** From a PC on the same network:
   - `curl -i -X POST -H "Origin: http://example.com" http://<console-ip>:8095/api/rescan`.
     Expected: `403` and "MaxPack: request refused: it did not come from the MaxPack page."

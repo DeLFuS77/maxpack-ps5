@@ -615,6 +615,17 @@ Installed games: a source whose title id has such an installed copy is never reg
 gets no overlay (`main::process`, checked every pass before anything else; status `error` with `installed_copy`, logged
 once until the install goes; also left out of `titles`). A dumped folder of a retail game that is also installed stays as
 it is, and so does the installed game.
+An install that starts while MaxPack has the title (the console's Package Installer on a `.pkg` MaxPack also plays from
+the root of a USB drive): `build_and_register` looks again right before it mounts or stages anything (a build can take
+minutes), and `install_staged` right before sceAppInstUtilAppInstallAll, which registers every folder of `/user/app`
+with a `sce_sys`: a title that now shows an installed copy has its staged `sce_sys` and `icon0.png` taken back out of
+`/user/app/<TID>` (`register::unstage`, `maxpack_logic::sony::staged_paths`) and leaves the batch
+(`maxpack_logic::sony::split_staged`). Whenever a title steps aside (`main::step_aside`), MaxPack's own mount of it at
+`/system_ex/app/<TID>` (its nullfs of the game, its backport overlay; `maxpack_logic::sony::ours_at_system_ex`) is taken
+back, never forced, retried every pass while busy (`register::release_ours`), so an install that came after MaxPack
+registered the title (the installer asks to overwrite it) finds nothing of MaxPack there. The system's mount of the
+installed game, another tool's, the app.db rows and the appmeta stay as they are. Not covered: an install that starts
+during the sceAppInstUtilAppInstallAll call itself (about 20 s).
 Auto-update (ampr-emu-ng, `main::ampr_update`, `maxpack_logic::ampr`): every game loads the
 `libSceAmpr.sprx` it installs, so it is checked as the self-update checks `maxpack.elf` (Self-update, below:
 the same `SHA256SUMS` parsing, checksum check and gate). At start, when `ampr_auto_update` is on (whatever
@@ -881,6 +892,9 @@ pub fn unmount_title(tid: &str) -> std::io::Result<()>;   // every layer at /sys
 pub fn uninstall(tid: &str) -> std::io::Result<()>;       // sceAppInstUtilAppUnInstall
 pub fn forget(tid: &str);                                 // after an auto-remove: drop the staged sce_sys/param.json so is_registered is false
 pub fn installed_copy(title_id: &str) -> Option<std::path::PathBuf>; // the path that shows the title id installed on the console
+pub fn look(p: &str) -> maxpack_logic::sony::Look;        // lstat for maxpack_logic::sony: only ENOENT/ENOTDIR is absent
+pub fn release_ours(title_id: &str, app0: &std::path::Path, backport: Option<&std::path::Path>) -> std::io::Result<()>; // installed copy: our mounts at /system_ex/app/<TID> only
+pub fn unstage(title_id: &str);                           // an install started after staging: our sce_sys and icon0.png out of /user/app/<TID>
 pub fn is_ours(title_id: &str) -> Result<(), std::path::PathBuf>; // Err(path) = an installed copy, or no staged param.json: never auto-remove
 
 // main.rs (shared version compare, used by cache.rs for ampr-emu-ng identities)

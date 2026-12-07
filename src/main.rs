@@ -128,6 +128,9 @@ enum Reg {
     /// Built, but another mounter started meanwhile: neither registered nor mounted; a later pass
     /// takes the title again (its cache is fresh by then).
     Deferred,
+    /// An installed copy showed (at this path) while the title was built, before anything was
+    /// staged or mounted for it: it steps aside (main::step_aside).
+    Installed(PathBuf),
 }
 
 /// Builds when stale or forced, then registers.
@@ -144,6 +147,12 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
     }
     let stale = forced || !matches!(fresh, Fresh::Fresh | Fresh::Fakelib(_));
     let app0 = cache::app0(src);
+    // `process` looked before; a build takes up to minutes, and the console's Package Installer may
+    // have started on this title since: looked at again right before anything is mounted or staged.
+    let installed = || register::installed_copy(tid).map(Reg::Installed);
+    if let Some(reg) = installed() {
+        return Ok(reg);
+    }
     if !stale && register::is_registered(tid) {
         // ponytail: registered by an earlier run; only the nullfs is redone (gone after a
         // reboot; a no-op when mounted): no sce_sys copy, no install call.
@@ -173,6 +182,9 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
             log!("{tid}: built; not registered while another mounter runs");
             return Ok(Reg::Deferred);
         }
+        if let Some(reg) = installed() {
+            return Ok(reg);
+        }
     }
     // Once per run per title: build_and_register runs only for titles not registered in this run.
     cache::fix_access(src);
@@ -196,6 +208,42 @@ fn relink_moved(s: &Settings, src: &Source, from: &std::path::Path) -> std::io::
     // An image game by its image file: its mount folder is ours, not where the user put it.
     toast(s, &i18n::moved(i18n::lang(), &src.title_name, &src.origin().to_string_lossy()));
     Ok(())
+}
+
+/// Titles stepping aside for an installed copy (`step_aside`), logged once per run while it stays.
+static INSTALLED_LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The title steps aside for an installed copy of it on the console (register::installed_copy shows it at `p`):
+/// not registered or mounted by MaxPack, nothing of it watched at launch, and MaxPack's own mount of the game at
+/// /system_ex/app/<TID> taken back (register::release_ours) when it was there first: registered before the console's
+/// Package Installer installed the same title, or staged while that install started. The game is the installed one.
+fn step_aside(state: &State, src: &Source, registered: &mut HashSet<String>, p: &std::path::Path) {
+    let tid = &src.title_id;
+    let e = format!("{tid} ({}): an installed copy of this title exists ({}): MaxPack does not register or mount this copy",
+        src.path.display(), p.display());
+    let first = {
+        let mut logged = INSTALLED_LOGGED.lock().unwrap_or_else(|e| e.into_inner());
+        let first = !logged.contains(tid);
+        if first {
+            logged.push(tid.clone());
+        }
+        first
+    };
+    if first {
+        log!("{e}");
+    }
+    registered.remove(tid);
+    state.titles.lock().unwrap().remove(tid);
+    // Tried again every pass while it fails (EBUSY); logged the first time.
+    if let Err(err) = register::release_ours(tid, &cache::app0(src), backport_of(src)) {
+        if first {
+            log!("{tid}: {err}; tried again next pass");
+        }
+    }
+    state.update(&src.path, |g| {
+        (g.status, g.error, g.installed_copy) = ("error", Some(e), Some(p.to_string_lossy().into_owned()));
+        (g.error_code, g.missing_bytes) = (None, None);
+    });
 }
 
 /// One game of the scan: check, build, register, status. A failed game is retried only when
@@ -230,31 +278,9 @@ fn process(
     // Never over a title id installed on the console (a retail game, or an FPKG installed through
     // the system): no register, no mount on its /system_ex/app/<TID>, no overlay at its launch.
     // Looked at every pass: the title goes on as usual once that install is gone.
-    static INSTALLED_LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-    let installed = register::installed_copy(tid);
-    {
-        let mut logged = INSTALLED_LOGGED.lock().unwrap_or_else(|e| e.into_inner());
-        let first = !logged.contains(tid);
-        match &installed {
-            Some(p) if first => {
-                log!("{tid} ({}): an installed copy of this title exists ({}): MaxPack does not register or mount this copy",
-                    src.path.display(), p.display());
-                logged.push(tid.clone());
-            }
-            None if !first => logged.retain(|t| t != tid),
-            _ => {}
-        }
-    }
-    if let Some(p) = installed {
-        registered.remove(tid);
-        state.titles.lock().unwrap().remove(tid);
-        let e = format!("{tid} ({}): an installed copy of this title exists ({}): MaxPack does not register or mount this copy",
-            src.path.display(), p.display());
-        state.update(&src.path, |g| {
-            (g.status, g.error, g.installed_copy) = ("error", Some(e), Some(p.to_string_lossy().into_owned()));
-            (g.error_code, g.missing_bytes) = (None, None);
-        });
-        return;
+    match register::installed_copy(tid) {
+        Some(p) => return step_aside(state, src, registered, &p),
+        None => INSTALLED_LOGGED.lock().unwrap_or_else(|e| e.into_inner()).retain(|t| t != tid),
     }
     let forced = state.forced.lock().unwrap().remove(tid);
     let mut fresh = cache::check(src, s);
@@ -289,6 +315,7 @@ fn process(
         }
         // Not in `registered` nor `failed`: the next pass that mounts takes it again.
         Ok(Reg::Deferred) => state.update(&src.path, |g| g.status = "pending"),
+        Ok(Reg::Installed(p)) => step_aside(state, src, registered, &p),
         r => finish(state, s, src, registered, failed, r.map(|reg| reg == Reg::New), true),
     }
 }
@@ -302,7 +329,21 @@ fn install_staged(
     if staged.is_empty() && !register::tile_staged() {
         return;
     }
-    let tids: Vec<String> = staged.iter().map(|g| g.title_id.clone()).collect();
+    // sceAppInstUtilAppInstallAll registers every folder of /user/app with a sce_sys: a title the console started
+    // installing since this pass staged it (its Package Installer, say) has MaxPack's staged files taken back out of
+    // its folder first, and steps aside, so the call does not register it in the middle of that install.
+    let all: Vec<String> = staged.iter().map(|g| g.title_id.clone()).collect();
+    let (tids, aside) = maxpack_logic::sony::split_staged(&all, register::look);
+    for (tid, p) in &aside {
+        register::unstage(tid);
+        if let Some(src) = staged.iter().find(|g| &g.title_id == tid) {
+            step_aside(state, src, registered, std::path::Path::new(p));
+        }
+    }
+    staged.retain(|g| tids.contains(&g.title_id));
+    if staged.is_empty() && !register::tile_staged() {
+        return;
+    }
     let r = register::install_all(&tids);
     let one = tids.len() == 1;
     for src in staged.drain(..) {
