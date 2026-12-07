@@ -380,13 +380,20 @@ function games() {
 let saveJob = null, saveLast = null, saveSeq = 0;
 const saveBackups = [{ name: 'PPSA00001_SAVEDATA00_10000001_20261207-101500_x.mpsave', drive: 'internal', size: 3 * MB, mtime: 1796638500 }];
 function savesState() {
+  if (saveJob && saveJob.kind === 'restore' && Date.now() - saveJob.at > 6000) {
+    const auto = 'PPSA00001_' + saveJob.dir + '_10000001_20261207-130000_x.mpsave';
+    saveBackups.unshift({ name: auto, drive: 'auto', size: 3 * MB, mtime: Math.floor(Date.now() / 1000) });
+    saveLast = { end: 'done', kind: 'restore', auto, seq: ++saveSeq, title_id: saveJob.title_id, dir: saveJob.dir };
+    saveJob = null;
+  }
   if (saveJob && Date.now() - saveJob.at > 6000) {
     const name = 'PPSA00001_' + saveJob.dir + '_10000001_20261207-120000_' + (saveJob.kind === 'encrypted' ? 'x' : 'o') + '.mpsave';
     saveBackups.unshift({ name, drive: saveJob.drive, size: 3 * MB, mtime: Math.floor(Date.now() / 1000) });
     saveLast = { end: 'done', name, size: 3 * MB, seq: ++saveSeq, title_id: saveJob.title_id, dir: saveJob.dir, kind: saveJob.kind };
     saveJob = null;
   }
-  const job = saveJob && Object.assign({}, saveJob, { stage: Date.now() - saveJob.at < 2000 ? 'copy_image' : 'pack',
+  const restoring = saveJob && saveJob.kind === 'restore';
+  const job = saveJob && Object.assign({}, saveJob, { stage: Date.now() - saveJob.at < 2000 ? (restoring ? 'auto_backup' : 'copy_image') : (restoring ? 'restore_write' : 'pack'),
     done: Math.min(6 * MB, (Date.now() - saveJob.at) * MB / 1000), total: 6 * MB });
   if (job) delete job.at;
   return { job, last: saveLast };
@@ -1091,6 +1098,14 @@ http.createServer((req, res) => {
       const b = JSON.parse(chunks || '{}');
       if (saveJob) return json(res, 409, { ok: false, code: 'saves_running', detail: 'a save backup is under way' });
       saveJob = { title_id: b.title_id, dir: b.dir, kind: b.kind, drive: b.drive, at: Date.now() };
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && p === '/api/saves/restore') {
+      const b = JSON.parse(chunks || '{}');
+      const m = /^(PPSA\d{5})_(.+)_10000001_/.exec(b.name || '');
+      if (!m) return json(res, 409, { ok: false, code: 'other_slot', detail: 'this backup is of another save' });
+      if (saveJob) return json(res, 409, { ok: false, code: 'saves_running', detail: 'a save backup is under way' });
+      saveJob = { title_id: m[1], dir: m[2], kind: 'restore', drive: b.drive, at: Date.now() };
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/saves/cancel') {
