@@ -20,6 +20,7 @@ mod launch;
 mod net;
 mod p5z;
 mod receive;
+mod saves;
 mod recommended;
 mod register;
 mod scan;
@@ -1130,6 +1131,7 @@ fn main() {
     receive::init(state.clone());
     // Copies of a .p5z to another drive (src/copy.rs): what one cut short by a crash left goes now.
     copy::init(state.clone());
+    saves::init(state.clone());
     let st = state.settings.lock().unwrap().clone();
     // Not gated on inject_ampr: pkg games get the ampr dir regardless.
     if st.ampr_auto_update {

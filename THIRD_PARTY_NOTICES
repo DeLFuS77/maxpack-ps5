@@ -13,6 +13,9 @@ below, whose terms require these notices to accompany binary distributions.
   src/sm_mount_device.c through Kraken Mount v0.4.2, and MaxPack recognises its image mounts by its
   mount-point names: GPL-3.0 (MaxPack's licence; text in LICENSE).
   Source: https://github.com/drakmor/ShadowMountPlus
+- Playstation-5-Save-Mounter by n0llptr: the save mount of ps5/saves.c (the sealed key at 0x800 unwrapped by
+  /dev/pfsmgr, sceFsMountSaveData with the "system" budget) follows its mounter_payload/main.c. GPL-3.0.
+  Source: https://github.com/n0llptr/Playstation-5-Save-Mounter
 - ps5-dump-forge by quer3q: crates/kraken-mount-pkg/src/decoder is a port of the Kraken decoder it
   vendors (kraken.rs, kraken/huff.rs, kraken_image.rs), and the self copy, tile and toasts follow
   it: GPL-3.0-or-later (text in LICENSE).

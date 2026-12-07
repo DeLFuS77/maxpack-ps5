@@ -1,0 +1,173 @@
+/* src/saves.rs's side of a save image and of savedata.db (DESIGN.md "Saves").
+ * Only ever called on a COPY of a save image (made by src/saves.rs under /data/maxpack/saves/.work/) and on a copy of
+ * savedata.db: the user's own savedata folders are never mounted or written here.
+ *
+ * The mount sequence (the sealed key at 0x800 unwrapped by /dev/pfsmgr ioctl 0xC0845302, sceFsMountSaveData with the
+ * budget "system") follows n0llptr's Playstation-5-Save-Mounter, mounter_payload/main.c (GPL-3.0; THIRD_PARTY_NOTICES).
+ * Checked on 13.60 with the payload's own credentials (no authid change needed). */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "sqlite3.h"
+
+typedef struct { uint8_t reserved; const char *budgetid; } mount_opt;
+typedef struct { uint8_t dummy; } umount_opt;
+int sceFsInitMountSaveDataOpt(mount_opt *opt);
+int sceFsMountSaveData(mount_opt *opt, const char *path, const char *mount, uint8_t *key);
+int sceFsInitUmountSaveDataOpt(umount_opt *opt);
+int sceFsUmountSaveData(umount_opt *opt, const char *mount, int handle, int ignore);
+
+/* Unmounts `mnt` (forced if the plain unmount fails) and removes the directory. 0, or the system's negative code. */
+int mp_saves_umount(const char *mnt) {
+    umount_opt o;
+    memset(&o, 0, sizeof o);
+    sceFsInitUmountSaveDataOpt(&o);
+    int r = sceFsUmountSaveData(&o, mnt, 0, 0);
+    if (r < 0)
+        r = sceFsUmountSaveData(&o, mnt, 0, 1);
+    rmdir(mnt);
+    return r < 0 ? r : 0;
+}
+
+/* Mounts the PS5 save image `img` at `mnt` (made if missing; whatever was left mounted there is taken down first).
+ * 0 on success; -errno for the file or the key, or the system's negative code of the mount. */
+int mp_saves_mount(const char *img, const char *mnt) {
+    uint8_t *data = calloc(1, 0x100);
+    if (!data)
+        return -ENOMEM;
+    int fd = open(img, O_RDONLY);
+    if (fd < 0) {
+        int e = errno;
+        free(data);
+        return -e;
+    }
+    ssize_t n = pread(fd, data, 0x60, 0x800);
+    int e = errno;
+    close(fd);
+    if (n != 0x60) {
+        free(data);
+        return n < 0 ? -e : -EIO;
+    }
+    int pm = open("/dev/pfsmgr", O_RDWR);
+    if (pm < 0) {
+        e = errno;
+        free(data);
+        return -e;
+    }
+    int ir = ioctl(pm, 0xC0845302, data);
+    e = errno;
+    close(pm);
+    if (ir < 0) {
+        free(data);
+        return -e;
+    }
+    uint8_t key[32];
+    memcpy(key, data + 0x60, sizeof key);
+    free(data);
+
+    char parent[256];
+    snprintf(parent, sizeof parent, "%s", mnt);
+    char *slash = strrchr(parent, '/');
+    if (slash && slash != parent) {
+        *slash = '\0';
+        mkdir(parent, 0777);
+    }
+    umount_opt u;
+    memset(&u, 0, sizeof u);
+    sceFsInitUmountSaveDataOpt(&u);
+    sceFsUmountSaveData(&u, mnt, 0, 1);
+    mkdir(mnt, 0777);
+    mount_opt o;
+    memset(&o, 0, sizeof o);
+    sceFsInitMountSaveDataOpt(&o);
+    o.budgetid = "system";
+    int r = sceFsMountSaveData(&o, img, mnt, key);
+    memset(key, 0, sizeof key);
+    if (r < 0) {
+        rmdir(mnt);
+        return r;
+    }
+    return 0;
+}
+
+/* Appends `s` to out as a JSON string. 0, or -1 when out is full. */
+static int put(char *out, size_t cap, size_t *len, const char *s, int quote) {
+    char b[8];
+    if (quote && *len + 1 < cap)
+        out[(*len)++] = '"';
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        const char *piece = b;
+        if (quote && (c == '"' || c == '\\')) { b[0] = '\\'; b[1] = (char)c; b[2] = 0; }
+        else if (quote && c < 0x20) snprintf(b, sizeof b, "\\u%04x", c);
+        else { b[0] = (char)c; b[1] = 0; }
+        size_t n = strlen(piece);
+        if (*len + n + 2 >= cap)
+            return -1;
+        memcpy(out + *len, piece, n);
+        *len += n;
+    }
+    if (quote) {
+        if (*len + 2 >= cap)
+            return -1;
+        out[(*len)++] = '"';
+    }
+    out[*len] = 0;
+    return 0;
+}
+
+/* Every row of savedata's `savedata` table in the copy `db_copy` (opened read-only and immutable), as a JSON array of
+ * objects: integers as numbers, text as strings, NULL and blobs left out. The number of rows, or -1 (message in out
+ * when it fits), or -2 when out is too small. */
+int mp_saves_db_rows(const char *db_copy, char *out, size_t cap) {
+    if (cap < 64)
+        return -2;
+    out[0] = 0;
+    char uri[512];
+    snprintf(uri, sizeof uri, "file:%s?immutable=1", db_copy);
+    sqlite3 *db = NULL;
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, NULL) != SQLITE_OK ||
+        sqlite3_prepare_v2(db, "SELECT * FROM savedata ORDER BY title_id, dir_name", -1, &st, NULL) != SQLITE_OK) {
+        snprintf(out, cap, "%s", db ? sqlite3_errmsg(db) : "out of memory");
+        sqlite3_finalize(st);
+        sqlite3_close(db);
+        return -1;
+    }
+    size_t len = 0;
+    int rows = 0, full = 0, rc;
+    full |= put(out, cap, &len, "[", 0);
+    while (!full && (rc = sqlite3_step(st)) == SQLITE_ROW) {
+        full |= put(out, cap, &len, rows ? ",{" : "{", 0);
+        int first = 1;
+        for (int c = 0; c < sqlite3_column_count(st) && !full; c++) {
+            int t = sqlite3_column_type(st, c);
+            if (t != SQLITE_INTEGER && t != SQLITE_TEXT)
+                continue;
+            if (!first)
+                full |= put(out, cap, &len, ",", 0);
+            first = 0;
+            full |= put(out, cap, &len, sqlite3_column_name(st, c), 1);
+            full |= put(out, cap, &len, ":", 0);
+            if (t == SQLITE_INTEGER) {
+                char num[32];
+                snprintf(num, sizeof num, "%lld", (long long)sqlite3_column_int64(st, c));
+                full |= put(out, cap, &len, num, 0);
+            } else {
+                full |= put(out, cap, &len, (const char *)sqlite3_column_text(st, c), 1);
+            }
+        }
+        full |= put(out, cap, &len, "}", 0);
+        rows++;
+    }
+    full |= put(out, cap, &len, "]", 0);
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    return full ? -2 : rows;
+}

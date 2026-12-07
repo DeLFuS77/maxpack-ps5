@@ -288,6 +288,7 @@ fn rebind(state: &State) -> TcpListener {
                 crate::verify::stop();
                 crate::receive::stop();
                 crate::copy::stop();
+                crate::saves::stop();
                 crate::installer::stop();
                 std::process::exit(0)
             }
@@ -307,10 +308,12 @@ struct Reply {
     body: Vec<u8>,
     /// "no-cache" for what the browser's AppCache keeps (page, manifest, images), else "no-store".
     cache: &'static str,
+    /// A file sent as the body instead (a save backup, src/saves.rs): its path, length and download name.
+    file: Option<(std::path::PathBuf, u64, String)>,
 }
 
 fn reply(code: u16, ctype: impl Into<Cow<'static, str>>, body: impl Into<Vec<u8>>) -> Reply {
-    Reply { code, ctype: ctype.into(), body: body.into(), cache: "no-store" }
+    Reply { code, ctype: ctype.into(), body: body.into(), cache: "no-store", file: None }
 }
 
 /// For the AppCache: revalidated on every load, so a new payload's page replaces the kept one.
@@ -374,6 +377,32 @@ fn handle(state: &State, mut conn: TcpStream) -> std::io::Result<()> {
         _ => "Error",
     };
     let mut head = format!("HTTP/1.1 {} {reason}\r\nConnection: close\r\n", r.code);
+    if let Some((path, len, name)) = &r.file {
+        // The file goes as it is read: a backup may be larger than memory. Opened before the head, so a file gone
+        // meanwhile is still a 404.
+        let mut f = match fs::File::open(path) {
+            Ok(f) => f,
+            Err(e) => {
+                log!("web: send {}: {e}", path.display());
+                conn.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")?;
+                return conn.flush();
+            }
+        };
+        head += &format!("Content-Type: {}\r\nContent-Length: {len}\r\nContent-Disposition: attachment; filename=\"{name}\"\r\n", r.ctype);
+        head += &format!("Cache-Control: {}\r\n\r\n", r.cache);
+        conn.write_all(head.as_bytes())?;
+        let mut buf = vec![0u8; 1 << 20];
+        let mut left = *len;
+        while left > 0 {
+            let n = f.read(&mut buf[..left.min(1 << 20) as usize])?;
+            if n == 0 {
+                break;
+            }
+            conn.write_all(&buf[..n])?;
+            left -= n as u64;
+        }
+        return conn.flush();
+    }
     if r.code != 204 {
         head += &format!("Content-Type: {}\r\nContent-Length: {}\r\n", r.ctype, r.body.len());
     }
@@ -511,6 +540,28 @@ fn receive_reply(a: crate::receive::Answer) -> Reply {
     reply(a.status, "application/json", a.body.to_string())
 }
 
+/// `/api/saves*` (src/saves.rs; DESIGN.md "Saves"): the console's own browser, or the PC behind the receive's switch,
+/// pairing code and lockout (a save is personal: never open to the network).
+#[allow(clippy::too_many_arguments)]
+fn saves_route(state: &State, head: &str, method: &str, path: &str, query: &str, body: &[u8], loopback: bool, peer: std::net::IpAddr) -> Reply {
+    if !loopback {
+        if let Err(r) = crate::receive::gate(state, head, query, peer) {
+            return receive_reply(r.into());
+        }
+    }
+    let json_reply = |(code, v): (u16, serde_json::Value)| reply(code, "application/json", v.to_string());
+    match (method, path) {
+        ("GET", "/api/saves") => json_reply(crate::saves::list()),
+        ("POST", "/api/saves/backup") => json_reply(crate::saves::start(state, body)),
+        ("POST", "/api/saves/cancel") => json_reply(crate::saves::cancel()),
+        ("GET", "/api/saves/file") => match crate::saves::file(query) {
+            Ok((p, len, name)) => Reply { file: Some((p, len, name)), ..reply(200, "application/zip", "") },
+            Err(r) => json_reply(r),
+        },
+        _ => json_reply((404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"}))),
+    }
+}
+
 /// `/api/receive/*`, the PC's routes (src/receive.rs; DESIGN.md "Receive from the PC"): each behind the switch,
 /// the pairing code and its lockout. The data PUT never comes here: `handle` streams it.
 fn receive_route(state: &State, head: &str, method: &str, path: &str, query: &str, body: &[u8], peer: std::net::IpAddr) -> Reply {
@@ -547,6 +598,8 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
         (_, p) if p.starts_with("/api/inst/") => installer(state, head, method, target, body, loopback),
         // The PC's routes to send a .p5z here (also in installer-only mode: they mount nothing).
         (_, p) if p.starts_with("/api/receive/") => receive_route(state, head, method, path, query, body, peer),
+        // Save backups (src/saves.rs; also in installer-only mode: they mount only a copy of a save).
+        (_, p) if p == "/api/saves" || p.starts_with("/api/saves/") => saves_route(state, head, method, path, query, body, loopback, peer),
         // Install's "Copy the .p5z" (src/copy.rs; also in installer-only mode: a copy mounts nothing).
         ("POST", "/api/copy/start") => {
             let (status, v) = crate::copy::start(state, body);
@@ -631,6 +684,7 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
                 crate::verify::stop();
                 crate::receive::stop();
                 crate::copy::stop();
+                crate::saves::stop();
                 crate::installer::stop();
                 std::thread::sleep(Duration::from_millis(200));
                 std::process::exit(0)
@@ -1166,6 +1220,8 @@ fn api_state(state: &State, loopback: bool) -> Vec<u8> {
         "receive_left": crate::receive::leftovers_json(state),
         // The copies of a .p5z to another drive (src/copy.rs): the one at work, the queue, the last end.
         "copy": crate::copy::json(state),
+        // The save backup at work and the last end (src/saves.rs); never the list of saves.
+        "saves": crate::saves::json(),
         "pairing": {
             "on": settings.receive_from_pc,
             "code": (loopback && maxpack_logic::receive::valid_code(&settings.receive_code)).then_some(settings.receive_code.as_str()),
@@ -1617,6 +1673,10 @@ fn eject(state: &State, body: &[u8]) -> Reply {
     if crate::copy::uses(Path::new(&path)) {
         log!("eject {path}: refused: a .p5z is being copied from or to it");
         return reply(409, "text/plain", "a .p5z is being copied from or to this drive");
+    }
+    if crate::saves::uses(Path::new(&path)) {
+        log!("eject {path}: refused: a save backup is being written to it");
+        return reply(409, "text/plain", "a save backup is being written to this drive");
     }
     // Eject unmounts every /system_ex/app/<TID> from the drive, whoever mounted it.
     if let Err(r) = mounts_or_409(state) {
