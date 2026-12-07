@@ -326,10 +326,10 @@ mod tests {
         let (entries, zip64) = read_zip(&bytes);
         assert!(!zip64);
         assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0], ("manifest.json".to_string(), b"{\"a\":1}".to_vec(), 0o644));
+        assert_eq!(entries[0], ("manifest.json".to_string(), b"{\"a\":1}".to_vec(), 0o100_644));
         assert_eq!(entries[1].0, "files/x/y.bin");
         assert_eq!(entries[1].1, big);
-        assert_eq!(entries[1].2, 0o775);
+        assert_eq!(entries[1].2, 0o100_775);
     }
 
     /// Over the thresholds (lowered here), sizes, offsets and the count go to Zip64 and still read back.
@@ -348,6 +348,17 @@ mod tests {
             assert_eq!(name, &format!("f{i}"));
             assert_eq!(data, &vec![i as u8; 150]);
         }
+    }
+
+    /// A value equal to a limit (0xFFFFFFFF, 0xFFFF in real use) is already a Zip64 marker: it goes to Zip64 too.
+    #[test]
+    fn zip_limit_is_inclusive() {
+        let mut z = ZipWriter::with_limits(Vec::new(), 150, 1);
+        z.start_file("f", 0, 0o644).unwrap();
+        z.write_data(&[7u8; 150]).unwrap();
+        let (entries, zip64) = read_zip(&z.finish().unwrap());
+        assert!(zip64);
+        assert_eq!(entries[0].1, vec![7u8; 150]);
     }
 
     #[test]
