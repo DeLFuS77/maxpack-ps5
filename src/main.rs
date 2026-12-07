@@ -20,6 +20,7 @@ mod launch;
 mod net;
 mod p5z;
 mod receive;
+mod saves_spike;
 mod recommended;
 mod register;
 mod scan;

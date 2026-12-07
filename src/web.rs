@@ -545,6 +545,16 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
     match (method, path) {
         // The installer's routes (also in installer-only mode: never gated on the mounter state).
         (_, p) if p.starts_with("/api/inst/") => installer(state, head, method, target, body, loopback),
+        // SPIKE, not for release (src/saves_spike.rs): the console's own browser, or the PC with the pairing code.
+        ("GET", "/api/saves_spike") => {
+            if !loopback {
+                if let Err(r) = crate::receive::gate(state, head, query, peer) {
+                    return receive_reply(r.into());
+                }
+            }
+            let (code, body) = crate::saves_spike::handle(query);
+            reply(code, "application/json", body)
+        }
         // The PC's routes to send a .p5z here (also in installer-only mode: they mount nothing).
         (_, p) if p.starts_with("/api/receive/") => receive_route(state, head, method, path, query, body, peer),
         // Install's "Copy the .p5z" (src/copy.rs; also in installer-only mode: a copy mounts nothing).
