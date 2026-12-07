@@ -159,8 +159,11 @@ static int sha_file(const char *path, char out[65]) {
 /* Remove a tree we made under SPIKE (never anything else). */
 static void wipe(const char *path) {
     if (strncmp(path, SPIKE "/", sizeof(SPIKE)) != 0) return;
+    struct stat st;
+    if (lstat(path, &st) < 0) return;
+    if (!S_ISDIR(st.st_mode)) { unlink(path); return; }
     DIR *d = opendir(path);
-    if (!d) { unlink(path); return; }
+    if (!d) return;
     struct dirent *e;
     char p[1024];
     while ((e = readdir(d))) {
@@ -341,6 +344,10 @@ static int unwrap_key(const char *img, uint8_t key[32]) {
 
 static int mount_img(const char *img, uint8_t key[32]) {
     mkdir("/mnt/pfs", 0777);
+    umount_opt u;
+    memset(&u, 0, sizeof u);
+    sceFsInitUmountSaveDataOpt(&u);
+    if (sceFsUmountSaveData(&u, MNT, 0, 1) >= 0) say("a mount left at " MNT " was taken down");
     mkdir(MNT, 0777);
     mount_opt o;
     memset(&o, 0, sizeof o);
@@ -446,15 +453,31 @@ static int step_db(const char *uid, const char *tid) {
     int rc = sqlite3_open_v2("file:" SPIKE "/savedata.db?immutable=1", &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, NULL);
     if (rc != SQLITE_OK) { say("open copy: %s", db ? sqlite3_errmsg(db) : "?"); sqlite3_close(db); return 0; }
     sql_rows(db, "SELECT type, name FROM sqlite_master", NULL);
-    sql_rows(db, "SELECT name, type FROM pragma_table_info('savedata')", NULL);
+    int cols = sql_rows(db, "SELECT name, type FROM pragma_table_info('savedata')", NULL);
     int n = sql_rows(db, "SELECT * FROM savedata WHERE title_id = ?1", tid);
+    say("%d rows for %s", n, tid);
     sql_rows(db, "SELECT title_id, dir_name, is_broken FROM savedata WHERE is_broken != 0", NULL);
     sqlite3_close(db);
-    return n > 0;
+    return cols > 0;
 }
 
 static void image_path(char *out, size_t cap, const char *uid, const char *tid, const char *dir) {
     snprintf(out, cap, "/user/home/%s/savedata_prospero/%s/sdimg_%s", uid, tid, dir);
+}
+
+/* Steps 5 and 6 work on what step 4 left (test.img, files/): only for the same save. */
+static void mark_source(const char *uid, const char *tid, const char *dir) {
+    int fd = open(SPIKE "/test.src", O_CREAT | O_WRONLY | O_TRUNC, 0644);
+    if (fd >= 0) { dprintf(fd, "%s %s %s", uid, tid, dir); close(fd); }
+}
+
+static int same_source(const char *uid, const char *tid, const char *dir) {
+    char want[160], have[160] = "";
+    snprintf(want, sizeof want, "%s %s %s", uid, tid, dir);
+    int fd = open(SPIKE "/test.src", O_RDONLY);
+    if (fd >= 0) { (void)!read(fd, have, sizeof have - 1); close(fd); }
+    if (strcmp(want, have)) { say("step 4 copied '%s', not '%s': run step 4 for this save first", have, want); return 0; }
+    return 1;
 }
 
 static int step_mount_copy(const char *uid, const char *tid, const char *dir) {
@@ -462,6 +485,7 @@ static int step_mount_copy(const char *uid, const char *tid, const char *dir) {
     image_path(img, sizeof img, uid, tid, dir);
     struct stat st;
     if (stat(img, &st) < 0) { say("stat %s: errno %d", img, errno); return 0; }
+    unlink(SPIKE "/test.src");
     char sha[65] = "";
     sha_file(img, sha);
     say("original %s: %lld bytes, sha256 %s", img, (long long)st.st_size, sha);
@@ -479,10 +503,14 @@ static int step_mount_copy(const char *uid, const char *tid, const char *dir) {
     sha_file(img, sha);
     say("original after: sha256 %s (must be the same as before)", sha);
     say("%d files, %d problems", files, bad);
+    if (files > 0 && !bad) mark_source(uid, tid, dir);
     return files > 0 && !bad;
 }
 
 static int step_param(const char *uid, const char *tid, const char *dir) {
+    if (!same_source(uid, tid, dir)) return 0;
+    unlink(SPIKE "/ps5param.bin");
+    unlink(SPIKE "/ps5param.cmd");
     static uint8_t blob[BLOB_BYTES];
     char path[512], dev[64] = "";
     unsigned cmd = param_io(SPIKE "/test.img", blob, 0, 0, dev, sizeof dev);
@@ -513,6 +541,7 @@ static int step_param(const char *uid, const char *tid, const char *dir) {
 }
 
 static int step_create(const char *uid, const char *tid, const char *dir) {
+    if (!same_source(uid, tid, dir)) return 0;
     char img[512];
     image_path(img, sizeof img, uid, tid, dir);
     struct stat st;
