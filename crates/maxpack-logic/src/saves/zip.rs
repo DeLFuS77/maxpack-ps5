@@ -1,0 +1,371 @@
+//! A `.mpsave` is a plain zip: every entry stored (method 0), so any unzip opens it and nothing needs a compressor
+//! on the console. Written in one pass: an entry's size and CRC follow its data in a data descriptor (flag bit 3).
+//! Every local header and data descriptor is Zip64 (8-byte sizes) so an entry may pass 4 GiB without knowing it
+//! up front; the central directory and its end use Zip64 only when a size, an offset or the count needs it.
+use std::io::{self, Write};
+
+/// CRC-32 (IEEE, zip's), going on from `prev` (0 to begin). Table driven: a save may be hundreds of MB.
+pub fn crc32(prev: u32, data: &[u8]) -> u32 {
+    let mut c = !prev;
+    for &b in data {
+        c = CRC_TABLE[((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8);
+    }
+    !c
+}
+
+const CRC_TABLE: [u32; 256] = {
+    let mut t = [0u32; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut k = 0;
+        while k < 8 {
+            c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+            k += 1;
+        }
+        t[i] = c;
+        i += 1;
+    }
+    t
+};
+
+/// A path inside a save, made safe as a zip entry name: `/`-separated components, none empty, `.` or `..`, no NUL
+/// or backslash, 1 to 255 bytes each and 1024 in all. `None` for anything else (the entry is skipped, not renamed).
+pub fn clean_path(raw: &str) -> Option<String> {
+    if raw.is_empty() || raw.len() > 1024 || raw.contains('\0') || raw.contains('\\') {
+        return None;
+    }
+    for c in raw.split('/') {
+        if c.is_empty() || c == "." || c == ".." || c.len() > 255 {
+            return None;
+        }
+    }
+    Some(raw.to_string())
+}
+
+/// The MS-DOS time and date of a Unix time (UTC), as zip stores them; before 1980 is 1980-01-01.
+pub fn dos_time(unix: i64) -> (u16, u16) {
+    let (y, mo, d, h, mi, s) = super::civil(unix.max(315_532_800));
+    let time = (h << 11) | (mi << 5) | (s / 2);
+    let date = ((y - 1980) << 9) | (mo << 5) | d;
+    (time as u16, date as u16)
+}
+
+struct Entry {
+    name: String,
+    crc: u32,
+    size: u64,
+    offset: u64,
+    time: u16,
+    date: u16,
+    mode: u32,
+}
+
+/// A stored zip written to `w` in one pass: `start_file`, `write_data`..., `finish_file`, then `finish`.
+pub struct ZipWriter<W: Write> {
+    w: W,
+    pos: u64,
+    done: Vec<Entry>,
+    cur: Option<Entry>,
+    /// Over this a size or offset goes to Zip64 (u32::MAX; lower only in tests).
+    size_limit: u64,
+    /// Over this the count goes to Zip64 (u16::MAX; lower only in tests).
+    count_limit: usize,
+}
+
+const LOCAL: u32 = 0x0403_4b50;
+const DESCRIPTOR: u32 = 0x0807_4b50;
+const CENTRAL: u32 = 0x0201_4b50;
+const END64: u32 = 0x0606_4b50;
+const LOCATOR64: u32 = 0x0706_4b50;
+const END: u32 = 0x0605_4b50;
+/// Bit 3 (sizes in a data descriptor) and bit 11 (names in UTF-8).
+const FLAGS: u16 = 0x0808;
+/// 4.5: Zip64.
+const VERSION: u16 = 45;
+
+impl<W: Write> ZipWriter<W> {
+    pub fn new(w: W) -> Self {
+        Self::with_limits(w, u64::from(u32::MAX), usize::from(u16::MAX))
+    }
+
+    /// With lower Zip64 thresholds, so tests reach the Zip64 paths without writing 4 GiB.
+    pub fn with_limits(w: W, size_limit: u64, count_limit: usize) -> Self {
+        ZipWriter { w, pos: 0, done: Vec::new(), cur: None, size_limit, count_limit }
+    }
+
+    fn put(&mut self, b: &[u8]) -> io::Result<()> {
+        self.w.write_all(b)?;
+        self.pos += b.len() as u64;
+        Ok(())
+    }
+
+    /// Begins an entry (`path` as `clean_path` gives it; a finished entry first if one is open).
+    pub fn start_file(&mut self, path: &str, mtime_unix: i64, mode: u32) -> io::Result<()> {
+        if self.cur.is_some() {
+            self.finish_file()?;
+        }
+        let name = clean_path(path).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("bad zip path {path:?}")))?;
+        let (time, date) = dos_time(mtime_unix);
+        let mut h = Vec::with_capacity(30 + name.len() + 20);
+        h.extend_from_slice(&LOCAL.to_le_bytes());
+        h.extend_from_slice(&VERSION.to_le_bytes());
+        h.extend_from_slice(&FLAGS.to_le_bytes());
+        h.extend_from_slice(&0u16.to_le_bytes()); // stored
+        h.extend_from_slice(&time.to_le_bytes());
+        h.extend_from_slice(&date.to_le_bytes());
+        h.extend_from_slice(&0u32.to_le_bytes()); // crc: in the descriptor
+        h.extend_from_slice(&u32::MAX.to_le_bytes()); // sizes: in the Zip64 extra and the descriptor
+        h.extend_from_slice(&u32::MAX.to_le_bytes());
+        h.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        h.extend_from_slice(&20u16.to_le_bytes());
+        h.extend_from_slice(name.as_bytes());
+        h.extend_from_slice(&1u16.to_le_bytes()); // Zip64 extra: both sizes, 0 until the descriptor
+        h.extend_from_slice(&16u16.to_le_bytes());
+        h.extend_from_slice(&[0u8; 16]);
+        let offset = self.pos;
+        self.put(&h)?;
+        self.cur = Some(Entry { name, crc: 0, size: 0, offset, time, date, mode });
+        Ok(())
+    }
+
+    pub fn write_data(&mut self, data: &[u8]) -> io::Result<()> {
+        let e = self.cur.as_mut().ok_or_else(|| io::Error::other("write_data with no entry open"))?;
+        e.crc = crc32(e.crc, data);
+        e.size += data.len() as u64;
+        self.put(data)
+    }
+
+    pub fn finish_file(&mut self) -> io::Result<()> {
+        let Some(e) = self.cur.take() else { return Ok(()) };
+        let mut d = Vec::with_capacity(24);
+        d.extend_from_slice(&DESCRIPTOR.to_le_bytes());
+        d.extend_from_slice(&e.crc.to_le_bytes());
+        d.extend_from_slice(&e.size.to_le_bytes());
+        d.extend_from_slice(&e.size.to_le_bytes());
+        self.put(&d)?;
+        self.done.push(e);
+        Ok(())
+    }
+
+    /// Writes the central directory and its end; gives the writer back.
+    pub fn finish(mut self) -> io::Result<W> {
+        self.finish_file()?;
+        let cd_start = self.pos;
+        let entries = std::mem::take(&mut self.done);
+        for e in &entries {
+            let big_size = e.size > self.size_limit;
+            let big_off = e.offset > self.size_limit;
+            let mut extra = Vec::new();
+            if big_size || big_off {
+                let mut body = Vec::new();
+                if big_size {
+                    body.extend_from_slice(&e.size.to_le_bytes());
+                    body.extend_from_slice(&e.size.to_le_bytes());
+                }
+                if big_off {
+                    body.extend_from_slice(&e.offset.to_le_bytes());
+                }
+                extra.extend_from_slice(&1u16.to_le_bytes());
+                extra.extend_from_slice(&(body.len() as u16).to_le_bytes());
+                extra.extend_from_slice(&body);
+            }
+            let size32 = if big_size { u32::MAX } else { e.size as u32 };
+            let off32 = if big_off { u32::MAX } else { e.offset as u32 };
+            let mut c = Vec::with_capacity(46 + e.name.len() + extra.len());
+            c.extend_from_slice(&CENTRAL.to_le_bytes());
+            c.extend_from_slice(&((3u16 << 8) | VERSION).to_le_bytes()); // made by Unix: mode in the external attributes
+            c.extend_from_slice(&VERSION.to_le_bytes());
+            c.extend_from_slice(&FLAGS.to_le_bytes());
+            c.extend_from_slice(&0u16.to_le_bytes());
+            c.extend_from_slice(&e.time.to_le_bytes());
+            c.extend_from_slice(&e.date.to_le_bytes());
+            c.extend_from_slice(&e.crc.to_le_bytes());
+            c.extend_from_slice(&size32.to_le_bytes());
+            c.extend_from_slice(&size32.to_le_bytes());
+            c.extend_from_slice(&(e.name.len() as u16).to_le_bytes());
+            c.extend_from_slice(&(extra.len() as u16).to_le_bytes());
+            c.extend_from_slice(&0u16.to_le_bytes()); // comment
+            c.extend_from_slice(&0u16.to_le_bytes()); // disk
+            c.extend_from_slice(&0u16.to_le_bytes()); // internal attributes
+            c.extend_from_slice(&((e.mode & 0o177_777) << 16).to_le_bytes());
+            c.extend_from_slice(&off32.to_le_bytes());
+            c.extend_from_slice(e.name.as_bytes());
+            c.extend_from_slice(&extra);
+            self.put(&c)?;
+        }
+        let cd_size = self.pos - cd_start;
+        let count = entries.len();
+        let zip64 = count > self.count_limit || cd_size > self.size_limit || cd_start > self.size_limit;
+        if zip64 {
+            let end64 = self.pos;
+            let mut z = Vec::with_capacity(56 + 20);
+            z.extend_from_slice(&END64.to_le_bytes());
+            z.extend_from_slice(&44u64.to_le_bytes());
+            z.extend_from_slice(&((3u16 << 8) | VERSION).to_le_bytes());
+            z.extend_from_slice(&VERSION.to_le_bytes());
+            z.extend_from_slice(&0u32.to_le_bytes());
+            z.extend_from_slice(&0u32.to_le_bytes());
+            z.extend_from_slice(&(count as u64).to_le_bytes());
+            z.extend_from_slice(&(count as u64).to_le_bytes());
+            z.extend_from_slice(&cd_size.to_le_bytes());
+            z.extend_from_slice(&cd_start.to_le_bytes());
+            z.extend_from_slice(&LOCATOR64.to_le_bytes());
+            z.extend_from_slice(&0u32.to_le_bytes());
+            z.extend_from_slice(&end64.to_le_bytes());
+            z.extend_from_slice(&1u32.to_le_bytes());
+            self.put(&z)?;
+        }
+        let count16 = if count > self.count_limit { u16::MAX } else { count as u16 };
+        let size32 = if cd_size > self.size_limit { u32::MAX } else { cd_size as u32 };
+        let off32 = if cd_start > self.size_limit { u32::MAX } else { cd_start as u32 };
+        let mut e = Vec::with_capacity(22);
+        e.extend_from_slice(&END.to_le_bytes());
+        e.extend_from_slice(&0u16.to_le_bytes());
+        e.extend_from_slice(&0u16.to_le_bytes());
+        e.extend_from_slice(&count16.to_le_bytes());
+        e.extend_from_slice(&count16.to_le_bytes());
+        e.extend_from_slice(&size32.to_le_bytes());
+        e.extend_from_slice(&off32.to_le_bytes());
+        e.extend_from_slice(&0u16.to_le_bytes());
+        self.put(&e)?;
+        self.w.flush()?;
+        Ok(self.w)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn u16at(b: &[u8], o: usize) -> u16 {
+        u16::from_le_bytes([b[o], b[o + 1]])
+    }
+    fn u32at(b: &[u8], o: usize) -> u32 {
+        u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+    }
+    fn u64at(b: &[u8], o: usize) -> u64 {
+        u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
+    }
+
+    /// A minimal reader for the tests: the end (Zip64 if there), the central directory, each local entry's data;
+    /// checks signatures, names and CRCs. Gives (name, data, mode).
+    fn read_zip(z: &[u8]) -> (Vec<(String, Vec<u8>, u32)>, bool) {
+        let end = z.len() - 22;
+        assert_eq!(u32at(z, end), END);
+        let mut count = u64::from(u16at(z, end + 10));
+        let mut cd = u64::from(u32at(z, end + 16));
+        let mut zip64 = false;
+        if end >= 20 && u32at(z, end - 20) == LOCATOR64 {
+            zip64 = true;
+            let e64 = u64at(z, end - 20 + 8) as usize;
+            assert_eq!(u32at(z, e64), END64);
+            count = u64at(z, e64 + 32);
+            cd = u64at(z, e64 + 48);
+        }
+        let mut out = Vec::new();
+        let mut p = cd as usize;
+        for _ in 0..count {
+            assert_eq!(u32at(z, p), CENTRAL);
+            let crc = u32at(z, p + 16);
+            let mut size = u64::from(u32at(z, p + 24));
+            let nlen = usize::from(u16at(z, p + 28));
+            let xlen = usize::from(u16at(z, p + 30));
+            let clen = usize::from(u16at(z, p + 32));
+            let mode = u32at(z, p + 38) >> 16;
+            let mut off = u64::from(u32at(z, p + 42));
+            let name = String::from_utf8(z[p + 46..p + 46 + nlen].to_vec()).unwrap();
+            let mut x = p + 46 + nlen;
+            let xend = x + xlen;
+            while x < xend {
+                let (id, len) = (u16at(z, x), usize::from(u16at(z, x + 2)));
+                if id == 1 {
+                    let mut q = x + 4;
+                    if size == u64::from(u32::MAX) {
+                        size = u64at(z, q);
+                        q += 16;
+                    }
+                    if off == u64::from(u32::MAX) {
+                        off = u64at(z, q);
+                    }
+                }
+                x += 4 + len;
+            }
+            let l = off as usize;
+            assert_eq!(u32at(z, l), LOCAL, "local header of {name}");
+            let data_at = l + 30 + usize::from(u16at(z, l + 26)) + usize::from(u16at(z, l + 28));
+            let data = z[data_at..data_at + size as usize].to_vec();
+            assert_eq!(crc32(0, &data), crc, "crc of {name}");
+            let d = data_at + size as usize;
+            assert_eq!(u32at(z, d), DESCRIPTOR);
+            assert_eq!(u64at(z, d + 8), size);
+            out.push((name, data, mode));
+            p += 46 + nlen + xlen + clen;
+        }
+        (out, zip64)
+    }
+
+    #[test]
+    fn crc_vectors() {
+        assert_eq!(crc32(0, b"123456789"), 0xcbf4_3926);
+        assert_eq!(crc32(crc32(0, b"1234"), b"56789"), 0xcbf4_3926);
+        assert_eq!(crc32(0, b"hello"), crate::p5z::crc32(0, b"hello"));
+    }
+
+    #[test]
+    fn zip_two_files_roundtrip() {
+        let big: Vec<u8> = (0..70_000u32).map(|i| (i % 256) as u8).collect();
+        let mut z = ZipWriter::new(Vec::new());
+        z.start_file("manifest.json", 1_765_100_000, 0o644).unwrap();
+        z.write_data(b"{\"a\":1}").unwrap();
+        z.start_file("files/x/y.bin", 1_765_100_000, 0o775).unwrap();
+        for part in big.chunks(4096) {
+            z.write_data(part).unwrap();
+        }
+        let bytes = z.finish().unwrap();
+        let (entries, zip64) = read_zip(&bytes);
+        assert!(!zip64);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0], ("manifest.json".to_string(), b"{\"a\":1}".to_vec(), 0o644));
+        assert_eq!(entries[1].0, "files/x/y.bin");
+        assert_eq!(entries[1].1, big);
+        assert_eq!(entries[1].2, 0o775);
+    }
+
+    /// Over the thresholds (lowered here), sizes, offsets and the count go to Zip64 and still read back.
+    #[test]
+    fn zip_zip64_when_large() {
+        let mut z = ZipWriter::with_limits(Vec::new(), 100, 2);
+        for i in 0..3 {
+            z.start_file(&format!("f{i}"), 0, 0o644).unwrap();
+            z.write_data(&vec![i as u8; 150]).unwrap();
+        }
+        let bytes = z.finish().unwrap();
+        let (entries, zip64) = read_zip(&bytes);
+        assert!(zip64);
+        assert_eq!(entries.len(), 3);
+        for (i, (name, data, _)) in entries.iter().enumerate() {
+            assert_eq!(name, &format!("f{i}"));
+            assert_eq!(data, &vec![i as u8; 150]);
+        }
+    }
+
+    #[test]
+    fn zip_path_sanitized() {
+        for bad in ["../a", "/a", "a//b", "a\0b", "a/./b", "a\\b", ""] {
+            assert_eq!(clean_path(bad), None, "{bad:?}");
+        }
+        assert_eq!(clean_path("sce_sys/param.sfo").as_deref(), Some("sce_sys/param.sfo"));
+        let mut z = ZipWriter::new(Vec::new());
+        assert!(z.start_file("../x", 0, 0o644).is_err());
+    }
+
+    #[test]
+    fn dos_time_of_a_known_date() {
+        // 2025-12-07 09:33:20 UTC
+        let (t, d) = dos_time(1_765_100_000);
+        assert_eq!(t, (9 << 11) | (33 << 5) | 10);
+        assert_eq!(d, (45 << 9) | (12 << 5) | 7);
+        assert_eq!(dos_time(0), (0, (1 << 5) | 1));
+    }
+}
