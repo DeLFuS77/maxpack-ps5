@@ -376,6 +376,32 @@ function games() {
     kind === 'p5z' ? { path: '/mnt/ext1/homebrew/' + name + '.p5z', drive: '/mnt/ext1' } : {})) : []);
 }
 
+// ---- Saves (src/saves.rs): GET /api/saves, POST /api/saves/backup and /cancel, /api/state saves. Title ids only. ----
+let saveJob = null, saveLast = null, saveSeq = 0;
+const saveBackups = [{ name: 'PPSA00001_SAVEDATA00_10000001_20261207-101500_x.mpsave', drive: 'internal', size: 3 * MB, mtime: 1796638500 }];
+function savesState() {
+  if (saveJob && Date.now() - saveJob.at > 6000) {
+    const name = 'PPSA00001_' + saveJob.dir + '_10000001_20261207-120000_' + (saveJob.kind === 'encrypted' ? 'x' : 'o') + '.mpsave';
+    saveBackups.unshift({ name, drive: saveJob.drive, size: 3 * MB, mtime: Math.floor(Date.now() / 1000) });
+    saveLast = { end: 'done', name, size: 3 * MB, seq: ++saveSeq, title_id: saveJob.title_id, dir: saveJob.dir, kind: saveJob.kind };
+    saveJob = null;
+  }
+  const job = saveJob && Object.assign({}, saveJob, { stage: Date.now() - saveJob.at < 2000 ? 'copy_image' : 'pack',
+    done: Math.min(6 * MB, (Date.now() - saveJob.at) * MB / 1000), total: 6 * MB });
+  if (job) delete job.at;
+  return { job, last: saveLast };
+}
+function savesList() {
+  const save = (title_id, dir, extra) => Object.assign({ title_id, dir, main_title: 'Saved data', sub_title: '', size: 3 * MB,
+    mtime: 1796638000, broken: false, orphan: false, has_bu: true, account_id: '0000000000000001', ps4: false }, extra);
+  return Object.assign(savesState(), {
+    users: [{ uid: '10000001', saves: [save('PPSA00001', 'SAVEDATA00'), save('PPSA00001', 'SAVEDATA01'),
+      save('PPSA00002', 'AUTOSAVE', { main_title: 'Autosave' }), save('PPSA00003', 'SAVEDATA00', { size: null, mtime: null, broken: true, has_bu: false }),
+      save('CUSA00001', 'SAVE0', { ps4: true })] },
+      { uid: '10000002', saves: [] }],
+    backups: saveBackups, drives: ['internal', 'usb0'], errors: [] });
+}
+
 function apiState(req) {
   return {
     version, update: updateValue(), tls_check: tlsCheckValue(), busy: false, paused: runningNow().length > 0, waiting: waitingValue(), running: runningNow(),
@@ -405,6 +431,7 @@ function apiState(req) {
     verify: verifyJob,
     receive: recvState(),
     copy: copyState(),
+    saves: savesState(),
     receive_left: leftState(),
     pairing: { on: pairing.on, code: isLoopback(req) && pairing.code ? pairing.code : null, here: isLoopback(req) },
     log: ['2026-11-23 20:00:00Z [1000] web UI on port 8095', '2026-11-23 20:00:02Z [3000] installer: ready in 412 ms'],
@@ -1059,6 +1086,19 @@ http.createServer((req, res) => {
     if (req.method === 'GET' && mock.covers && /^\/(icon|pic)\/[A-Z]{4}\d{5}/.test(p))
       return send(res, 200, 'image/png', fs.readFileSync(mock.covers));
     if (req.method === 'GET' && p === '/api/state') return json(res, 200, apiState(req));
+    if (req.method === 'GET' && p === '/api/saves') return json(res, 200, savesList());
+    if (req.method === 'POST' && p === '/api/saves/backup') {
+      const b = JSON.parse(chunks || '{}');
+      if (saveJob) return json(res, 409, { ok: false, code: 'saves_running', detail: 'a save backup is under way' });
+      saveJob = { title_id: b.title_id, dir: b.dir, kind: b.kind, drive: b.drive, at: Date.now() };
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && p === '/api/saves/cancel') {
+      if (!saveJob) return json(res, 404, { ok: false, code: 'not_found', detail: 'no backup under way' });
+      saveJob = null;
+      saveLast = { end: 'cancelled', seq: ++saveSeq };
+      return json(res, 200, { ok: true });
+    }
     const rx = recvRoute(req, url, chunks, bytes);
     if (rx) return json(res, rx[0], rx[1]);
     // Settings > "Receive games from the PC" (src/receive.rs set_on, renew, cancel).
