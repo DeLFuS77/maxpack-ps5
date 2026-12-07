@@ -2,7 +2,7 @@
 //! on the console. Written in one pass: an entry's size and CRC follow its data in a data descriptor (flag bit 3).
 //! Every local header and data descriptor is Zip64 (8-byte sizes) so an entry may pass 4 GiB without knowing it
 //! up front; the central directory and its end use Zip64 only when a size, an offset or the count needs it.
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
 /// CRC-32 (IEEE, zip's), going on from `prev` (0 to begin). Table driven: a save may be hundreds of MB.
 pub fn crc32(prev: u32, data: &[u8]) -> u32 {
@@ -236,6 +236,131 @@ impl<W: Write> ZipWriter<W> {
     }
 }
 
+
+/// An entry of a stored zip, as `read_index` finds it: where its data starts and how long it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZipEntry {
+    pub name: String,
+    pub data_offset: u64,
+    pub size: u64,
+    pub crc: u32,
+}
+
+/// Most entries a `.mpsave` may have when read back.
+const MAX_ENTRIES: u64 = 100_000;
+
+fn le16(b: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes([b[o], b[o + 1]])
+}
+fn le32(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+fn le64(b: &[u8], o: usize) -> u64 {
+    u64::from_le_bytes(b[o..o + 8].try_into().unwrap_or([0; 8]))
+}
+
+fn read_at<R: Read + Seek>(r: &mut R, at: u64, len: usize) -> Result<Vec<u8>, String> {
+    let mut b = vec![0u8; len];
+    r.seek(SeekFrom::Start(at)).map_err(|e| format!("seek: {e}"))?;
+    r.read_exact(&mut b).map_err(|e| format!("read at {at}: {e}"))?;
+    Ok(b)
+}
+
+/// The entries of a stored zip of `file_len` bytes (a `.mpsave`, or any zip that stores without compressing):
+/// the end (Zip64 when there), the central directory and each local header. Refuses a compressed entry, a name
+/// `clean_path` refuses, data past the end of the file, sizes that disagree, more than 100 000 entries.
+pub fn read_index<R: Read + Seek>(r: &mut R, file_len: u64) -> Result<Vec<ZipEntry>, String> {
+    if file_len < 22 {
+        return Err("not a zip: too short".into());
+    }
+    let tail_len = file_len.min(22 + 65_535) as usize;
+    let tail_at = file_len - tail_len as u64;
+    let tail = read_at(r, tail_at, tail_len)?;
+    let end = (0..=tail_len - 22).rev().find(|&i| le32(&tail, i) == END).ok_or("not a zip: no end record")?;
+    let mut count = u64::from(le16(&tail, end + 10));
+    let mut cd_size = u64::from(le32(&tail, end + 12));
+    let mut cd_off = u64::from(le32(&tail, end + 16));
+    if end >= 20 && le32(&tail, end - 20) == LOCATOR64 {
+        let e64 = le64(&tail, end - 20 + 8);
+        if e64 > file_len.saturating_sub(56) {
+            return Err("bad Zip64 locator".into());
+        }
+        let z = read_at(r, e64, 56)?;
+        if le32(&z, 0) != END64 {
+            return Err("bad Zip64 end record".into());
+        }
+        count = le64(&z, 32);
+        cd_size = le64(&z, 40);
+        cd_off = le64(&z, 48);
+    }
+    if count > MAX_ENTRIES {
+        return Err(format!("too many entries ({count})"));
+    }
+    if cd_off.checked_add(cd_size).is_none_or(|e| e > file_len) || cd_size > 64 << 20 {
+        return Err("the central directory is outside the file".into());
+    }
+    let cd = read_at(r, cd_off, cd_size as usize)?;
+    let mut out = Vec::with_capacity(count as usize);
+    let mut p = 0usize;
+    for _ in 0..count {
+        if p + 46 > cd.len() || le32(&cd, p) != CENTRAL {
+            return Err("bad central directory entry".into());
+        }
+        if le16(&cd, p + 10) != 0 {
+            return Err("a compressed entry (a .mpsave stores only)".into());
+        }
+        let crc = le32(&cd, p + 16);
+        let mut comp = u64::from(le32(&cd, p + 20));
+        let mut size = u64::from(le32(&cd, p + 24));
+        let (nlen, xlen, clen) = (usize::from(le16(&cd, p + 28)), usize::from(le16(&cd, p + 30)), usize::from(le16(&cd, p + 32)));
+        let mut off = u64::from(le32(&cd, p + 42));
+        let next = p + 46 + nlen + xlen + clen;
+        if next > cd.len() {
+            return Err("bad central directory entry".into());
+        }
+        let raw = std::str::from_utf8(&cd[p + 46..p + 46 + nlen]).map_err(|_| "an entry name is not UTF-8".to_string())?;
+        let name = clean_path(raw).ok_or_else(|| format!("unsafe entry name {raw:?}"))?;
+        let mut x = p + 46 + nlen;
+        while x + 4 <= p + 46 + nlen + xlen {
+            let (id, len) = (le16(&cd, x), usize::from(le16(&cd, x + 2)));
+            if x + 4 + len > p + 46 + nlen + xlen {
+                return Err("bad extra field".into());
+            }
+            if id == 1 {
+                let mut q = x + 4;
+                let end_x = x + 4 + len;
+                for v in [&mut size, &mut comp, &mut off] {
+                    if *v == u64::from(u32::MAX) {
+                        if q + 8 > end_x {
+                            return Err("bad Zip64 extra field".into());
+                        }
+                        *v = le64(&cd, q);
+                        q += 8;
+                    }
+                }
+            }
+            x += 4 + len;
+        }
+        if comp != size {
+            return Err(format!("{name}: stored sizes differ"));
+        }
+        if off > file_len.saturating_sub(30) {
+            return Err(format!("{name}: its header is outside the file"));
+        }
+        let l = read_at(r, off, 30)?;
+        if le32(&l, 0) != LOCAL {
+            return Err(format!("{name}: bad local header"));
+        }
+        let data_offset = off + 30 + u64::from(le16(&l, 26)) + u64::from(le16(&l, 28));
+        if data_offset.checked_add(size).is_none_or(|e| e > file_len) {
+            return Err(format!("{name}: its data is outside the file"));
+        }
+        out.push(ZipEntry { name, data_offset, size, crc });
+        p = next;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +430,68 @@ mod tests {
             p += 46 + nlen + xlen + clen;
         }
         (out, zip64)
+    }
+
+    fn index(z: &[u8]) -> Result<Vec<ZipEntry>, String> {
+        read_index(&mut std::io::Cursor::new(z), z.len() as u64)
+    }
+
+    fn three(limits: Option<(u64, usize)>) -> Vec<u8> {
+        let mut z = match limits {
+            Some((s, c)) => ZipWriter::with_limits(Vec::new(), s, c),
+            None => ZipWriter::new(Vec::new()),
+        };
+        for (i, n) in ["a.bin", "dir/b.bin", "manifest.json"].iter().enumerate() {
+            z.start_file(n, 0, 0o644).unwrap();
+            z.write_data(&vec![i as u8 + 1; 150 + i]).unwrap();
+        }
+        z.finish().unwrap()
+    }
+
+    #[test]
+    fn read_index_roundtrip() {
+        for limits in [None, Some((100, 2))] {
+            let z = three(limits);
+            let e = index(&z).unwrap();
+            assert_eq!(e.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["a.bin", "dir/b.bin", "manifest.json"]);
+            for (i, x) in e.iter().enumerate() {
+                let data = &z[x.data_offset as usize..(x.data_offset + x.size) as usize];
+                assert_eq!(data, vec![i as u8 + 1; 150 + i].as_slice(), "{limits:?} {}", x.name);
+                assert_eq!(crc32(0, data), x.crc);
+            }
+        }
+    }
+
+    #[test]
+    fn read_index_zip64() {
+        let z = three(Some((100, 2)));
+        assert!(read_zip(&z).1, "the writer went to Zip64");
+        assert_eq!(index(&z).unwrap().len(), 3);
+    }
+
+    /// The last copy of a name is the central directory's.
+    fn patch_last(z: &mut [u8], from: &[u8], to: &[u8]) {
+        let at = z.windows(from.len()).rposition(|w| w == from).unwrap();
+        z[at..at + to.len()].copy_from_slice(to);
+    }
+
+    #[test]
+    fn read_index_rejects_bad_paths() {
+        let mut z = three(None);
+        patch_last(&mut z, b"dir/b.bin", b"../xb.bin");
+        assert!(index(&z).unwrap_err().contains("unsafe"));
+    }
+
+    #[test]
+    fn read_index_checks_bounds() {
+        let z = three(None);
+        assert!(index(&z[..z.len() - 5]).is_err(), "truncated");
+        assert!(index(&z[..10]).is_err(), "far too short");
+        // The central directory's sizes of the first entry made huge.
+        let mut big = z.clone();
+        let cd = big.windows(4).position(|w| w == CENTRAL.to_le_bytes()).unwrap();
+        big[cd + 20..cd + 28].copy_from_slice(&[0xff, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff, 0x7f]);
+        assert!(index(&big).unwrap_err().contains("outside"));
     }
 
     #[test]

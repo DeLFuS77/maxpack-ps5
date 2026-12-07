@@ -301,9 +301,120 @@ pub fn sfo_account_id(fields: &[(String, SfoValue)]) -> Option<u64> {
     })
 }
 
+/// What a restore needs from a backup's `manifest.json`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadManifest {
+    pub kind: Kind,
+    pub title_id: String,
+    pub dir_name: String,
+    pub uid: u32,
+    pub console: String,
+    /// (path in the zip, size, mode, sha256).
+    pub files: Vec<(String, u64, u32, String)>,
+}
+
+/// Reads a `manifest.json` of format 1.
+pub fn parse_manifest(bytes: &[u8]) -> Result<ReadManifest, String> {
+    let v: Value = serde_json::from_slice(bytes).map_err(|e| format!("manifest.json: {e}"))?;
+    if v["format"].as_u64() != Some(1) {
+        return Err("manifest.json: not format 1".into());
+    }
+    let s = |k: &str| v[k].as_str().map(str::to_string).ok_or_else(|| format!("manifest.json: no {k}"));
+    let kind = Kind::parse(&s("kind")?).ok_or("manifest.json: bad kind")?;
+    let (title_id, dir_name) = (s("title_id")?, s("dir_name")?);
+    if !valid_title_id(&title_id) || !valid_dir(&dir_name) {
+        return Err("manifest.json: bad title_id or dir_name".into());
+    }
+    let uid_s = s("uid")?;
+    let uid = u32::from_str_radix(&uid_s, 16).ok().filter(|_| uid_s.len() == 8).ok_or("manifest.json: bad uid")?;
+    let console = v["console"].as_str().unwrap_or("").to_string();
+    let mut files = Vec::new();
+    for f in v["files"].as_array().ok_or("manifest.json: no files")? {
+        let path = f["path"].as_str().and_then(zip::clean_path).ok_or("manifest.json: a bad file path")?;
+        let size = f["size"].as_u64().ok_or("manifest.json: a file without size")?;
+        let mode = f["mode"].as_u64().unwrap_or(0o644) as u32;
+        let sha = f["sha256"].as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or("manifest.json: a file without sha256")?.to_ascii_lowercase();
+        files.push((path, size, mode, sha));
+    }
+    Ok(ReadManifest { kind, title_id, dir_name, uid, console, files })
+}
+
+/// Why a backup does not go back to the slot asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RestoreRefusal {
+    /// Another user's, title's or save's backup.
+    OtherSlot,
+    /// An exact backup made on another console (its key is that console's).
+    OtherConsole,
+}
+
+impl RestoreRefusal {
+    pub fn code(&self) -> &'static str {
+        match self {
+            RestoreRefusal::OtherSlot => "other_slot",
+            RestoreRefusal::OtherConsole => "other_console",
+        }
+    }
+}
+
+/// A backup goes back only to its own slot (user, title, save); an exact one only on the console that made it
+/// (an open one's files go into this console's own image of the slot).
+pub fn check_restore(m: &ReadManifest, uid: u32, title_id: &str, dir: &str, this_console: &str) -> Result<(), RestoreRefusal> {
+    if m.uid != uid || m.title_id != title_id || m.dir_name != dir {
+        return Err(RestoreRefusal::OtherSlot);
+    }
+    if m.kind == Kind::Encrypted && (m.console.is_empty() || m.console != this_console) {
+        return Err(RestoreRefusal::OtherConsole);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample(kind: Kind) -> Manifest {
+        Manifest {
+            kind,
+            title_id: "PPSA01325".into(),
+            dir_name: "sce_sdmemory".into(),
+            uid: 0x11dc_f0c6,
+            account_id: Some(1),
+            db_row: None,
+            fw: "13.60".into(),
+            console: "c0ffee".into(),
+            created: 0,
+            maxpack: "1.5.0".into(),
+            files: vec![FileMeta { path: "files/memory.dat".into(), size: 5, mode: 0o775, uid: 0, gid: 0, sha256: "ab".repeat(32) }],
+            skipped: vec![],
+        }
+    }
+
+    #[test]
+    fn manifest_roundtrip() {
+        let bytes = serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap();
+        let m = parse_manifest(&bytes).unwrap();
+        assert_eq!((m.kind, m.title_id.as_str(), m.dir_name.as_str(), m.uid, m.console.as_str()),
+            (Kind::Decrypted, "PPSA01325", "sce_sdmemory", 0x11dc_f0c6, "c0ffee"));
+        assert_eq!(m.files, vec![("files/memory.dat".to_string(), 5, 0o775, "ab".repeat(32))]);
+        assert!(parse_manifest(b"{\"format\":2}").is_err());
+        let mut bad = manifest_json(&sample(Kind::Decrypted));
+        bad["files"][0]["path"] = json!("../x");
+        assert!(parse_manifest(&serde_json::to_vec(&bad).unwrap()).is_err());
+    }
+
+    #[test]
+    fn restore_checks() {
+        let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
+        let exact = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap();
+        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "c0ffee"), Ok(()));
+        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other"), Err(RestoreRefusal::OtherConsole));
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other"), Ok(()));
+        for (uid, t, d) in [(1, "PPSA01325", "sce_sdmemory"), (0x11dc_f0c6, "PPSA01326", "sce_sdmemory"), (0x11dc_f0c6, "PPSA01325", "x")] {
+            assert_eq!(check_restore(&open, uid, t, d, "c0ffee"), Err(RestoreRefusal::OtherSlot));
+        }
+    }
 
     #[test]
     fn name_part_and_final() {
