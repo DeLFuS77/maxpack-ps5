@@ -1808,7 +1808,6 @@ var MSG = {
     savesFailed: "The backup failed: {detail}",
     savesCancelled: "Backup cancelled.",
     savesCancel: "Cancel",
-    savesDownload: "Download",
     savesPadUser: "User",
     savesErr_ps4_later: "PS4 saves cannot be backed up yet.",
     savesErr_no_such_save: "This save has no data on disk to back up.",
@@ -2231,7 +2230,6 @@ var MSG = {
     savesFailed: "Копирование не удалось: {detail}",
     savesCancelled: "Копирование отменено.",
     savesCancel: "Отмена",
-    savesDownload: "Скачать",
     savesPadUser: "Пользователь",
     savesErr_ps4_later: "Сохранения PS4 пока нельзя копировать.",
     savesErr_no_such_save: "У этого сохранения нет данных на диске для копирования.",
@@ -2645,7 +2643,6 @@ var MSG = {
     savesFailed: "备份失败：{detail}",
     savesCancelled: "备份已取消。",
     savesCancel: "取消",
-    savesDownload: "下载",
     savesPadUser: "用户",
     savesErr_ps4_later: "暂时还不能备份 PS4 存档。",
     savesErr_no_such_save: "此存档在磁盘上没有可备份的数据。",
@@ -3068,7 +3065,6 @@ var MSG = {
     savesFailed: "Die Sicherung ist fehlgeschlagen: {detail}",
     savesCancelled: "Sicherung abgebrochen.",
     savesCancel: "Abbrechen",
-    savesDownload: "Herunterladen",
     savesPadUser: "Benutzer",
     savesErr_ps4_later: "PS4-Spielstände können noch nicht gesichert werden.",
     savesErr_no_such_save: "Dieser Spielstand hat keine Daten auf dem Datenträger zum Sichern.",
@@ -3423,7 +3419,6 @@ var MSG = {
     savesFailed: "La copia ha fallado: {detail}",
     savesCancelled: "Copia cancelada.",
     savesCancel: "Cancelar",
-    savesDownload: "Descargar",
     savesPadUser: "Usuario",
     savesErr_ps4_later: "Las partidas de PS4 todavía no se pueden copiar.",
     savesErr_no_such_save: "Esta partida no tiene datos en el disco que copiar.",
@@ -3848,7 +3843,6 @@ var MSG = {
     savesFailed: "La copie a échoué : {detail}",
     savesCancelled: "Copie annulée.",
     savesCancel: "Annuler",
-    savesDownload: "Télécharger",
     savesPadUser: "Utilisateur",
     savesErr_ps4_later: "Les sauvegardes PS4 ne peuvent pas encore être copiées.",
     savesErr_no_such_save: "Cette sauvegarde n'a aucune donnée sur le disque à copier.",
@@ -4264,7 +4258,6 @@ var MSG = {
     savesFailed: "バックアップに失敗しました：{detail}",
     savesCancelled: "バックアップを取り消しました。",
     savesCancel: "キャンセル",
-    savesDownload: "ダウンロード",
     savesPadUser: "ユーザー",
     savesErr_ps4_later: "PS4 のセーブはまだバックアップできません。",
     savesErr_no_such_save: "このセーブにはバックアップできるデータがディスクにありません。",
@@ -4687,7 +4680,6 @@ var MSG = {
     savesFailed: "A cópia falhou: {detail}",
     savesCancelled: "Cópia cancelada.",
     savesCancel: "Cancelar",
-    savesDownload: "Baixar",
     savesPadUser: "Usuário",
     savesErr_ps4_later: "Os salvamentos de PS4 ainda não podem ser copiados.",
     savesErr_no_such_save: "Este salvamento não tem dados no disco para copiar.",
@@ -5111,7 +5103,6 @@ var MSG = {
     savesFailed: "La copia non è riuscita: {detail}",
     savesCancelled: "Copia annullata.",
     savesCancel: "Annulla",
-    savesDownload: "Scarica",
     savesPadUser: "Utente",
     savesErr_ps4_later: "I salvataggi PS4 non si possono ancora copiare.",
     savesErr_no_such_save: "Questo salvataggio non ha dati sul disco da copiare.",
@@ -5526,7 +5517,6 @@ var MSG = {
     savesFailed: "백업 실패: {detail}",
     savesCancelled: "백업이 취소되었습니다.",
     savesCancel: "취소",
-    savesDownload: "다운로드",
     savesPadUser: "사용자",
     savesErr_ps4_later: "PS4 세이브는 아직 백업할 수 없습니다.",
     savesErr_no_such_save: "이 세이브에는 백업할 데이터가 디스크에 없습니다.",
@@ -5948,7 +5938,6 @@ var MSG = {
     savesFailed: "فشلت النسخة: {detail}",
     savesCancelled: "أُلغيت النسخة.",
     savesCancel: "إلغاء",
-    savesDownload: "تنزيل",
     savesPadUser: "المستخدم",
     savesErr_ps4_later: "لا يمكن نسخ ملفات حفظ PS4 بعد.",
     savesErr_no_such_save: "لا توجد بيانات على القرص لنسخها في ملف الحفظ هذا.",
@@ -7936,7 +7925,7 @@ function renderPadbar() {
 }
 
 // ---- Saves (src/saves.rs): the list from GET /api/saves, a backup, its progress from /api/state saves ----
-var svData = null, svUser = '', svDrive = 'internal', svSeq = -1, svBusy = false;
+var svData = null, svUser = '', svDrive = 'internal', svSeq = -1, svBusy = false, svPending = false;
 function svDriveName(id) {
   if (id === 'internal') return t('savesConsole');
   var m = /^(usb|ext)(\d+)$/.exec(id || '');
@@ -8013,7 +8002,7 @@ function renderSaves() {
         var b = el('button', null, t(k[1]));
         b.type = 'button';
         b.title = t(k[2]);
-        b.disabled = !!job;
+        b.disabled = !!job || svPending;
         b.addEventListener('click', function () { svBackup(s, k[0]); });
         btns.appendChild(b);
       });
@@ -8028,15 +8017,16 @@ function renderSaves() {
     var row = el('div', 'sv-item'), main = el('div', 'sv-main');
     main.appendChild(el('div', 'sv-name', b.name));
     main.appendChild(el('div', 'sv-meta', [fmtSize(b.size), svDriveName(b.drive), svDate(b.mtime)].join(' · ')));
+    // No download link: the console's browser keeps no files, and a PC's browser cannot send the pairing code
+    // (MaxPack on the PC downloads them through /api/saves/file; those on a USB drive can be copied as they are).
     row.appendChild(main);
-    var a = el('a', 'button', t('savesDownload'));
-    a.href = '/api/saves/file?drive=' + encodeURIComponent(b.drive) + '&name=' + encodeURIComponent(b.name);
-    a.setAttribute('download', b.name);
-    row.appendChild(a);
     bl.appendChild(row);
   });
 }
 async function svBackup(s, kind) {
+  if (svPending) return;
+  svPending = true;
+  renderSaves();
   try {
     var r = await fetch('/api/saves/backup', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ uid: svUser, title_id: s.title_id, dir: s.dir, kind: kind, drive: svDrive }) });
@@ -8045,6 +8035,8 @@ async function svBackup(s, kind) {
     if (j && j.ok) svShow(false, null);
     else svShow(false, function () { return svErr(j && (j.code || j.error), j && j.detail); });
   } catch (e) { svShow(false, function () { return t('savesErr_net'); }); }
+  svPending = false;
+  renderSaves();
   schedule(300);
 }
 // From each /api/state: the backup at work (its bar) and, once, the end of the last one.
@@ -8058,7 +8050,8 @@ function renderSavesJob(sv) {
     setShare($('sv-job-bar'), job.total ? job.done / job.total : 0);
   }
   var seq = last ? last.seq : 0;
-  if (svSeq < 0) { svSeq = seq; return; }
+  // The first state, or MaxPack started again (its count starts over): nothing new to tell.
+  if (svSeq < 0 || seq < svSeq || !last) { svSeq = seq; return; }
   if (seq !== svSeq) {
     svSeq = seq;
     if (last.end === 'done') svShow(true, function () { return t('savesDone', { name: last.name || '' }); });

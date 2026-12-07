@@ -67,9 +67,9 @@ pub struct ZipWriter<W: Write> {
     pos: u64,
     done: Vec<Entry>,
     cur: Option<Entry>,
-    /// Over this a size or offset goes to Zip64 (u32::MAX; lower only in tests).
+    /// From this a size or offset goes to Zip64 (u32::MAX, itself the marker; lower only in tests).
     size_limit: u64,
-    /// Over this the count goes to Zip64 (u16::MAX; lower only in tests).
+    /// From this the count goes to Zip64 (u16::MAX, itself the marker; lower only in tests).
     count_limit: usize,
 }
 
@@ -154,8 +154,8 @@ impl<W: Write> ZipWriter<W> {
         let cd_start = self.pos;
         let entries = std::mem::take(&mut self.done);
         for e in &entries {
-            let big_size = e.size > self.size_limit;
-            let big_off = e.offset > self.size_limit;
+            let big_size = e.size >= self.size_limit;
+            let big_off = e.offset >= self.size_limit;
             let mut extra = Vec::new();
             if big_size || big_off {
                 let mut body = Vec::new();
@@ -188,7 +188,9 @@ impl<W: Write> ZipWriter<W> {
             c.extend_from_slice(&0u16.to_le_bytes()); // comment
             c.extend_from_slice(&0u16.to_le_bytes()); // disk
             c.extend_from_slice(&0u16.to_le_bytes()); // internal attributes
-            c.extend_from_slice(&((e.mode & 0o177_777) << 16).to_le_bytes());
+            // A regular file's type bits with its permissions (unzip and 7-Zip read them on Unix).
+            let mode = if e.mode & 0o170_000 == 0 { e.mode | 0o100_000 } else { e.mode };
+            c.extend_from_slice(&((mode & 0o177_777) << 16).to_le_bytes());
             c.extend_from_slice(&off32.to_le_bytes());
             c.extend_from_slice(e.name.as_bytes());
             c.extend_from_slice(&extra);
@@ -196,7 +198,7 @@ impl<W: Write> ZipWriter<W> {
         }
         let cd_size = self.pos - cd_start;
         let count = entries.len();
-        let zip64 = count > self.count_limit || cd_size > self.size_limit || cd_start > self.size_limit;
+        let zip64 = count >= self.count_limit || cd_size >= self.size_limit || cd_start >= self.size_limit;
         if zip64 {
             let end64 = self.pos;
             let mut z = Vec::with_capacity(56 + 20);
@@ -216,9 +218,9 @@ impl<W: Write> ZipWriter<W> {
             z.extend_from_slice(&1u32.to_le_bytes());
             self.put(&z)?;
         }
-        let count16 = if count > self.count_limit { u16::MAX } else { count as u16 };
-        let size32 = if cd_size > self.size_limit { u32::MAX } else { cd_size as u32 };
-        let off32 = if cd_start > self.size_limit { u32::MAX } else { cd_start as u32 };
+        let count16 = if count >= self.count_limit { u16::MAX } else { count as u16 };
+        let size32 = if cd_size >= self.size_limit { u32::MAX } else { cd_size as u32 };
+        let off32 = if cd_start >= self.size_limit { u32::MAX } else { cd_start as u32 };
         let mut e = Vec::with_capacity(22);
         e.extend_from_slice(&END.to_le_bytes());
         e.extend_from_slice(&0u16.to_le_bytes());
@@ -353,7 +355,8 @@ mod tests {
     /// A value equal to a limit (0xFFFFFFFF, 0xFFFF in real use) is already a Zip64 marker: it goes to Zip64 too.
     #[test]
     fn zip_limit_is_inclusive() {
-        let mut z = ZipWriter::with_limits(Vec::new(), 150, 1);
+        // One entry with a count limit of one: only an inclusive check moves the end to Zip64 (sizes stay far below).
+        let mut z = ZipWriter::with_limits(Vec::new(), 1 << 40, 1);
         z.start_file("f", 0, 0o644).unwrap();
         z.write_data(&[7u8; 150]).unwrap();
         let (entries, zip64) = read_zip(&z.finish().unwrap());

@@ -122,18 +122,16 @@ static int put(char *out, size_t cap, size_t *len, const char *s, int quote) {
     return 0;
 }
 
-/* Every row of savedata's `savedata` table in the copy `db_copy` (opened read-only and immutable), as a JSON array of
+/* Every row of savedata's `savedata` table in the copy `db_copy` (opened read-only; its copied -wal is read too), as a JSON array of
  * objects: integers as numbers, text as strings, NULL and blobs left out. The number of rows, or -1 (message in out
  * when it fits), or -2 when out is too small. */
 int mp_saves_db_rows(const char *db_copy, char *out, size_t cap) {
     if (cap < 64)
         return -2;
     out[0] = 0;
-    char uri[512];
-    snprintf(uri, sizeof uri, "file:%s?immutable=1", db_copy);
     sqlite3 *db = NULL;
     sqlite3_stmt *st = NULL;
-    if (sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, NULL) != SQLITE_OK ||
+    if (sqlite3_open_v2(db_copy, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK ||
         sqlite3_prepare_v2(db, "SELECT * FROM savedata ORDER BY title_id, dir_name", -1, &st, NULL) != SQLITE_OK) {
         snprintf(out, cap, "%s", db ? sqlite3_errmsg(db) : "out of memory");
         sqlite3_finalize(st);

@@ -1220,8 +1220,9 @@ fn api_state(state: &State, loopback: bool) -> Vec<u8> {
         "receive_left": crate::receive::leftovers_json(state),
         // The copies of a .p5z to another drive (src/copy.rs): the one at work, the queue, the last end.
         "copy": crate::copy::json(state),
-        // The save backup at work and the last end (src/saves.rs); never the list of saves.
-        "saves": crate::saves::json(),
+        // The save backup at work and the last end (src/saves.rs) for the console's own page; elsewhere only whether
+        // one runs (the rest is in /api/saves, behind the pairing code). Never the list of saves.
+        "saves": if loopback { crate::saves::json() } else { crate::saves::busy_json() },
         "pairing": {
             "on": settings.receive_from_pc,
             "code": (loopback && maxpack_logic::receive::valid_code(&settings.receive_code)).then_some(settings.receive_code.as_str()),

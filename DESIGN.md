@@ -1334,7 +1334,9 @@ Backups of the console users' PS5 saves, as `.mpsave` files. The user's savedata
 to `/data/maxpack/saves/.work/` and only that copy is mounted (ps5/saves.c: the sealed key at 0x800 unwrapped by
 `/dev/pfsmgr` ioctl 0xC0845302, `sceFsMountSaveData` with the "system" budget, after n0llptr's GPL save mounter; no
 authid change needed on 13.60). savedata.db (`/system_data/savedata_prospero/<uid>/db/user/savedata.db`, which the
-system keeps open) is read from a copy in `.work/`, opened read-only and immutable (`mp_saves_db_rows`).
+system keeps open) is read from a copy (with its `-wal` and `-shm`), opened read-only (`mp_saves_db_rows`). The list's
+copies go to `.work/list/` and a backup's to `.work/job/` (emptied by a guard on every way out), so a list never waits
+for a backup.
 - **The list** (`GET /api/saves`): the users are the `/user/home/<8 hex>` dirs; each user's saves are savedata.db's rows
   merged with the images `savedata_prospero/<TITLEID>/sdimg_<dir>` (`maxpack_logic::saves::merge`): a row with no
   image is listed with no size (a broken slot, `is_broken`/`fake_broken` → `broken`), an image with no row is `orphan`,
@@ -1345,11 +1347,16 @@ system keeps open) is read from a copy in `.work/`, opened read-only and immutab
   is: it restores only to this console and user) or `decrypted` (the files inside: for another user or console, or an
   editor). `drive` `internal` (`/data/maxpack/saves/`) or a USB/extended drive's id (`usb0`.., `ext0`..:
   `<mount>/maxpack-saves/`). Refused: 400 `bad_request`, `ps4_later`, `no_drive`; 404 `no_such_save` (no image);
-  507 `no_space` (twice the image must fit); 409 `game_running` (that title runs, or the process list cannot be read),
-  a busy job's code (Console jobs). One thread writes it: the image copied to `.work/image` (`copy_image`), for
+  507 `no_space` (/data must keep the image copy plus 256 MiB free, plus the backup when it goes there; another drive
+  the backup's size plus 16 MiB); 409 `game_running` (that title runs, or the process list cannot be read), a busy
+  job's code (Console jobs). A backup fails when the image changed while it was copied (size or mtime: its game saved
+  meanwhile), and an open one when the mounted save cannot be read or gives no file; a savedata.db that cannot be read
+  only leaves `db_row` null. One thread writes it: the image copied to `.work/image` (`copy_image`), for
   `decrypted` mounted at `/mnt/pfs/maxpack_saves` (`mount`; always taken down, also on an error or a cancel), then the
-  zip (`pack`) to `<name>.part`, synced and renamed. `/api/state` `saves.job` gives `{title_id, dir, kind, drive, stage,
-  done, total}`; `saves.last` the end `{end: done|cancelled|failed, name, size, detail, seq, ...}`.
+  zip (`pack`) to `<name>.part`, synced and renamed (a failed rename deletes the `.part`). `/api/state` `saves` gives the
+  console's own page `job` `{title_id, dir, kind, drive, stage, done, total}` and `last`, the end `{end:
+  done|cancelled|failed, name, size, skipped, detail, seq, ...}` (`seq` starts again with the payload); the network gets
+  only `{busy}`, the rest being in `/api/saves`.
 - **The file**: a stored zip (`maxpack_logic::saves::zip`, every entry method 0 with a Zip64 data descriptor; the
   central directory Zip64 only when needed), named `<TITLEID>_<dir>_<uid>_<YYYYMMDD-hhmmss>_<x|o>.mpsave` (UTC; `x`
   encrypted, `o` decrypted; never the game's name). Entries: `image/sdimg_<dir>` (encrypted) or `files/<path>` (each
@@ -1359,7 +1366,11 @@ system keeps open) is read from a copy in `.work/`, opened read-only and immutab
   `db_row`, `fw`, `console` (16 random bytes made once in `/data/maxpack/console-id`, never a serial), `created`,
   `maxpack`, `files` `[{path, size, mode, uid, gid, sha256}]`, `skipped`.
 - **Download** (`GET /api/saves/file?drive=&name=`): a finished backup's name only (`is_backup_name`), streamed with
-  `Content-Length` and `Content-Disposition` (`Reply.file`).
+  `Content-Length` and `Content-Disposition` (`Reply.file`), for MaxPack on the PC (it sends the pairing code). The page
+  has no download link: the console's browser keeps no files and a PC's browser cannot send the code.
+- **The Saves tab** (`src/ui.html`, between Install and Settings; L2/R2 step the user): the user and the drive, the
+  saves by title id with Exact copy and Open copy (not for a PS4 save or one with no image), the backups made, the job
+  bar with Cancel, and a banner with the end of the last backup.
 - **Access**: the console's own browser, or the network behind the receive's switch, pairing code and lockout
   (`receive::gate`); `/api/state` never carries the list.
 - **At start** (`saves::init`): a mount left at `/mnt/pfs/maxpack_saves` is taken down, `.work/` and every drive's

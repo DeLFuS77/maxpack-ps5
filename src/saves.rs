@@ -25,8 +25,13 @@ extern "C" {
 
 /// Where backups go on the internal drive; `<mount>/maxpack-saves` on the others.
 const HOME: &str = "/data/maxpack/saves";
-/// Copies of images and of savedata.db while a backup or a list works (emptied at start and after each use).
+/// Copies of images and of savedata.db while a backup or a list works (emptied at start and after each use): the
+/// list's in `list/`, the backup's in `job/`, so a list never waits for a backup.
 const WORK: &str = "/data/maxpack/saves/.work";
+const WORK_LIST: &str = "/data/maxpack/saves/.work/list";
+const WORK_JOB: &str = "/data/maxpack/saves/.work/job";
+/// Kept free on /data besides the image copy (the system writes saves there too).
+const DATA_MARGIN: u64 = 256 << 20;
 /// Where an image copy is mounted for an open backup.
 const MNT: &str = "/mnt/pfs/maxpack_saves";
 const CHUNK: usize = 1 << 20;
@@ -53,8 +58,8 @@ struct Saver {
 static SAVER: Mutex<Option<Saver>> = Mutex::new(None);
 static QUIT: AtomicBool = AtomicBool::new(false);
 static STATE: OnceLock<Arc<State>> = OnceLock::new();
-/// One list or backup touches WORK at a time.
-static WORK_LOCK: Mutex<()> = Mutex::new(());
+/// One list at a time in WORK_LIST (a backup has WORK_JOB to itself: one backup at a time).
+static LIST_LOCK: Mutex<()> = Mutex::new(());
 
 fn saver() -> MutexGuard<'static, Option<Saver>> {
     SAVER.lock().unwrap_or_else(|e| e.into_inner())
@@ -97,7 +102,8 @@ pub fn active() -> bool {
 
 /// A backup writes to the drive mounted at `mount` (eject refuses it).
 pub fn uses(mount: &Path) -> bool {
-    with(|s| s.cur.as_ref().is_some_and(|c| drive_dir(&c.drive).is_some_and(|d| d.starts_with(mount))))
+    let Some(drive) = with(|s| s.cur.as_ref().map(|c| c.drive.clone())) else { return false };
+    drive_dir(&drive).is_some_and(|d| d.starts_with(mount))
 }
 
 /// Before the payload quits: the backup at work stops, deletes its `.part` and takes its mount down.
@@ -116,7 +122,13 @@ pub fn stop() {
     }
 }
 
-/// `/api/state` `saves`: the backup at work and the last end (never the list: /api/state is open to the network).
+/// `/api/state` `saves` for the network: only whether a backup runs (what it is and how the last ended are in
+/// `/api/saves`, behind the pairing code).
+pub fn busy_json() -> Value {
+    json!({"busy": active()})
+}
+
+/// The backup at work and the last end: `/api/state` `saves` for the console's own page, and in `/api/saves`.
 pub fn json() -> Value {
     with(|s| {
         let job = s.cur.as_ref().map(|c| {
@@ -156,14 +168,14 @@ fn users() -> Vec<u32> {
     v
 }
 
-/// The rows of a user's savedata.db, read from a copy in WORK (the system keeps the real one open).
-fn db_rows(uid: u32) -> Result<Vec<DbRow>, String> {
+/// The rows of a user's savedata.db, read from a copy in `work` (the system keeps the real one open).
+fn db_rows(uid: u32, work: &str) -> Result<Vec<DbRow>, String> {
     let src = format!("/system_data/savedata_prospero/{uid:08x}/db/user/savedata.db");
     if !Path::new(&src).exists() {
         return Ok(Vec::new());
     }
-    fs::create_dir_all(WORK).map_err(|e| format!("{WORK}: {e}"))?;
-    let copy = format!("{WORK}/savedata-{uid:08x}.db");
+    fs::create_dir_all(work).map_err(|e| format!("{work}: {e}"))?;
+    let copy = format!("{work}/savedata-{uid:08x}.db");
     for ext in ["", "-wal", "-shm"] {
         let (s, d) = (format!("{src}{ext}"), format!("{copy}{ext}"));
         let _ = fs::remove_file(&d);
@@ -227,11 +239,11 @@ fn backups() -> Vec<Value> {
 
 /// GET /api/saves.
 pub fn list() -> (u16, Value) {
-    let _w = WORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _w = LIST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut out = Vec::new();
     let mut errors = Vec::new();
     for uid in users() {
-        let rows = db_rows(uid).unwrap_or_else(|e| {
+        let rows = db_rows(uid, WORK_LIST).unwrap_or_else(|e| {
             log!("saves: {e}");
             errors.push(e);
             Vec::new()
@@ -276,10 +288,15 @@ pub fn start(state: &State, body: &[u8]) -> (u16, Value) {
         _ => return refuse(404, "no_such_save", format!("{} is not there: this save has no image to back up", img.display())),
     };
     let Some(dest) = drive_dir(&drive) else { return refuse(400, "no_drive", format!("no drive {drive}")) };
-    let free = fs::create_dir_all(&dest).ok().and_then(|_| crate::storage::free(&dest.to_string_lossy()).ok());
-    // The work copy of the image (on /data) and the backup itself.
-    if free.is_some_and(|f| f < size.saturating_mul(2)) {
-        return refuse(507, "no_space", format!("{} needs about {} bytes free", dest.display(), size.saturating_mul(2)));
+    // The work copy of the image goes to /data (beside the system's own saves: a margin stays free), the backup to
+    // its drive (about the image's size; both on /data when it is the internal one).
+    let mount = dest.parent().filter(|_| drive != "internal").map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("/data"));
+    let data_need = size.saturating_add(DATA_MARGIN).saturating_add(if drive == "internal" { size } else { 0 });
+    if crate::storage::free("/data").is_ok_and(|f| f < data_need) {
+        return refuse(507, "no_space", format!("/data needs about {data_need} bytes free"));
+    }
+    if drive != "internal" && crate::storage::free(&mount.to_string_lossy()).is_ok_and(|f| f < size.saturating_add(16 << 20)) {
+        return refuse(507, "no_space", format!("{} needs about {size} bytes free", mount.display()));
     }
     if let Some(g) = crate::jobs::game_running(state) {
         if g.contains(&title_id) || g.starts_with("the process list") {
@@ -458,16 +475,42 @@ fn now_unix() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-fn run(job: &Job) -> Result<PathBuf, String> {
-    let _w = WORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let _ = fs::remove_dir_all(WORK);
-    fs::create_dir_all(WORK).map_err(|e| format!("{WORK}: {e}"))?;
+/// Empties WORK_JOB when it goes out of scope (an error, a cancel or the end): an image copy never stays on /data.
+struct WorkJob;
+
+impl Drop for WorkJob {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(WORK_JOB);
+    }
+}
+
+/// An image's size and mtime, to tell it did not change while it was copied.
+fn stamp(p: &Path) -> Option<(u64, i64, i64)> {
+    fs::symlink_metadata(p).ok().map(|m| (m.len(), m.mtime(), m.mtime_nsec()))
+}
+
+fn run(job: &Job) -> Result<(PathBuf, usize), String> {
+    let _ = fs::remove_dir_all(WORK_JOB);
+    let _work = WorkJob;
+    fs::create_dir_all(WORK_JOB).map_err(|e| format!("{WORK_JOB}: {e}"))?;
     fs::create_dir_all(&job.dest).map_err(|e| format!("{}: {e}", job.dest.display()))?;
-    let row = db_rows(job.uid)?.into_iter().find(|r| r.title_id == job.title_id && r.dir_name == job.dir);
-    // The image is copied first, so the hashes and the zip are of one state of it even if the system wrote meanwhile.
-    let work_img = Path::new(WORK).join("image");
+    // The row only describes the save in the manifest: a savedata.db that cannot be read does not stop the backup.
+    let row = match db_rows(job.uid, WORK_JOB) {
+        Ok(rows) => rows.into_iter().find(|r| r.title_id == job.title_id && r.dir_name == job.dir),
+        Err(e) => {
+            log!("saves: {e} (the backup goes on without its row)");
+            None
+        }
+    };
+    // The image is copied first, so the hashes and the zip are of one state of it; if it changed while it was copied
+    // (the game started and saved), the copy may mix two states: refused.
+    let work_img = Path::new(WORK_JOB).join("image");
     let total = job.size.saturating_mul(2);
+    let before = stamp(&job.img);
     let copied = copy_file(&job.img, &work_img, "copy_image", 0, total)?;
+    if before.is_none() || stamp(&job.img) != before || copied != before.map_or(0, |b| b.0) {
+        return Err("the save changed while it was copied (is its game running?); try again with the game closed".into());
+    }
     let name = logic::backup_name(&job.title_id, &job.dir, job.uid, now_unix(), job.kind);
     let part = job.dest.join(logic::part_name(&name));
     let fin = job.dest.join(&name);
@@ -489,8 +532,14 @@ fn run(job: &Job) -> Result<PathBuf, String> {
                     return Err(format!("cannot open the save (mount 0x{:08x})", r as u32));
                 }
                 let _m = Mounted;
+                if fs::read_dir(MNT).is_err() {
+                    return Err("the save was mounted but cannot be read".into());
+                }
                 let mut paths = Vec::new();
                 walk(Path::new(MNT), "", &mut paths, &mut skipped);
+                if paths.is_empty() {
+                    return Err(format!("no file could be read from the save ({} left out)", skipped.len()));
+                }
                 for p in paths {
                     files.push(add_file(&mut z, &Path::new(MNT).join(&p), &format!("files/{p}"), &mut done, total)?);
                 }
@@ -519,20 +568,23 @@ fn run(job: &Job) -> Result<PathBuf, String> {
             files,
             skipped,
         };
+        let skipped_n = m.skipped.len();
         let text = serde_json::to_vec_pretty(&logic::manifest_json(&m)).map_err(|e| e.to_string())?;
         z.start_file("manifest.json", m.created, 0o644).map_err(|e| e.to_string())?;
         z.write_data(&text).map_err(|e| format!("write the backup: {e}"))?;
         let w = z.finish().map_err(|e| format!("write the backup: {e}"))?;
         let f = w.into_inner().map_err(|e| format!("write the backup: {}", e.error()))?;
         f.sync_all().map_err(|e| format!("sync the backup: {e}"))?;
-        Ok(())
+        Ok(skipped_n)
     })();
-    let _ = fs::remove_dir_all(WORK);
     match result {
-        Ok(()) => {
-            fs::rename(&part, &fin).map_err(|e| format!("rename {}: {e}", part.display()))?;
-            Ok(fin)
-        }
+        Ok(skipped_n) => match fs::rename(&part, &fin) {
+            Ok(()) => Ok((fin, skipped_n)),
+            Err(e) => {
+                let _ = fs::remove_file(&part);
+                Err(format!("rename {}: {e}", part.display()))
+            }
+        },
         Err(e) => {
             let _ = fs::remove_file(&part);
             Err(e)
@@ -544,10 +596,10 @@ fn worker(job: Job) {
     log!("saves: {} backup of {}/{} (user {:08x}) to {}", job.kind.as_str(), job.title_id, job.dir, job.uid, job.dest.display());
     let r = run(&job);
     let end = match &r {
-        Ok(p) => {
+        Ok((p, skipped)) => {
             let size = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-            log!("saves: wrote {} ({size} bytes)", p.display());
-            json!({"end": "done", "name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "size": size})
+            log!("saves: wrote {} ({size} bytes, {skipped} path(s) left out)", p.display());
+            json!({"end": "done", "name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "size": size, "skipped": skipped})
         }
         Err(e) if e == STOPPED => {
             log!("saves: backup of {}/{} cancelled", job.title_id, job.dir);
