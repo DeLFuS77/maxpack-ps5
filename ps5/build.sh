@@ -26,6 +26,8 @@ done
 "$cc" -O2 -Wall -Wextra -Werror -I/opt/sqlite -c ps5/appdb.c -o "$out/shim/appdb.o"
 # src/saves.rs's side: mount a copy of a save image, read savedata.db (ps5/saves.c).
 "$cc" -O2 -Wall -Wextra -Werror -I/opt/sqlite -c ps5/saves.c -o "$out/shim/saves.o"
+# src/transfer.rs's side: derive a Data Transfer session key pair via /dev/ncdt (ps5/transfer.c).
+"$cc" -O2 -Wall -Wextra -Werror -c ps5/transfer.c -o "$out/shim/transfer.o"
 # The SQLite amalgamation (Dockerfile) is third-party code: no -Werror.
 "$cc" -O2 -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 \
   -c /opt/sqlite/sqlite3.c -o "$out/shim/sqlite3.o"

@@ -28,6 +28,7 @@ pub mod sha256;
 pub mod sony;
 pub mod titles;
 pub mod tls;
+pub mod transfer;
 pub mod update;
 pub mod verify;
 pub mod version;

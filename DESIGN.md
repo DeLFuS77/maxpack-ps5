@@ -1537,6 +1537,26 @@ result keeps the SHA-256 that was sent, not the one found; a file copied again (
 that no longer has it and falls back to `maxpack.sums`. It is not shown in `/api/state`. `/api/state` `games[].verified`
 is set for an image game too (looked up by the image file).
 
+## Transfer to another console (`src/transfer.rs`, `ps5/transfer.c`, `maxpack_logic::transfer`)
+A save (one backed up or edited here, cheats and all) can be sent to a retail PS5 without a jailbreak, over the retail
+console's own "Data Transfer" feature (Settings > System > System Software > Data Transfer). The MaxPack PC app poses
+as the source console and sends the saves; this jailbroken console only helps over the network, so no save ever leaves
+without passing through the owner's own hardware. The protocol was learned from earthonion's GarlicTransfer
+(garlic-worker, GPL-3.0): MaxPack's code is its own, written from the interoperability facts (ports, buffer layouts,
+ioctl numbers), with no code copied. Nothing is linked from it, so it is not in `THIRD_PARTY_NOTICES`; it is credited
+here and in the source.
+
+It is built in stages. **Stage 1 (here): the session keys.** Each TCP channel of Data Transfer opens with a 64-byte
+exchange (16 random bytes per side) and is keyed with a pair the console's `/dev/ncdt` device derives; a PC cannot
+derive it alone. `POST /api/transfer/derive?in=<64 hex>` (the two 16-byte handshake values, client then server) runs
+`ioctl 0xC04C4E03` on `/dev/ncdt` (`mp_transfer_derive`) with the credentials of `SceShellCore` (the process Sony's own
+Data Transfer runs as: `mp_transfer_shellcore_pid` finds it with `sysctl KERN_PROC`, and its authid, caps and attrs are
+borrowed and put back right after). The 40-byte result (key1 16, key2 16, nonce1 4, nonce2 4) comes back as hex, with a
+diagnosis (the pid, the device fd, the ioctl's result and errno, the status word). `GET /api/transfer/shellcore` returns
+just the pid. Both share `saves_route`'s gate (the console's own browser, or the PC behind the receive switch, pairing
+code and lockout): a save is personal and never open to the network. Later stages add exporting a save to the portable
+transfer format and the PC side that poses as the source console.
+
 ## Receive from the PC (`src/receive.rs`, `maxpack_logic::receive`)
 MaxPack on the PC sends a `.p5z` or an image (`.exfat`, `.ffpkg`, `.ffpfs`, `.ffpfsc`) with `maxpack send <game.p5z|game.exfat|game.ffpkg|game.ffpfs|game.ffpfsc> <ps5-ip> --code <6 digits> [--drive <id>]`.
 The routes are on the page's server (port 8095), as the shared contract of both sides says (v4 since 1.2.0, which

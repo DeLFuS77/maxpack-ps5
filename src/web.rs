@@ -568,6 +568,9 @@ fn saves_route(state: &State, head: &str, method: &str, path: &str, query: &str,
             Ok((p, len, name)) => Reply { file: Some((p, len, name)), ..reply(200, "application/zip", "") },
             Err(r) => json_reply(r),
         },
+        // Transfer to another console (src/transfer.rs; DESIGN.md "Transfer to another console"): same gate as a save.
+        ("POST", "/api/transfer/derive") => json_reply(crate::transfer::derive(query)),
+        ("GET", "/api/transfer/shellcore") => json_reply(crate::transfer::shellcore()),
         _ => json_reply((404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"}))),
     }
 }
@@ -609,7 +612,7 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
         // The PC's routes to send a .p5z here (also in installer-only mode: they mount nothing).
         (_, p) if p.starts_with("/api/receive/") => receive_route(state, head, method, path, query, body, peer),
         // Save backups (src/saves.rs; also in installer-only mode: they mount only a copy of a save).
-        (_, p) if p == "/api/saves" || p.starts_with("/api/saves/") => saves_route(state, head, method, path, query, body, loopback, peer),
+        (_, p) if p == "/api/saves" || p.starts_with("/api/saves/") || p.starts_with("/api/transfer/") => saves_route(state, head, method, path, query, body, loopback, peer),
         // Install's "Copy the .p5z" (src/copy.rs; also in installer-only mode: a copy mounts nothing).
         ("POST", "/api/copy/start") => {
             let (status, v) = crate::copy::start(state, body);
