@@ -24,6 +24,8 @@ below, whose terms require these notices to accompany binary distributions.
   linked with, ps5/Dockerfile and ps5/linker.sh): GPL-3.0 (its LICENSE; the same terms as MaxPack's,
   text in LICENSE).
   Corresponding Source: https://github.com/ps5-payload-dev/sdk/tree/v0.45
+  ps5/cheats.c's page-table walk follows its crt/kernel_procio.c (kernel_proc_getpaddr; John Tornblom,
+  idlesauce, sleirsgoevy), under the same licence.
 - ps5/shim/getpeereid.c, ps5/shim/lockf.c: BSD-2-Clause.
 - dlc_emu 0.3 by drakmor (vendor/dlc_emu: libSceAppContent.sprx,
   libSceNpEntitlementAccess.sprx, libSceGameUpdate.sprx), the released binaries, embedded and

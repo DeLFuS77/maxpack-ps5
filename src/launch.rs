@@ -135,7 +135,7 @@ pub fn running_names(names: &[&'static str]) -> (Vec<&'static str>, Option<io::E
 }
 
 /// The first process whose app info title id is `tid` (a game started before this watcher).
-fn find_title_pid(tid: &str) -> Option<libc::pid_t> {
+pub(crate) fn find_title_pid(tid: &str) -> Option<libc::pid_t> {
     proc_find(|pid, _| title_of(pid).as_deref() == Some(tid)).ok().flatten()
 }
 

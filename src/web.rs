@@ -572,6 +572,26 @@ fn saves_route(state: &State, head: &str, method: &str, path: &str, query: &str,
     }
 }
 
+/// `/api/cheats*` (src/cheats.rs; DESIGN.md "Live cheats"): behind the same switch, pairing code and lockout as the
+/// saves (they write into a running game), open to the console's own browser.
+#[allow(clippy::too_many_arguments)]
+fn cheats_route(state: &State, head: &str, method: &str, path: &str, query: &str, body: &[u8], loopback: bool, peer: std::net::IpAddr) -> Reply {
+    if !loopback {
+        if let Err(r) = crate::receive::gate(state, head, query, peer) {
+            return receive_reply(r.into());
+        }
+    }
+    let (code, v) = match (method, path) {
+        ("GET", "/api/cheats") => crate::cheats::list(),
+        ("GET", "/api/cheats/probe") => crate::cheats::probe(query),
+        ("POST", "/api/cheats/toggle") => crate::cheats::toggle(body),
+        ("POST", "/api/cheats/upload") => crate::cheats::upload(query, body),
+        ("POST", "/api/cheats/delete") => crate::cheats::delete(body),
+        _ => (404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"})),
+    };
+    reply(code, "application/json", v.to_string())
+}
+
 /// `/api/receive/*`, the PC's routes (src/receive.rs; DESIGN.md "Receive from the PC"): each behind the switch,
 /// the pairing code and its lockout. The data PUT never comes here: `handle` streams it.
 fn receive_route(state: &State, head: &str, method: &str, path: &str, query: &str, body: &[u8], peer: std::net::IpAddr) -> Reply {
@@ -610,6 +630,8 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
         (_, p) if p.starts_with("/api/receive/") => receive_route(state, head, method, path, query, body, peer),
         // Save backups (src/saves.rs; also in installer-only mode: they mount only a copy of a save).
         (_, p) if p == "/api/saves" || p.starts_with("/api/saves/") => saves_route(state, head, method, path, query, body, loopback, peer),
+        // Live cheats (src/cheats.rs).
+        (_, p) if p == "/api/cheats" || p.starts_with("/api/cheats/") => cheats_route(state, head, method, path, query, body, loopback, peer),
         // Install's "Copy the .p5z" (src/copy.rs; also in installer-only mode: a copy mounts nothing).
         ("POST", "/api/copy/start") => {
             let (status, v) = crate::copy::start(state, body);

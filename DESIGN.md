@@ -1433,6 +1433,31 @@ for a backup.
 - **At start** (`saves::init`): a mount left at `/mnt/pfs/maxpack_saves` is taken down, `.work/` and every drive's
   `*.mpsave.part` deleted.
 
+## Live cheats (`src/cheats.rs`, `ps5/cheats.c`, `maxpack_logic::cheats`)
+GoldHEN/etaHEN `.json` cheat files switched on and off in the running game's memory, as etaHEN's cheat menu does on
+older firmware. The files are the user's, in `/data/maxpack/cheats/` (`<TID>_<version>[_<process>].json`; nothing is
+bundled). A file fits the game running now when its title id and its version (`maxpack_logic::cheats::norm_version`:
+`1.26` = `01.026.000`) are the game's; the game's version is `contentVersion` of
+`/system_data/priv/appmeta/<TID>/param.json`, else of `/system_ex/app/<TID>/sce_sys/param.json`.
+- **Memory** (`ps5/cheats.c`): the game is never attached or stopped. An address is turned into a physical one by
+  walking the game's page tables (after the SDK's `kernel_proc_getpaddr`) and copied through the kernel's direct map,
+  so page protection plays no part. Not `kernel_proc_copyin`: it tries mdbg first, whose writes report success without
+  writing on 8.40 and later. The base of a patch's offset is the map base of the file's `process` (`eboot.bin`) by
+  `kernel_dynlib_handle` + `kernel_dynlib_mapbase_addr`; `absolute` patches use the offset as the address.
+- **The lock**: `mp_kernel_lock` (ps5/cheats.c) is held around every kernel memory call of cheats.c and around the
+  credential swaps of ps5/saves.c (the SDK's kernel R/W is not thread-safe, and mdbg swaps the payload's authid).
+- **Switching** (`maxpack_logic::cheats::plan`): every patch of the cheat is read first; on needs each to hold its
+  `expected` bytes (else `off`), off needs each to hold `on`; all already in the asked state = `already`; anything else
+  = `mismatch` and nothing is written. Each write is read back. Nothing is remembered: a game's restart starts clean.
+- **API** (behind the receive's switch, pairing code and lockout, like the saves; open to the console's own browser):
+  `GET /api/cheats` → `{game: {title_id, version, pid}|null, dir, files: [{file, matches, name, credits, error?,
+  mods?: [{name, hint, on: bool|null}]}]}` (mods only for the files that fit the running game; `on` null = neither
+  state: another version or changed by the game). `GET /api/cheats/probe?file=` (reads only) → the base and how it was
+  found, and per patch its address, the bytes by the page walk and by mdbg, `is_expected`, `is_on`.
+  `POST /api/cheats/toggle {"file", "mod": name|index, "on": bool}` → `{ok, done: "already"|"written", writes}`, or
+  409 `other_game`/`mismatch`/`no_game`. `POST /api/cheats/upload?name=<file>.json` (the file as the body; it must
+  parse) and `POST /api/cheats/delete {"file"}`.
+
 ## Copy a .p5z (`src/copy.rs`, `maxpack_logic::copy`)
 Install's "Copy the .p5z", offered when every game picked is a `.p5z` (Install already copies a folder or an image as
 it is): the same file on another drive's homebrew, played from there; with "Delete the original" (on by default in
