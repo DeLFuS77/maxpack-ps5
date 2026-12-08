@@ -23,6 +23,7 @@ mod net;
 mod p5z;
 mod receive;
 mod saves;
+mod transfer;
 mod recommended;
 mod register;
 mod scan;
