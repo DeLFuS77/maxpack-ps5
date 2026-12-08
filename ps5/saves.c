@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "sqlite3.h"
+#include <ps5/kernel.h>
 
 typedef struct { uint8_t reserved; const char *budgetid; } mount_opt;
 typedef struct { uint8_t dummy; } umount_opt;
@@ -38,7 +39,31 @@ int mp_saves_umount(const char *mnt) {
 /* Mounts the save image `img` at `mnt` (made if missing; whatever was left mounted there is taken down first). The
  * sealed key is read from `keyfile` at its start when given (a PS4 save: `<name>.bin` beside its image), else from the
  * image at 0x800 (a PS5 save). 0 on success; -errno for the file or the key, or the system's negative code. */
-int mp_saves_mount_key(const char *img, const char *keyfile, const char *mnt) {
+static int mount_once(const char *img, const char *keyfile, const char *mnt);
+
+/* As mount_once; a PS4 save (keyfile) that does not mount with the payload's own credentials is tried once more with
+ * the ones n0llptr's mounter takes (authid 0x4800000000000010, every capability), put back right after. `first` gets
+ * the first try's code (0 when it mounted). */
+int mp_saves_mount_key(const char *img, const char *keyfile, const char *mnt, int *first) {
+    int r = mount_once(img, keyfile, mnt);
+    if (first)
+        *first = r;
+    if (r == 0 || !keyfile)
+        return r;
+    pid_t pid = getpid();
+    uint64_t authid = kernel_get_ucred_authid(pid);
+    uint8_t caps[16], all[16];
+    kernel_get_ucred_caps(pid, caps);
+    memset(all, 0xff, sizeof all);
+    kernel_set_ucred_authid(pid, 0x4800000000000010ULL);
+    kernel_set_ucred_caps(pid, all);
+    r = mount_once(img, keyfile, mnt);
+    kernel_set_ucred_authid(pid, authid);
+    kernel_set_ucred_caps(pid, caps);
+    return r;
+}
+
+static int mount_once(const char *img, const char *keyfile, const char *mnt) {
     uint8_t *data = calloc(1, 0x100);
     if (!data)
         return -ENOMEM;
@@ -99,7 +124,7 @@ int mp_saves_mount_key(const char *img, const char *keyfile, const char *mnt) {
 
 /* A PS5 save image: its key is in it. */
 int mp_saves_mount(const char *img, const char *mnt) {
-    return mp_saves_mount_key(img, NULL, mnt);
+    return mp_saves_mount_key(img, NULL, mnt, NULL);
 }
 
 /* Appends `s` to out as a JSON string. 0, or -1 when out is full. */

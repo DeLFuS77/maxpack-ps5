@@ -19,7 +19,7 @@ use std::time::Duration;
 
 extern "C" {
     fn mp_saves_mount(img: *const c_char, mnt: *const c_char) -> c_int;
-    fn mp_saves_mount_key(img: *const c_char, keyfile: *const c_char, mnt: *const c_char) -> c_int;
+    fn mp_saves_mount_key(img: *const c_char, keyfile: *const c_char, mnt: *const c_char, first: *mut c_int) -> c_int;
     fn mp_saves_umount(mnt: *const c_char) -> c_int;
     fn mp_saves_db_rows(db_copy: *const c_char, out: *mut c_char, cap: usize) -> c_int;
 }
@@ -296,7 +296,12 @@ fn mount(img: &Path, key: Option<&Path>) -> c_int {
     match key {
         Some(k) => {
             let k = cstr(&k.to_string_lossy());
-            unsafe { mp_saves_mount_key(i.as_ptr(), k.as_ptr(), m.as_ptr()) }
+            let mut first: c_int = 0;
+            let r = unsafe { mp_saves_mount_key(i.as_ptr(), k.as_ptr(), m.as_ptr(), &mut first) };
+            if first != 0 {
+                log!("saves: mount {} with its key: 0x{:08x}; with more credentials: 0x{:08x}", img.display(), first as u32, r as u32);
+            }
+            r
         }
         None => unsafe { mp_saves_mount(i.as_ptr(), m.as_ptr()) },
     }
@@ -626,7 +631,10 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
     };
     // The image is copied first, so the hashes and the zip are of one state of it; if it changed while it was copied
     // (the game started and saved), the copy may mix two states: refused.
-    let work_img = Path::new(WORK_JOB).join("image");
+    // named as the slot's own (`<title>/sdimg_<dir>`, the key `<dir>.bin` beside it), as a PS4 save is
+    let work_dir = Path::new(WORK_JOB).join(&job.title_id);
+    fs::create_dir_all(&work_dir).map_err(|e| format!("{}: {e}", work_dir.display()))?;
+    let work_img = work_dir.join(format!("sdimg_{}", job.dir));
     let total = job.size.saturating_mul(2);
     let before = stamp(&job.img);
     let key_before = job.key.as_ref().map(|k| stamp(k));
@@ -634,7 +642,7 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
     // A PS4 save's key goes with its image (the same state of both)
     let work_key = match &job.key {
         Some(k) => {
-            let to = Path::new(WORK_JOB).join("key.bin");
+            let to = work_dir.join(logic::key_name(&job.dir));
             fs::copy(k, &to).map_err(|e| format!("{}: {e}", k.display()))?;
             Some(to)
         }
@@ -1065,7 +1073,9 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
     let _ = fs::remove_dir_all(WORK_JOB);
     let _work = WorkJob;
     fs::create_dir_all(WORK_JOB).map_err(|e| format!("{WORK_JOB}: {e}"))?;
-    let new = Path::new(WORK_JOB).join("new");
+    let new_dir = Path::new(WORK_JOB).join(&job.title_id);
+    fs::create_dir_all(&new_dir).map_err(|e| format!("{}: {e}", new_dir.display()))?;
+    let new = new_dir.join(format!("sdimg_{}", job.dir));
     let new_sha = build_image(job, &new)?;
     // 3. Beside the slot, then over it in one rename; never with the game open or the save mounted, nor when the
     // slot changed since its automatic backup.
