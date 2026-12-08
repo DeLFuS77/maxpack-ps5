@@ -400,6 +400,19 @@ function savesState() {
   if (job) delete job.at;
   return { job, last: saveLast };
 }
+const cheats = {
+  fetched: false,
+  files: [
+    { file: 'PPSA01234_01.000.000.json', matches: true, name: 'Copper Vale', credits: ['someone'],
+      mods: [{ name: 'Infinite Ammo', hint: 'Equip a loaded firearm, then switch it on.', on: false },
+        { name: 'Infinite Health', hint: '', on: true },
+        { name: 'One Hit Kill', hint: 'Only for version 1.00.', on: null }] },
+    { file: 'PPSA09999_02.002.000.json', matches: false, name: 'Another Game', credits: [] },
+  ],
+};
+function cheatsList() {
+  return { ok: true, game: { title_id: 'PPSA01234', version: '01.000.000', pid: 96 }, dir: '/data/maxpack/cheats', files: cheats.files };
+}
 function savesList() {
   const save = (title_id, dir, extra) => Object.assign({ title_id, dir, main_title: 'Saved data', sub_title: '', size: 3 * MB,
     mtime: 1796638000, broken: false, orphan: false, has_bu: true, account_id: '0000000000000001', ps4: false }, extra);
@@ -1118,6 +1131,33 @@ http.createServer((req, res) => {
       saveJob = null;
       saveLast = { end: 'cancelled', seq: ++saveSeq };
       return json(res, 200, { ok: true });
+    }
+    // Cheats (src/cheats.rs): one game running, a file that fits it (one cheat that does not fit its bytes), one
+    // for another game; Download adds a second file once, then finds nothing new.
+    if (p === '/api/cheats' || p.startsWith('/api/cheats/')) {
+      const b = req.method === 'POST' ? JSON.parse(chunks || '{}') : {};
+      if (req.method === 'GET' && p === '/api/cheats') return json(res, 200, cheatsList());
+      if (req.method === 'POST' && p === '/api/cheats/toggle') {
+        const f = cheats.files.find(x => x.file === b.file), m = f && f.mods && f.mods[b.mod];
+        if (!m) return json(res, 404, { ok: false, code: 'no_mod', detail: 'no such cheat in the file' });
+        if (m.on == null) return json(res, 409, { ok: false, code: 'mismatch', detail: 'patch 0 holds 0000 not FFC9' });
+        const done = m.on === b.on ? 'already' : 'written';
+        m.on = b.on;
+        return json(res, 200, { ok: true, done, on: b.on });
+      }
+      if (req.method === 'POST' && p === '/api/cheats/fetch') {
+        if (cheats.fetched) return json(res, 200, { ok: true, saved: [], existing: ['PPSA01234_01.000.000.json'], failed: [], other_versions: [] });
+        cheats.fetched = true;
+        cheats.files.push({ file: 'PPSA01234_01.000.000_eboot.bin.shn', matches: true, name: 'Copper Vale', credits: ['someone else'],
+          mods: [{ name: 'Infinite Stamina', hint: '', on: false }] });
+        return json(res, 200, { ok: true, saved: [{ file: 'PPSA01234_01.000.000_eboot.bin.shn', source: 'etaHEN', mods: 1 }], existing: [], failed: [], other_versions: [] });
+      }
+      if (req.method === 'POST' && p === '/api/cheats/delete') {
+        const n = cheats.files.length;
+        cheats.files = cheats.files.filter(x => x.file !== b.file);
+        return n === cheats.files.length ? json(res, 404, { ok: false, code: 'no_file', detail: 'no such file' }) : json(res, 200, { ok: true });
+      }
+      return json(res, 404, { ok: false, code: 'not_found', detail: 'no such route' });
     }
     const rx = recvRoute(req, url, chunks, bytes);
     if (rx) return json(res, rx[0], rx[1]);

@@ -1,5 +1,6 @@
-//! Live cheats (DESIGN.md "Live cheats"): the cheat files in /data/maxpack/cheats for the game running now, read
-//! and switched on or off in the game's memory (ps5/cheats.c). The checks are maxpack_logic::cheats: nothing is
+//! Live cheats (DESIGN.md "Live cheats"): the cheat files (`.json`, `.shn`) in /data/maxpack/cheats for the game
+//! running now, read and switched on or off in the game's memory (ps5/cheats.c), and fetched for it from the two
+//! GPL cheat collections when the user asks. The checks are maxpack_logic::cheats: nothing is
 //! written unless every patch of the cheat holds exactly the bytes it expects, and every write is read back.
 use maxpack_logic::cheats::{self as logic, CheatFile, Mod, Verdict};
 use serde_json::{json, Value};
@@ -14,11 +15,17 @@ extern "C" {
     fn mp_proc_module_base(pid: c_int, name: *const c_char, out: *mut c_char, cap: usize) -> u64;
 }
 
-/// The user's cheat files (`<TID>_<version>[_<process>].json`).
+/// The user's cheat files (`<TID>_<version>[_<process>].json` or `.shn`).
 const DIR: &str = "/data/maxpack/cheats";
 /// A cheat file larger than this is refused. ponytail: the upload is a whole request, so web::MAX_REQUEST (16 KiB)
-/// limits it first; larger files go in by FTP until the PC app sends them.
+/// limits it first; larger files come from the collections (`fetch`) or go in by FTP until the PC app sends them.
 const MAX_FILE: usize = 4 << 20;
+/// The collections `fetch` reads, in this order (the first one's file wins when both have it): GitHub repository,
+/// and the index files at its root. Both are GPL-3.0 (THIRD_PARTY_NOTICES); only `.json` and `.shn` data is taken.
+const SOURCES: [(&str, &str); 2] = [("etaHEN/PS5_Cheats", "etaHEN"), ("GoldHEN/GoldHEN_Cheat_Repository", "GoldHEN")];
+const INDEXES: [&str; 2] = ["json", "shn"];
+/// An index larger than this is refused (they are under 100 KB today).
+const MAX_INDEX: usize = 2 << 20;
 
 fn refuse(status: u16, code: &str, detail: impl Into<String>) -> (u16, Value) {
     (status, json!({"ok": false, "code": code, "detail": detail.into()}))
@@ -88,26 +95,18 @@ fn current(pid: libc::pid_t, m: &Mod, base: u64) -> Vec<Vec<u8>> {
     m.patches.iter().map(|p| read(pid, logic::addr(p, base), p.on.len()).unwrap_or_default()).collect()
 }
 
-/// A file name as the API takes it: `<name>.json`, letters, digits, `_`, `.`, `-` only.
-fn valid_name(name: &str) -> bool {
-    name.len() <= 128
-        && name.to_ascii_lowercase().ends_with(".json")
-        && !name.starts_with('.')
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-}
-
 fn load(name: &str) -> Result<CheatFile, (u16, Value)> {
-    if !valid_name(name) {
-        return Err(refuse(400, "bad_name", "expected file=<name>.json"));
+    if !logic::safe_file_name(name) {
+        return Err(refuse(400, "bad_name", "expected file=<name>.json or .shn"));
     }
-    let text = fs::read_to_string(Path::new(DIR).join(name)).map_err(|e| refuse(404, "no_file", e.to_string()))?;
-    logic::parse_json(&text).map_err(|e| refuse(422, "bad_file", e))
+    let bytes = fs::read(Path::new(DIR).join(name)).map_err(|e| refuse(404, "no_file", e.to_string()))?;
+    logic::parse_file(name, &bytes).map_err(|e| refuse(422, "bad_file", e))
 }
 
 /// The cheat files there are, by name.
 fn files() -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(DIR)
-        .map(|d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| valid_name(n)).collect())
+        .map(|d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| logic::safe_file_name(n)).collect())
         .unwrap_or_default();
     v.sort();
     v
@@ -121,7 +120,7 @@ pub fn list() -> (u16, Value) {
     for name in files() {
         let fits = game.as_ref().is_some_and(|g| logic::file_matches(&name, &g.tid, &g.version));
         let mut v = json!({"file": name, "matches": fits});
-        match fs::read_to_string(Path::new(DIR).join(&name)).map_err(|e| e.to_string()).and_then(|t| logic::parse_json(&t)) {
+        match fs::read(Path::new(DIR).join(&name)).map_err(|e| e.to_string()).and_then(|b| logic::parse_file(&name, &b)) {
             Err(e) => v["error"] = json!(e),
             Ok(f) => {
                 v["name"] = json!(f.name);
@@ -249,37 +248,110 @@ pub fn toggle(body: &[u8]) -> (u16, Value) {
     (200, json!({"ok": true, "done": "written", "on": on, "writes": back}))
 }
 
-/// POST /api/cheats/upload?name=<file>.json with the file as the body: kept in /data/maxpack/cheats when it parses.
+/// Writes `body` as cheat file `name` (through a `.part` file and a rename, so a half-written file is never read).
+fn keep(name: &str, body: &[u8]) -> std::io::Result<()> {
+    let dir = PathBuf::from(DIR);
+    let tmp = dir.join(format!(".{name}.part"));
+    let done = fs::create_dir_all(&dir).and_then(|_| fs::write(&tmp, body)).and_then(|_| fs::rename(&tmp, dir.join(name)));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
+}
+
+/// POST /api/cheats/upload?name=<file>.json (or .shn) with the file as the body: kept in /data/maxpack/cheats when it
+/// parses.
 pub fn upload(query: &str, body: &[u8]) -> (u16, Value) {
     let name = maxpack_logic::receive::query_param(query, "name").unwrap_or("");
-    if !valid_name(name) {
-        return refuse(400, "bad_name", "expected name=<file>.json");
+    if !logic::safe_file_name(name) {
+        return refuse(400, "bad_name", "expected name=<file>.json or .shn");
     }
     if body.len() > MAX_FILE {
         return refuse(413, "too_large", "the file is too large");
     }
-    let Ok(text) = std::str::from_utf8(body) else {
-        return refuse(422, "bad_file", "not UTF-8 text");
-    };
-    let f = match logic::parse_json(text) {
+    let f = match logic::parse_file(name, body) {
         Ok(f) => f,
         Err(e) => return refuse(422, "bad_file", e),
     };
-    let dir = PathBuf::from(DIR);
-    let tmp = dir.join(format!(".{name}.part"));
-    let done = fs::create_dir_all(&dir).and_then(|_| fs::write(&tmp, body)).and_then(|_| fs::rename(&tmp, dir.join(name)));
-    if let Err(e) = done {
-        let _ = fs::remove_file(&tmp);
+    if let Err(e) = keep(name, body) {
         return refuse(500, "write", e.to_string());
     }
     log!("[cheats] kept {name}: {} cheats", f.mods.len());
     (200, json!({"ok": true, "file": name, "name": f.name, "mods": f.mods.len()}))
 }
 
+/// POST /api/cheats/fetch: the cheat files the collections (SOURCES) have for the game running now and its version,
+/// downloaded into /data/maxpack/cheats. A file already there is left as it is (the user's own copy wins); a file
+/// that does not parse is not kept. The reply lists what was kept, what was there already, what failed, and, when
+/// nothing fits this version, the versions the collections have for the game.
+pub fn fetch() -> (u16, Value) {
+    let g = match running_game() {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    let have = files();
+    let (mut saved, mut existing, mut failed, mut others, mut reached) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
+    let mut seen: Vec<String> = Vec::new();
+    for (repo, label) in SOURCES {
+        for kind in INDEXES {
+            let base = format!("https://raw.githubusercontent.com/{repo}/main");
+            let index = match crate::net::https_get(&format!("{base}/{kind}.txt"), MAX_INDEX) {
+                Ok(b) => {
+                    reached += 1;
+                    String::from_utf8_lossy(&b).into_owned()
+                }
+                Err(e) => {
+                    log!("[cheats] fetch {label} {kind}.txt: {e}");
+                    failed.push(json!({"source": label, "file": format!("{kind}.txt"), "detail": e.to_string()}));
+                    continue;
+                }
+            };
+            let (fits, other) = logic::index_for(&index, &g.tid, &g.version);
+            others.extend(other);
+            for e in fits {
+                let key = e.file.to_ascii_lowercase();
+                if seen.contains(&key) {
+                    continue;
+                }
+                seen.push(key);
+                if have.iter().any(|h| h.eq_ignore_ascii_case(&e.file)) {
+                    existing.push(json!(e.file));
+                    continue;
+                }
+                let got = crate::net::https_get(&format!("{base}/{kind}/{}", e.file), MAX_FILE)
+                    .map_err(|err| err.to_string())
+                    .and_then(|b| logic::parse_file(&e.file, &b).map(|f| (b, f)))
+                    .and_then(|(b, f)| keep(&e.file, &b).map(|_| f).map_err(|err| err.to_string()));
+                match got {
+                    Ok(f) => {
+                        log!("[cheats] fetched {} from {label}: {} cheats", e.file, f.mods.len());
+                        saved.push(json!({"file": e.file, "source": label, "name": f.name, "mods": f.mods.len()}));
+                    }
+                    Err(err) => {
+                        log!("[cheats] fetch {} from {label}: {err}", e.file);
+                        failed.push(json!({"source": label, "file": e.file, "detail": err}));
+                    }
+                }
+            }
+        }
+    }
+    if reached == 0 {
+        return (502, json!({"ok": false, "code": "offline", "detail": "the cheat collections could not be reached", "failed": failed}));
+    }
+    others.sort();
+    others.dedup();
+    log!("[cheats] fetch {} {}: {} kept, {} there already, {} failed", g.tid, g.version, saved.len(), existing.len(), failed.len());
+    (
+        200,
+        json!({"ok": true, "title_id": g.tid, "version": g.version, "saved": saved, "existing": existing,
+               "failed": failed, "other_versions": others}),
+    )
+}
+
 /// POST /api/cheats/delete `{"file"}`.
 pub fn delete(body: &[u8]) -> (u16, Value) {
     let name = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["file"].as_str().map(str::to_string)).unwrap_or_default();
-    if !valid_name(&name) {
+    if !logic::safe_file_name(&name) {
         return refuse(400, "bad_name", "expected JSON {file}");
     }
     match fs::remove_file(Path::new(DIR).join(&name)) {

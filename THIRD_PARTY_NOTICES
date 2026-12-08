@@ -26,6 +26,10 @@ below, whose terms require these notices to accompany binary distributions.
   Corresponding Source: https://github.com/ps5-payload-dev/sdk/tree/v0.45
   ps5/cheats.c's page-table walk follows its crt/kernel_procio.c (kernel_proc_getpaddr; John Tornblom,
   idlesauce, sleirsgoevy), under the same licence.
+- Cheat files of etaHEN/PS5_Cheats and GoldHEN/GoldHEN_Cheat_Repository (by their many authors, named in
+  each file): GPL-3.0. Not shipped: the console downloads a game's files from them only when the user asks
+  (src/cheats.rs fetch), as data, unchanged.
+  Sources: https://github.com/etaHEN/PS5_Cheats and https://github.com/GoldHEN/GoldHEN_Cheat_Repository
 - ps5/shim/getpeereid.c, ps5/shim/lockf.c: BSD-2-Clause.
 - dlc_emu 0.3 by drakmor (vendor/dlc_emu: libSceAppContent.sprx,
   libSceNpEntitlementAccess.sprx, libSceGameUpdate.sprx), the released binaries, embedded and

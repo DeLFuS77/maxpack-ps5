@@ -1434,11 +1434,16 @@ for a backup.
   `*.mpsave.part` deleted.
 
 ## Live cheats (`src/cheats.rs`, `ps5/cheats.c`, `maxpack_logic::cheats`)
-GoldHEN/etaHEN `.json` cheat files switched on and off in the running game's memory, as etaHEN's cheat menu does on
-older firmware. The files are the user's, in `/data/maxpack/cheats/` (`<TID>_<version>[_<process>].json`; nothing is
-bundled). A file fits the game running now when its title id and its version (`maxpack_logic::cheats::norm_version`:
+GoldHEN/etaHEN `.json` and `.shn` cheat files switched on and off in the running game's memory, as etaHEN's cheat menu
+does on older firmware. The files are in `/data/maxpack/cheats/` (`<TID>_<version>[_<process>].json` or `.shn`;
+`maxpack_logic::cheats::safe_file_name`): the user's own, or fetched for the game when the user asks (below); nothing
+is bundled. A file fits the game running now when its title id and its version (`maxpack_logic::cheats::norm_version`:
 `1.26` = `01.026.000`) are the game's; the game's version is `contentVersion` of
 `/system_data/priv/appmeta/<TID>/param.json`, else of `/system_ex/app/<TID>/sce_sys/param.json`.
+- **Formats** (`maxpack_logic::cheats`): `.json` with `expected` (else `off`), `absolute`, `hint` (else
+  `description`); `.shn` is the Trainer XML of PS4 Cheater (`<Cheat Text Description>` of `<Cheatline>` with `Offset`,
+  `ValueOn`/`ValueOff`, optional `Absolute`; UTF-16 with a byte-order mark or UTF-8), whose `Section` is not used and
+  whose lines with an empty value are skipped, as etaHEN does. `.mc4` (encrypted) is not read.
 - **Memory** (`ps5/cheats.c`): the game is never attached or stopped. An address is turned into a physical one by
   walking the game's page tables (after the SDK's `kernel_proc_getpaddr`) and copied through the kernel's direct map,
   so page protection plays no part. Not `kernel_proc_copyin`: it tries mdbg first, whose writes report success without
@@ -1455,8 +1460,18 @@ bundled). A file fits the game running now when its title id and its version (`m
   state: another version or changed by the game). `GET /api/cheats/probe?file=` (reads only) → the base and how it was
   found, and per patch its address, the bytes by the page walk and by mdbg, `is_expected`, `is_on`.
   `POST /api/cheats/toggle {"file", "mod": name|index, "on": bool}` → `{ok, done: "already"|"written", writes}`, or
-  409 `other_game`/`mismatch`/`no_game`. `POST /api/cheats/upload?name=<file>.json` (the file as the body; it must
-  parse) and `POST /api/cheats/delete {"file"}`.
+  409 `other_game`/`mismatch`/`no_game`. `POST /api/cheats/upload?name=<file>.json|.shn` (the file as the body; it
+  must parse; web's 16 KiB request limit applies) and `POST /api/cheats/delete {"file"}`.
+- **Fetch** (`POST /api/cheats/fetch`): for the game running now only, reads the indexes `json.txt` and `shn.txt`
+  (lines `<file>=<game>`) of etaHEN/PS5_Cheats, then GoldHEN/GoldHEN_Cheat_Repository (both GPL-3.0, branch main, over
+  `net::https_get` from raw.githubusercontent.com), takes the entries `maxpack_logic::cheats::index_for` picks (this
+  title id and version, safe names, `.json`/`.shn` only) from `json/` and `shn/`, and keeps each one that parses. A
+  file already there is left alone (the user's copy wins), and the first collection's file wins over the second's.
+  → `{ok, title_id, version, saved: [{file, source, name, mods}], existing: [file], failed: [{source, file, detail}],
+  other_versions: [version]}`; 502 `offline` when no index could be read.
+- **Page** (Cheats tab): the game running, Download cheats and Refresh, a card per file that fits with a switch per
+  cheat (a cheat whose bytes fit neither state shows "Does not fit" and cannot be switched), the other files below;
+  Delete asks first. The credit line names both collections.
 
 ## Copy a .p5z (`src/copy.rs`, `maxpack_logic::copy`)
 Install's "Copy the .p5z", offered when every game picked is a `.p5z` (Install already copies a folder or an image as

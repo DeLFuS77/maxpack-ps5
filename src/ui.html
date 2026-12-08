@@ -554,6 +554,12 @@ main > section:not([hidden]) { -webkit-animation: view-in 0.35s ease-out; animat
 .sv-flag { color: var(--warn); font-weight: 600; }
 .sv-btns { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .sv-empty { padding: 0.8rem 0.4rem; color: var(--muted); }
+/* Cheats: the game playing and its two buttons, then a card per cheat file with a switch per cheat. */
+.ch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; padding: 0.9rem 1rem; }
+.ch-bar .sv-name { flex: 1 1 16rem; }
+.ch-sw { flex: none; min-width: 9rem; }
+.ch-sw[aria-pressed="true"] { background: var(--ok); color: #06140f; }
+.ch-credit { font-size: 0.8rem; color: var(--muted); margin: 0.4rem 0.2rem 1.2rem; }
 .inst h3, .images h3 { margin: 1.8rem 0 0.8rem; font-size: 1.05rem; font-weight: 700; color: var(--fg); }
 .inst-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 1.8rem 0 0.8rem; }
 .inst-bar h3 { margin: 0; }
@@ -1073,6 +1079,7 @@ button.inst-item { position: relative; }
         <button class="seg-opt" role="tab" id="tab-library" aria-selected="true" aria-controls="library" data-view="library" data-i18n="library">Library</button>
         <button class="seg-opt" role="tab" id="tab-install" aria-selected="false" aria-controls="install" data-view="install" data-i18n="installTab">Install</button>
         <button class="seg-opt" role="tab" id="tab-saves" aria-selected="false" aria-controls="saves" data-view="saves" data-i18n="savesTab">Saves</button>
+        <button class="seg-opt" role="tab" id="tab-cheats" aria-selected="false" aria-controls="cheats" data-view="cheats" data-i18n="cheatsTab">Cheats</button>
         <button class="seg-opt" role="tab" id="tab-settings" aria-selected="false" aria-controls="settings" data-view="settings" data-i18n="settings">Settings</button>
       </div>
       <button class="shoulder glass" type="button" tabindex="-1" data-tab-step="1" data-cap="R1" aria-label="Next screen (R1)" data-i18n-aria="nextTab">R1</button>
@@ -1234,6 +1241,27 @@ button.inst-item { position: relative; }
     <div class="card2 sv-list" id="sv-list"></div>
     <h3 class="sv-h" data-i18n="savesBackups">Backups made</h3>
     <div class="card2 sv-list" id="sv-backups"></div>
+  </div>
+</section>
+
+<section id="cheats" role="tabpanel" aria-labelledby="tab-cheats" hidden>
+  <!-- Cheats (src/cheats.rs): the game running now and the cheat files in /data/maxpack/cheats, from GET /api/cheats
+       when the screen opens and after each change; a switch per cheat of the files that fit the game and version. -->
+  <div class="inst sv">
+    <div class="inst-head">
+      <h2 data-i18n="cheatsTitle">Cheats</h2>
+      <span class="hint" data-i18n="cheatsHint">Switch cheats on and off in the game you are playing.</span>
+    </div>
+    <div class="banner" id="ch-msg" role="status"></div>
+    <div class="card2 sv-list ch-bar">
+      <span class="sv-name" id="ch-game"></span>
+      <button type="button" id="ch-fetch" data-i18n="cheatsFetch">Download cheats</button>
+      <button type="button" id="ch-refresh" data-i18n="cheatsRefresh">Refresh</button>
+    </div>
+    <div id="ch-files"></div>
+    <h3 class="sv-h" id="ch-others-h" data-i18n="cheatsOthers" hidden>Cheat files for other games or versions</h3>
+    <div class="card2 sv-list" id="ch-others" hidden></div>
+    <p class="ch-credit" data-i18n="cheatsCredit">Downloaded cheats come from the etaHEN and GoldHEN cheat collections.</p>
   </div>
 </section>
 
@@ -1785,6 +1813,40 @@ var MSG = {
     recvHint: "MaxPack on the PC can send a .p5z or an image here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.",
     recvCodeLbl: "Pairing code",
     savesTab: "Saves",
+    cheatsTab: "Cheats",
+    cheatsTitle: "Cheats",
+    cheatsHint: "Switch cheats on and off in the game you are playing. They stay on until the game is closed. Save in the game to keep what they give you.",
+    cheatsNoGame: "No game is running. Start a game, then open this screen again.",
+    cheatsGame: "Playing {tid}, version {version}",
+    cheatsRefresh: "Refresh",
+    cheatsFetch: "Download cheats",
+    cheatsFetching: "Looking for cheats for this game…",
+    cheatsFetched: "Downloaded {n} cheat file(s).",
+    cheatsFetchedHave: "You already have every cheat file the collections have for this game.",
+    cheatsFetchedNone: "The cheat collections have nothing for this game.",
+    cheatsFetchedOther: "The cheat collections have nothing for this version of the game, only for: {versions}.",
+    cheatsOn: "On",
+    cheatsOff: "Off",
+    cheatsUnknown: "Does not fit",
+    cheatsUnknownTip: "The game does not hold what this cheat expects (another version, or the game changed it): it cannot be switched.",
+    cheatsBy: "By {who}",
+    cheatsDelete: "Delete",
+    cheatsDeleteTitle: "Delete this cheat file?",
+    cheatsDeleteAsk: "{file} will be deleted from the console.",
+    cheatsOthers: "Cheat files for other games or versions",
+    cheatsNoFiles: "No cheat files yet: use Download cheats.",
+    cheatsNoneFit: "No cheat file fits this game and version yet: use Download cheats.",
+    cheatsBroken: "This file cannot be read: {detail}",
+    cheatsLoading: "Reading the cheats…",
+    cheatsCredit: "Downloaded cheats come from the etaHEN and GoldHEN cheat collections (GPL-3.0), made by their authors.",
+    cheatsErr_mismatch: "This cheat does not fit this version of the game. Nothing was written.",
+    cheatsErr_no_game: "No game is running.",
+    cheatsErr_other_game: "This file is for another game or version.",
+    cheatsErr_offline: "The cheat collections could not be reached. Check the console's internet connection.",
+    cheatsErr_write_failed: "The game did not take the cheat. Close the game to undo it.",
+    cheatsErr_bad_code: "Cheats are private: open this page on the console.",
+    cheatsErr_other: "Something went wrong: {detail}",
+    cheatsErr_net: "MaxPack did not answer.",
     savesTitle: "Saved games",
     savesHint: "Make a backup of a save (it goes back as it is, to this console and this user) or a copy for another user (its files: to give it to another user or console, or to edit it).",
     savesUser: "User",
@@ -2228,6 +2290,40 @@ var MSG = {
     recvHint: "MaxPack на ПК может отправить сюда .p5z или образ (maxpack send или «Отправить на консоль» в его окне). Консоль проверяет его при получении, и библиотека его находит. Когда выключено, ничто из сети не может писать на диски.",
     recvCodeLbl: "Код сопряжения",
     savesTab: "Сохранения",
+    cheatsTab: "Читы",
+    cheatsTitle: "Читы",
+    cheatsHint: "Включайте и выключайте читы в игре, в которую играете. Они работают, пока игра не закрыта. Сохранитесь в игре, чтобы оставить то, что они дали.",
+    cheatsNoGame: "Игра не запущена. Запустите игру и снова откройте этот экран.",
+    cheatsGame: "Игра {tid}, версия {version}",
+    cheatsRefresh: "Обновить",
+    cheatsFetch: "Скачать читы",
+    cheatsFetching: "Ищем читы для этой игры…",
+    cheatsFetched: "Скачано файлов с читами: {n}.",
+    cheatsFetchedHave: "У вас уже есть все файлы с читами для этой игры из коллекций.",
+    cheatsFetchedNone: "В коллекциях читов нет ничего для этой игры.",
+    cheatsFetchedOther: "В коллекциях нет читов для этой версии игры, только для: {versions}.",
+    cheatsOn: "Вкл.",
+    cheatsOff: "Выкл.",
+    cheatsUnknown: "Не подходит",
+    cheatsUnknownTip: "В игре не то, что ожидает этот чит (другая версия, или игра это изменила): его нельзя переключить.",
+    cheatsBy: "Автор: {who}",
+    cheatsDelete: "Удалить",
+    cheatsDeleteTitle: "Удалить этот файл с читами?",
+    cheatsDeleteAsk: "{file} будет удалён с консоли.",
+    cheatsOthers: "Файлы с читами для других игр или версий",
+    cheatsNoFiles: "Файлов с читами пока нет: нажмите «Скачать читы».",
+    cheatsNoneFit: "Для этой игры и версии пока нет подходящего файла: нажмите «Скачать читы».",
+    cheatsBroken: "Этот файл не читается: {detail}",
+    cheatsLoading: "Читаем читы…",
+    cheatsCredit: "Скачанные читы берутся из коллекций etaHEN и GoldHEN (GPL-3.0), их сделали их авторы.",
+    cheatsErr_mismatch: "Этот чит не подходит к этой версии игры. Ничего не записано.",
+    cheatsErr_no_game: "Игра не запущена.",
+    cheatsErr_other_game: "Этот файл для другой игры или версии.",
+    cheatsErr_offline: "Не удалось связаться с коллекциями читов. Проверьте подключение консоли к интернету.",
+    cheatsErr_write_failed: "Игра не приняла чит. Закройте игру, чтобы отменить его.",
+    cheatsErr_bad_code: "Читы закрыты: откройте эту страницу на консоли.",
+    cheatsErr_other: "Что-то пошло не так: {detail}",
+    cheatsErr_net: "MaxPack не ответил.",
     savesTitle: "Сохранённые игры",
     savesHint: "Сделайте резервную копию сохранения (возвращается как есть на эту консоль и этому пользователю) или копию для другого пользователя (его файлы: для другого пользователя, другой консоли или для редактирования).",
     savesUser: "Пользователь",
@@ -2662,6 +2758,40 @@ var MSG = {
     recvHint: "电脑上的 MaxPack 可以把 .p5z 或镜像发送到这里（maxpack send，或其窗口中的“发送到主机”）。主机会在收到时校验，游戏库会找到它。关闭时，网络上的任何东西都无法写入磁盘。",
     recvCodeLbl: "配对码",
     savesTab: "存档",
+    cheatsTab: "金手指",
+    cheatsTitle: "金手指",
+    cheatsHint: "在正在玩的游戏中开启或关闭金手指。关闭游戏前一直有效。在游戏中存档即可保留它们带来的效果。",
+    cheatsNoGame: "没有正在运行的游戏。请先启动游戏，再打开此页面。",
+    cheatsGame: "正在玩 {tid}，版本 {version}",
+    cheatsRefresh: "刷新",
+    cheatsFetch: "下载金手指",
+    cheatsFetching: "正在查找此游戏的金手指…",
+    cheatsFetched: "已下载 {n} 个金手指文件。",
+    cheatsFetchedHave: "合集中此游戏的金手指文件你都已经有了。",
+    cheatsFetchedNone: "金手指合集中没有此游戏的内容。",
+    cheatsFetchedOther: "金手指合集中没有此版本的内容，只有这些版本：{versions}。",
+    cheatsOn: "开",
+    cheatsOff: "关",
+    cheatsUnknown: "不匹配",
+    cheatsUnknownTip: "游戏中的数据与此金手指预期的不同（版本不同，或游戏已改动）：无法切换。",
+    cheatsBy: "作者：{who}",
+    cheatsDelete: "删除",
+    cheatsDeleteTitle: "删除此金手指文件？",
+    cheatsDeleteAsk: "将从主机中删除 {file}。",
+    cheatsOthers: "其他游戏或版本的金手指文件",
+    cheatsNoFiles: "还没有金手指文件：请点“下载金手指”。",
+    cheatsNoneFit: "还没有适合此游戏和版本的文件：请点“下载金手指”。",
+    cheatsBroken: "无法读取此文件：{detail}",
+    cheatsLoading: "正在读取金手指…",
+    cheatsCredit: "下载的金手指来自 etaHEN 和 GoldHEN 金手指合集（GPL-3.0），由其作者制作。",
+    cheatsErr_mismatch: "此金手指与此游戏版本不匹配。未写入任何内容。",
+    cheatsErr_no_game: "没有正在运行的游戏。",
+    cheatsErr_other_game: "此文件适用于其他游戏或版本。",
+    cheatsErr_offline: "无法连接金手指合集。请检查主机的网络连接。",
+    cheatsErr_write_failed: "游戏没有接受此金手指。关闭游戏即可撤销。",
+    cheatsErr_bad_code: "金手指为私有功能：请在主机上打开此页面。",
+    cheatsErr_other: "出错了：{detail}",
+    cheatsErr_net: "MaxPack 没有响应。",
     savesTitle: "已保存的游戏",
     savesHint: "为存档制作备份（原样还原到此主机和此用户），或制作给其他用户的副本（其中的文件：用于给其他用户或主机，或用于编辑）。",
     savesUser: "用户",
@@ -3105,6 +3235,40 @@ var MSG = {
     recvHint: "MaxPack am PC kann eine .p5z oder ein Image hierher senden (maxpack send oder „An die Konsole senden“ in seinem Fenster). Die Konsole prüft die Datei beim Eintreffen, und die Bibliothek findet sie. Ausgeschaltet kann nichts aus dem Netzwerk auf die Laufwerke schreiben.",
     recvCodeLbl: "Kopplungscode",
     savesTab: "Spielstände",
+    cheatsTab: "Cheats",
+    cheatsTitle: "Cheats",
+    cheatsHint: "Schalte Cheats im laufenden Spiel ein und aus. Sie bleiben aktiv, bis das Spiel geschlossen wird. Speichere im Spiel, um zu behalten, was sie dir geben.",
+    cheatsNoGame: "Es läuft kein Spiel. Starte ein Spiel und öffne diese Seite dann erneut.",
+    cheatsGame: "Du spielst {tid}, Version {version}",
+    cheatsRefresh: "Aktualisieren",
+    cheatsFetch: "Cheats herunterladen",
+    cheatsFetching: "Suche Cheats für dieses Spiel…",
+    cheatsFetched: "{n} Cheat-Datei(en) heruntergeladen.",
+    cheatsFetchedHave: "Du hast schon alle Cheat-Dateien, die die Sammlungen für dieses Spiel haben.",
+    cheatsFetchedNone: "Die Cheat-Sammlungen haben nichts für dieses Spiel.",
+    cheatsFetchedOther: "Die Cheat-Sammlungen haben nichts für diese Spielversion, nur für: {versions}.",
+    cheatsOn: "An",
+    cheatsOff: "Aus",
+    cheatsUnknown: "Passt nicht",
+    cheatsUnknownTip: "Das Spiel enthält nicht, was dieser Cheat erwartet (andere Version, oder das Spiel hat es geändert): er lässt sich nicht schalten.",
+    cheatsBy: "Von {who}",
+    cheatsDelete: "Löschen",
+    cheatsDeleteTitle: "Diese Cheat-Datei löschen?",
+    cheatsDeleteAsk: "{file} wird von der Konsole gelöscht.",
+    cheatsOthers: "Cheat-Dateien für andere Spiele oder Versionen",
+    cheatsNoFiles: "Noch keine Cheat-Dateien: nutze „Cheats herunterladen“.",
+    cheatsNoneFit: "Noch keine Cheat-Datei passt zu diesem Spiel und dieser Version: nutze „Cheats herunterladen“.",
+    cheatsBroken: "Diese Datei lässt sich nicht lesen: {detail}",
+    cheatsLoading: "Cheats werden gelesen…",
+    cheatsCredit: "Heruntergeladene Cheats stammen aus den Cheat-Sammlungen von etaHEN und GoldHEN (GPL-3.0), erstellt von ihren Autoren.",
+    cheatsErr_mismatch: "Dieser Cheat passt nicht zu dieser Spielversion. Es wurde nichts geschrieben.",
+    cheatsErr_no_game: "Es läuft kein Spiel.",
+    cheatsErr_other_game: "Diese Datei ist für ein anderes Spiel oder eine andere Version.",
+    cheatsErr_offline: "Die Cheat-Sammlungen sind nicht erreichbar. Prüfe die Internetverbindung der Konsole.",
+    cheatsErr_write_failed: "Das Spiel hat den Cheat nicht übernommen. Schließe das Spiel, um ihn rückgängig zu machen.",
+    cheatsErr_bad_code: "Cheats sind privat: öffne diese Seite auf der Konsole.",
+    cheatsErr_other: "Etwas ist schiefgelaufen: {detail}",
+    cheatsErr_net: "MaxPack hat nicht geantwortet.",
     savesTitle: "Gespeicherte Spiele",
     savesHint: "Erstelle eine Sicherung eines Spielstands (sie kehrt unverändert auf diese Konsole und zu diesem Benutzer zurück) oder eine Kopie für einen anderen Benutzer (seine Dateien: für einen anderen Benutzer, eine andere Konsole oder zum Bearbeiten).",
     savesUser: "Benutzer",
@@ -3480,6 +3644,40 @@ var MSG = {
     recvHint: "MaxPack en el PC puede enviar aquí un .p5z o una imagen (maxpack send, o «Enviar a la consola» en su ventana). La consola lo comprueba al llegar y la biblioteca lo encuentra. Apagado, nada de la red puede escribir en los discos.",
     recvCodeLbl: "Código de emparejamiento",
     savesTab: "Partidas",
+    cheatsTab: "Trucos",
+    cheatsTitle: "Trucos",
+    cheatsHint: "Activa y desactiva trucos en el juego al que estás jugando. Siguen activos hasta que cierres el juego. Guarda la partida para conservar lo que te den.",
+    cheatsNoGame: "No hay ningún juego abierto. Abre un juego y vuelve a esta pantalla.",
+    cheatsGame: "Jugando a {tid}, versión {version}",
+    cheatsRefresh: "Actualizar",
+    cheatsFetch: "Descargar trucos",
+    cheatsFetching: "Buscando trucos para este juego…",
+    cheatsFetched: "Descargados {n} archivos de trucos.",
+    cheatsFetchedHave: "Ya tienes todos los archivos de trucos que hay para este juego.",
+    cheatsFetchedNone: "Las colecciones de trucos no tienen nada para este juego.",
+    cheatsFetchedOther: "Las colecciones de trucos no tienen nada para esta versión del juego, solo para: {versions}.",
+    cheatsOn: "Activado",
+    cheatsOff: "Desactivado",
+    cheatsUnknown: "No encaja",
+    cheatsUnknownTip: "El juego no tiene lo que este truco espera (otra versión, o el juego lo ha cambiado): no se puede activar ni desactivar.",
+    cheatsBy: "De {who}",
+    cheatsDelete: "Borrar",
+    cheatsDeleteTitle: "¿Borrar este archivo de trucos?",
+    cheatsDeleteAsk: "Se borrará {file} de la consola.",
+    cheatsOthers: "Archivos de trucos de otros juegos o versiones",
+    cheatsNoFiles: "Aún no hay archivos de trucos: usa «Descargar trucos».",
+    cheatsNoneFit: "Aún no hay ningún archivo de trucos para este juego y versión: usa «Descargar trucos».",
+    cheatsBroken: "Este archivo no se puede leer: {detail}",
+    cheatsLoading: "Leyendo los trucos…",
+    cheatsCredit: "Los trucos descargados vienen de las colecciones de etaHEN y GoldHEN (GPL-3.0), hechos por sus autores.",
+    cheatsErr_mismatch: "Este truco no encaja con esta versión del juego. No se ha escrito nada.",
+    cheatsErr_no_game: "No hay ningún juego abierto.",
+    cheatsErr_other_game: "Este archivo es de otro juego o de otra versión.",
+    cheatsErr_offline: "No se puede llegar a las colecciones de trucos. Revisa la conexión a internet de la consola.",
+    cheatsErr_write_failed: "El juego no ha aceptado el truco. Cierra el juego para deshacerlo.",
+    cheatsErr_bad_code: "Los trucos son privados: abre esta página en la consola.",
+    cheatsErr_other: "Algo ha fallado: {detail}",
+    cheatsErr_net: "MaxPack no ha respondido.",
     savesTitle: "Partidas guardadas",
     savesHint: "Haz una copia de seguridad de una partida (vuelve tal cual a esta consola y a este usuario) o una copia para otro usuario (sus archivos: para dársela a otro usuario u otra consola, o para editarla).",
     savesUser: "Usuario",
@@ -3925,6 +4123,40 @@ var MSG = {
     recvHint: "MaxPack sur le PC peut envoyer un .p5z ou une image ici (maxpack send, ou « Envoyer à la console » dans sa fenêtre). La console vérifie le fichier à son arrivée et la bibliothèque le trouve. Désactivé, rien sur le réseau ne peut écrire sur les disques.",
     recvCodeLbl: "Code d'appairage",
     savesTab: "Sauvegardes",
+    cheatsTab: "Triches",
+    cheatsTitle: "Triches",
+    cheatsHint: "Activez et désactivez des triches dans le jeu en cours. Elles restent actives jusqu'à la fermeture du jeu. Sauvegardez dans le jeu pour garder ce qu'elles vous donnent.",
+    cheatsNoGame: "Aucun jeu n'est lancé. Lancez un jeu, puis rouvrez cet écran.",
+    cheatsGame: "En jeu : {tid}, version {version}",
+    cheatsRefresh: "Actualiser",
+    cheatsFetch: "Télécharger des triches",
+    cheatsFetching: "Recherche de triches pour ce jeu…",
+    cheatsFetched: "{n} fichier(s) de triches téléchargé(s).",
+    cheatsFetchedHave: "Vous avez déjà tous les fichiers de triches des collections pour ce jeu.",
+    cheatsFetchedNone: "Les collections de triches n'ont rien pour ce jeu.",
+    cheatsFetchedOther: "Les collections de triches n'ont rien pour cette version du jeu, seulement pour : {versions}.",
+    cheatsOn: "Activée",
+    cheatsOff: "Désactivée",
+    cheatsUnknown: "Incompatible",
+    cheatsUnknownTip: "Le jeu ne contient pas ce que cette triche attend (autre version, ou le jeu l'a modifié) : impossible de la basculer.",
+    cheatsBy: "Par {who}",
+    cheatsDelete: "Supprimer",
+    cheatsDeleteTitle: "Supprimer ce fichier de triches ?",
+    cheatsDeleteAsk: "{file} sera supprimé de la console.",
+    cheatsOthers: "Fichiers de triches pour d'autres jeux ou versions",
+    cheatsNoFiles: "Aucun fichier de triches pour l'instant : utilisez « Télécharger des triches ».",
+    cheatsNoneFit: "Aucun fichier de triches ne correspond encore à ce jeu et à cette version : utilisez « Télécharger des triches ».",
+    cheatsBroken: "Ce fichier est illisible : {detail}",
+    cheatsLoading: "Lecture des triches…",
+    cheatsCredit: "Les triches téléchargées viennent des collections etaHEN et GoldHEN (GPL-3.0), créées par leurs auteurs.",
+    cheatsErr_mismatch: "Cette triche ne correspond pas à cette version du jeu. Rien n'a été écrit.",
+    cheatsErr_no_game: "Aucun jeu n'est lancé.",
+    cheatsErr_other_game: "Ce fichier est pour un autre jeu ou une autre version.",
+    cheatsErr_offline: "Impossible de joindre les collections de triches. Vérifiez la connexion Internet de la console.",
+    cheatsErr_write_failed: "Le jeu n'a pas pris la triche. Fermez le jeu pour l'annuler.",
+    cheatsErr_bad_code: "Les triches sont privées : ouvrez cette page sur la console.",
+    cheatsErr_other: "Un problème est survenu : {detail}",
+    cheatsErr_net: "MaxPack n'a pas répondu.",
     savesTitle: "Parties sauvegardées",
     savesHint: "Faites une copie de sécurité d'une sauvegarde (elle revient telle quelle sur cette console et cet utilisateur) ou une copie pour un autre utilisateur (ses fichiers : pour la donner à un autre utilisateur ou une autre console, ou pour la modifier).",
     savesUser: "Utilisateur",
@@ -4361,6 +4593,40 @@ var MSG = {
     recvHint: "PC の MaxPack から .p5z またはイメージをここへ送れます（maxpack send、またはウィンドウの「本体へ送る」）。本体は届いたときに検証し、ライブラリに表示されます。オフのときは、ネットワークからドライブへ何も書き込めません。",
     recvCodeLbl: "ペアリングコード",
     savesTab: "セーブ",
+    cheatsTab: "チート",
+    cheatsTitle: "チート",
+    cheatsHint: "プレイ中のゲームでチートをオン・オフします。ゲームを閉じるまで有効です。効果を残すにはゲーム内でセーブしてください。",
+    cheatsNoGame: "起動中のゲームがありません。ゲームを起動してから、この画面をもう一度開いてください。",
+    cheatsGame: "プレイ中: {tid}、バージョン {version}",
+    cheatsRefresh: "更新",
+    cheatsFetch: "チートをダウンロード",
+    cheatsFetching: "このゲームのチートを探しています…",
+    cheatsFetched: "チートファイルを {n} 件ダウンロードしました。",
+    cheatsFetchedHave: "このゲームのチートファイルはすべて持っています。",
+    cheatsFetchedNone: "チートコレクションにはこのゲームのものがありません。",
+    cheatsFetchedOther: "このバージョン向けのチートはコレクションにありません。あるのは次のバージョンだけです: {versions}。",
+    cheatsOn: "オン",
+    cheatsOff: "オフ",
+    cheatsUnknown: "合いません",
+    cheatsUnknownTip: "ゲームの中身がこのチートの想定と違います（別バージョン、またはゲームが変更済み）。切り替えできません。",
+    cheatsBy: "作者: {who}",
+    cheatsDelete: "削除",
+    cheatsDeleteTitle: "このチートファイルを削除しますか？",
+    cheatsDeleteAsk: "{file} をコンソールから削除します。",
+    cheatsOthers: "ほかのゲームやバージョンのチートファイル",
+    cheatsNoFiles: "チートファイルはまだありません。「チートをダウンロード」を使ってください。",
+    cheatsNoneFit: "このゲームとバージョンに合うチートファイルはまだありません。「チートをダウンロード」を使ってください。",
+    cheatsBroken: "このファイルは読めません: {detail}",
+    cheatsLoading: "チートを読み込んでいます…",
+    cheatsCredit: "ダウンロードしたチートは etaHEN と GoldHEN のチートコレクション（GPL-3.0）のもので、それぞれの作者が作成しました。",
+    cheatsErr_mismatch: "このチートはこのゲームのバージョンに合いません。何も書き込んでいません。",
+    cheatsErr_no_game: "起動中のゲームがありません。",
+    cheatsErr_other_game: "このファイルは別のゲームまたはバージョン用です。",
+    cheatsErr_offline: "チートコレクションに接続できません。コンソールのインターネット接続を確認してください。",
+    cheatsErr_write_failed: "ゲームがチートを受け付けませんでした。元に戻すにはゲームを閉じてください。",
+    cheatsErr_bad_code: "チートは非公開です: このページはコンソールで開いてください。",
+    cheatsErr_other: "問題が発生しました: {detail}",
+    cheatsErr_net: "MaxPack から応答がありません。",
     savesTitle: "セーブデータ",
     savesHint: "セーブのバックアップ（このコンソールとこのユーザーにそのまま戻ります）、または他のユーザー用コピー（中のファイル：別のユーザーやコンソールに渡す、または編集する）を作成します。",
     savesUser: "ユーザー",
@@ -4804,6 +5070,40 @@ var MSG = {
     recvHint: "O MaxPack no PC pode enviar um .p5z ou uma imagem para cá (maxpack send, ou “Enviar para o console” na janela dele). O console confere o arquivo ao chegar e a biblioteca o encontra. Desligado, nada na rede consegue gravar nos discos.",
     recvCodeLbl: "Código de pareamento",
     savesTab: "Salvamentos",
+    cheatsTab: "Trapaças",
+    cheatsTitle: "Trapaças",
+    cheatsHint: "Ative e desative trapaças no jogo que você está jogando. Elas ficam ativas até o jogo ser fechado. Salve no jogo para manter o que elas derem.",
+    cheatsNoGame: "Nenhum jogo está aberto. Abra um jogo e volte a esta tela.",
+    cheatsGame: "Jogando {tid}, versão {version}",
+    cheatsRefresh: "Atualizar",
+    cheatsFetch: "Baixar trapaças",
+    cheatsFetching: "Procurando trapaças para este jogo…",
+    cheatsFetched: "{n} arquivo(s) de trapaças baixado(s).",
+    cheatsFetchedHave: "Você já tem todos os arquivos de trapaças das coleções para este jogo.",
+    cheatsFetchedNone: "As coleções de trapaças não têm nada para este jogo.",
+    cheatsFetchedOther: "As coleções de trapaças não têm nada para esta versão do jogo, só para: {versions}.",
+    cheatsOn: "Ligada",
+    cheatsOff: "Desligada",
+    cheatsUnknown: "Não serve",
+    cheatsUnknownTip: "O jogo não tem o que esta trapaça espera (outra versão, ou o jogo mudou isso): não dá para alterná-la.",
+    cheatsBy: "Por {who}",
+    cheatsDelete: "Apagar",
+    cheatsDeleteTitle: "Apagar este arquivo de trapaças?",
+    cheatsDeleteAsk: "{file} será apagado do console.",
+    cheatsOthers: "Arquivos de trapaças de outros jogos ou versões",
+    cheatsNoFiles: "Ainda não há arquivos de trapaças: use “Baixar trapaças”.",
+    cheatsNoneFit: "Ainda não há arquivo de trapaças para este jogo e versão: use “Baixar trapaças”.",
+    cheatsBroken: "Não é possível ler este arquivo: {detail}",
+    cheatsLoading: "Lendo as trapaças…",
+    cheatsCredit: "As trapaças baixadas vêm das coleções do etaHEN e do GoldHEN (GPL-3.0), feitas por seus autores.",
+    cheatsErr_mismatch: "Esta trapaça não serve para esta versão do jogo. Nada foi escrito.",
+    cheatsErr_no_game: "Nenhum jogo está aberto.",
+    cheatsErr_other_game: "Este arquivo é de outro jogo ou versão.",
+    cheatsErr_offline: "Não foi possível acessar as coleções de trapaças. Verifique a conexão do console com a internet.",
+    cheatsErr_write_failed: "O jogo não aceitou a trapaça. Feche o jogo para desfazê-la.",
+    cheatsErr_bad_code: "As trapaças são privadas: abra esta página no console.",
+    cheatsErr_other: "Algo deu errado: {detail}",
+    cheatsErr_net: "O MaxPack não respondeu.",
     savesTitle: "Jogos salvos",
     savesHint: "Faça uma cópia de segurança de um salvamento (volta tal como está para este console e este usuário) ou uma cópia para outro usuário (seus arquivos: para dá-lo a outro usuário ou console, ou para editá-lo).",
     savesUser: "Usuário",
@@ -5248,6 +5548,40 @@ var MSG = {
     recvHint: "MaxPack sul PC può inviare qui un .p5z o un'immagine (maxpack send, o «Invia alla console» nella sua finestra). La console controlla il file all'arrivo e la libreria lo trova. Disattivato, niente dalla rete può scrivere sui dischi.",
     recvCodeLbl: "Codice di abbinamento",
     savesTab: "Salvataggi",
+    cheatsTab: "Trucchi",
+    cheatsTitle: "Trucchi",
+    cheatsHint: "Attiva e disattiva i trucchi nel gioco in corso. Restano attivi finché non chiudi il gioco. Salva nel gioco per tenere ciò che ti danno.",
+    cheatsNoGame: "Nessun gioco è in esecuzione. Avvia un gioco, poi riapri questa schermata.",
+    cheatsGame: "In gioco: {tid}, versione {version}",
+    cheatsRefresh: "Aggiorna",
+    cheatsFetch: "Scarica trucchi",
+    cheatsFetching: "Cerco trucchi per questo gioco…",
+    cheatsFetched: "Scaricati {n} file di trucchi.",
+    cheatsFetchedHave: "Hai già tutti i file di trucchi delle raccolte per questo gioco.",
+    cheatsFetchedNone: "Le raccolte di trucchi non hanno niente per questo gioco.",
+    cheatsFetchedOther: "Le raccolte di trucchi non hanno niente per questa versione del gioco, solo per: {versions}.",
+    cheatsOn: "Attivo",
+    cheatsOff: "Disattivo",
+    cheatsUnknown: "Non compatibile",
+    cheatsUnknownTip: "Il gioco non contiene ciò che questo trucco si aspetta (un'altra versione, o il gioco l'ha cambiato): non si può attivare né disattivare.",
+    cheatsBy: "Di {who}",
+    cheatsDelete: "Elimina",
+    cheatsDeleteTitle: "Eliminare questo file di trucchi?",
+    cheatsDeleteAsk: "{file} verrà eliminato dalla console.",
+    cheatsOthers: "File di trucchi per altri giochi o versioni",
+    cheatsNoFiles: "Ancora nessun file di trucchi: usa «Scarica trucchi».",
+    cheatsNoneFit: "Ancora nessun file di trucchi per questo gioco e questa versione: usa «Scarica trucchi».",
+    cheatsBroken: "Questo file non si può leggere: {detail}",
+    cheatsLoading: "Lettura dei trucchi…",
+    cheatsCredit: "I trucchi scaricati vengono dalle raccolte di etaHEN e GoldHEN (GPL-3.0), creati dai loro autori.",
+    cheatsErr_mismatch: "Questo trucco non è adatto a questa versione del gioco. Non è stato scritto nulla.",
+    cheatsErr_no_game: "Nessun gioco è in esecuzione.",
+    cheatsErr_other_game: "Questo file è per un altro gioco o un'altra versione.",
+    cheatsErr_offline: "Impossibile raggiungere le raccolte di trucchi. Controlla la connessione a Internet della console.",
+    cheatsErr_write_failed: "Il gioco non ha accettato il trucco. Chiudi il gioco per annullarlo.",
+    cheatsErr_bad_code: "I trucchi sono privati: apri questa pagina sulla console.",
+    cheatsErr_other: "Qualcosa è andato storto: {detail}",
+    cheatsErr_net: "MaxPack non ha risposto.",
     savesTitle: "Partite salvate",
     savesHint: "Fai una copia di sicurezza di un salvataggio (torna così com'è su questa console e questo utente) o una copia per un altro utente (i suoi file: per darlo a un altro utente o console, o per modificarlo).",
     savesUser: "Utente",
@@ -5683,6 +6017,40 @@ var MSG = {
     recvHint: "PC의 MaxPack에서 .p5z 또는 이미지를 이곳으로 보낼 수 있습니다(maxpack send, 또는 창의 “콘솔로 보내기”). 콘솔이 도착할 때 검증하고 라이브러리에 표시됩니다. 꺼져 있으면 네트워크에서 드라이브에 아무것도 쓸 수 없습니다.",
     recvCodeLbl: "페어링 코드",
     savesTab: "세이브",
+    cheatsTab: "치트",
+    cheatsTitle: "치트",
+    cheatsHint: "플레이 중인 게임에서 치트를 켜고 끕니다. 게임을 닫을 때까지 유지됩니다. 얻은 것을 남기려면 게임에서 저장하세요.",
+    cheatsNoGame: "실행 중인 게임이 없습니다. 게임을 시작한 뒤 이 화면을 다시 여세요.",
+    cheatsGame: "플레이 중: {tid}, 버전 {version}",
+    cheatsRefresh: "새로 고침",
+    cheatsFetch: "치트 다운로드",
+    cheatsFetching: "이 게임의 치트를 찾는 중…",
+    cheatsFetched: "치트 파일 {n}개를 다운로드했습니다.",
+    cheatsFetchedHave: "이 게임의 치트 파일은 이미 모두 있습니다.",
+    cheatsFetchedNone: "치트 모음에 이 게임용 치트가 없습니다.",
+    cheatsFetchedOther: "치트 모음에 이 버전용 치트가 없고, 다음 버전용만 있습니다: {versions}.",
+    cheatsOn: "켜짐",
+    cheatsOff: "꺼짐",
+    cheatsUnknown: "맞지 않음",
+    cheatsUnknownTip: "게임의 내용이 이 치트가 예상한 것과 다릅니다(다른 버전이거나 게임이 바꿈). 켜거나 끌 수 없습니다.",
+    cheatsBy: "만든 사람: {who}",
+    cheatsDelete: "삭제",
+    cheatsDeleteTitle: "이 치트 파일을 삭제할까요?",
+    cheatsDeleteAsk: "{file} 파일이 콘솔에서 삭제됩니다.",
+    cheatsOthers: "다른 게임이나 버전의 치트 파일",
+    cheatsNoFiles: "아직 치트 파일이 없습니다. '치트 다운로드'를 사용하세요.",
+    cheatsNoneFit: "이 게임과 버전에 맞는 치트 파일이 아직 없습니다. '치트 다운로드'를 사용하세요.",
+    cheatsBroken: "이 파일을 읽을 수 없습니다: {detail}",
+    cheatsLoading: "치트를 읽는 중…",
+    cheatsCredit: "다운로드한 치트는 etaHEN과 GoldHEN 치트 모음(GPL-3.0)에서 오며, 각 제작자가 만들었습니다.",
+    cheatsErr_mismatch: "이 치트는 이 게임 버전에 맞지 않습니다. 아무것도 쓰지 않았습니다.",
+    cheatsErr_no_game: "실행 중인 게임이 없습니다.",
+    cheatsErr_other_game: "이 파일은 다른 게임이나 버전용입니다.",
+    cheatsErr_offline: "치트 모음에 연결할 수 없습니다. 콘솔의 인터넷 연결을 확인하세요.",
+    cheatsErr_write_failed: "게임이 치트를 받아들이지 않았습니다. 되돌리려면 게임을 닫으세요.",
+    cheatsErr_bad_code: "치트는 비공개입니다. 이 페이지를 콘솔에서 여세요.",
+    cheatsErr_other: "문제가 생겼습니다: {detail}",
+    cheatsErr_net: "MaxPack이 응답하지 않았습니다.",
     savesTitle: "저장된 게임",
     savesHint: "세이브의 백업(이 콘솔과 이 사용자에게 그대로 되돌림) 또는 다른 사용자용 복사(안의 파일: 다른 사용자나 콘솔에 주거나 편집용)를 만듭니다.",
     savesUser: "사용자",
@@ -6125,6 +6493,40 @@ var MSG = {
     recvHint: "يستطيع MaxPack على الحاسوب إرسال ملف .p5z أو صورة إلى هنا (maxpack send، أو «إرسال إلى الجهاز» في نافذته). يتحقق الجهاز منه عند وصوله وتجده المكتبة. عند الإيقاف لا يستطيع شيء على الشبكة الكتابة على الأقراص.",
     recvCodeLbl: "رمز الاقتران",
     savesTab: "الحفظ",
+    cheatsTab: "الغش",
+    cheatsTitle: "الغش",
+    cheatsHint: "شغّل الغش وأوقفه في اللعبة التي تلعبها. يبقى يعمل حتى تُغلق اللعبة. احفظ في اللعبة لتحتفظ بما يمنحك.",
+    cheatsNoGame: "لا توجد لعبة تعمل. شغّل لعبة ثم افتح هذه الشاشة مرة أخرى.",
+    cheatsGame: "تلعب {tid}، الإصدار {version}",
+    cheatsRefresh: "تحديث",
+    cheatsFetch: "تنزيل الغش",
+    cheatsFetching: "جارٍ البحث عن غش لهذه اللعبة…",
+    cheatsFetched: "تم تنزيل {n} من ملفات الغش.",
+    cheatsFetchedHave: "لديك بالفعل كل ملفات الغش المتوفرة لهذه اللعبة.",
+    cheatsFetchedNone: "لا تحتوي مجموعات الغش على شيء لهذه اللعبة.",
+    cheatsFetchedOther: "لا تحتوي مجموعات الغش على شيء لهذا الإصدار من اللعبة، بل فقط لـ: {versions}.",
+    cheatsOn: "يعمل",
+    cheatsOff: "متوقف",
+    cheatsUnknown: "غير مناسب",
+    cheatsUnknownTip: "لا تحتوي اللعبة على ما يتوقعه هذا الغش (إصدار آخر، أو غيّرته اللعبة): لا يمكن تبديله.",
+    cheatsBy: "بواسطة {who}",
+    cheatsDelete: "حذف",
+    cheatsDeleteTitle: "حذف ملف الغش هذا؟",
+    cheatsDeleteAsk: "سيُحذف {file} من الجهاز.",
+    cheatsOthers: "ملفات غش لألعاب أو إصدارات أخرى",
+    cheatsNoFiles: "لا توجد ملفات غش بعد: استخدم «تنزيل الغش».",
+    cheatsNoneFit: "لا يوجد بعد ملف غش يناسب هذه اللعبة وهذا الإصدار: استخدم «تنزيل الغش».",
+    cheatsBroken: "تعذّرت قراءة هذا الملف: {detail}",
+    cheatsLoading: "جارٍ قراءة الغش…",
+    cheatsCredit: "يأتي الغش الذي تنزّله من مجموعتي etaHEN وGoldHEN (GPL-3.0)، وقد صنعه مؤلفوه.",
+    cheatsErr_mismatch: "هذا الغش لا يناسب هذا الإصدار من اللعبة. لم يُكتب أي شيء.",
+    cheatsErr_no_game: "لا توجد لعبة تعمل.",
+    cheatsErr_other_game: "هذا الملف للعبة أو إصدار آخر.",
+    cheatsErr_offline: "تعذّر الوصول إلى مجموعات الغش. تحقّق من اتصال الجهاز بالإنترنت.",
+    cheatsErr_write_failed: "لم تقبل اللعبة الغش. أغلق اللعبة للتراجع عنه.",
+    cheatsErr_bad_code: "الغش خاص: افتح هذه الصفحة على الجهاز.",
+    cheatsErr_other: "حدث خطأ: {detail}",
+    cheatsErr_net: "لم يستجب MaxPack.",
     savesTitle: "الألعاب المحفوظة",
     savesHint: "أنشئ نسخة احتياطية من ملف حفظ (تعود كما هي إلى هذا الجهاز وهذا المستخدم) أو نسخة لمستخدم آخر (ملفاته: لإعطائه لمستخدم أو جهاز آخر، أو لتعديله).",
     savesUser: "المستخدم",
@@ -8117,6 +8519,7 @@ function setView(v) {
   instView(v === 'install');
   if (v !== 'install') closeOver(true);
   if (v === 'saves') loadSaves();
+  if (v === 'cheats') loadCheats();
   fitInstall();
   logOpen = v === 'settings' && section === 'log';
   fitLog();
@@ -8131,7 +8534,7 @@ function currentView() {
   return on ? on.getAttribute('data-view') : 'library';
 }
 // L1/R1: the screen before or after, round. Not while the sheet or a dialog is open.
-var VIEWS = ['library', 'install', 'saves', 'settings'];
+var VIEWS = ['library', 'install', 'saves', 'cheats', 'settings'];
 function stepView(d) {
   if (modalOpen() || !$('confirm').hidden || overOpen()) return;
   flashKey(d < 0 ? 'L1' : 'R1');
@@ -8155,6 +8558,8 @@ function shoulderStep(d) {
 function renderPadbar() {
   var v = currentView();
   setText($('pad-l2-txt'), t(v === 'settings' ? 'padSection' : v === 'install' ? 'padList' : v === 'saves' ? 'savesPadUser' : 'padFilter'));
+  // Cheats has nothing to step through.
+  setHidden($('pad-l2'), v === 'cheats');
 }
 
 // ---- Saves (src/saves.rs): the list from GET /api/saves, a backup, its progress from /api/state saves ----
@@ -9164,6 +9569,117 @@ async function instInstall(src, dst, replace, del) {
 }
 // Install: the picks go to the engine's queue one after the other, in the order picked (a replace asks for its game
 // and the others go on; no space or an error stops the rest). The layer then opens over the screen.
+// ---- Cheats (src/cheats.rs): GET /api/cheats, a switch (POST /api/cheats/toggle), Download (POST /api/cheats/fetch),
+// Delete (POST /api/cheats/delete). The console's own browser only: a PC's browser cannot send the pairing code. ----
+var chData = null, chBusy = false, chPending = false;
+function chShow(ok, fn) {
+  var b = $('ch-msg');
+  b.classList.toggle('ok', !!ok);
+  b.classList.toggle('warn', !ok);
+  setBanner('ch-msg', !!fn, fn);
+}
+function chErr(j) {
+  var code = j && (j.code || j.error), key = 'cheatsErr_' + code;
+  return MSG.en[key] ? t(key) : t('cheatsErr_other', { detail: (j && j.detail) || code || '?' });
+}
+// One request: {ok, j} with j the JSON answer (null when there was none).
+async function chCall(url, body) {
+  var o = { method: body === undefined ? 'GET' : 'POST', cache: 'no-store' };
+  if (body !== undefined) { o.headers = { 'Content-Type': 'application/json' }; o.body = JSON.stringify(body); }
+  var r = await fetch(url, o), j = null;
+  try { j = await r.json(); } catch (e) { /* not JSON */ }
+  return { ok: !!(r.ok && j && j.ok), j: j };
+}
+async function loadCheats() {
+  if (chBusy) return;
+  chBusy = true;
+  if (!chData) setText($('ch-files'), t('cheatsLoading'));
+  try {
+    var r = await chCall('/api/cheats');
+    if (r.ok) chData = r.j;
+    else chShow(false, function () { return chErr(r.j); });
+  } catch (e) { chShow(false, function () { return t('cheatsErr_net'); }); }
+  chBusy = false;
+  renderCheats();
+}
+// A cheat file: its name, file and authors, Delete, and (when it fits the game) a switch per cheat.
+function chCard(f) {
+  var card = el('div', 'card2 sv-list'), head = el('div', 'sv-item'), main = el('div', 'sv-main');
+  main.appendChild(el('div', 'sv-name', f.name || f.file));
+  var meta = [f.file];
+  if (f.credits && f.credits.length) meta.push(t('cheatsBy', { who: f.credits.join(', ') }));
+  main.appendChild(el('div', 'sv-meta', meta.join(' · ')));
+  if (f.error) main.appendChild(el('div', 'sv-meta sv-flag', t('cheatsBroken', { detail: f.error })));
+  head.appendChild(main);
+  var del = el('button', null, t('cheatsDelete'));
+  del.type = 'button';
+  del.disabled = chPending;
+  del.addEventListener('click', function () { chAskDelete(f.file); });
+  head.appendChild(del);
+  card.appendChild(head);
+  (f.matches && f.mods || []).forEach(function (m, i) {
+    var row = el('div', 'sv-item'), mm = el('div', 'sv-main');
+    mm.appendChild(el('div', 'sv-name', m.name));
+    if (m.hint) mm.appendChild(el('div', 'sv-meta', m.hint));
+    row.appendChild(mm);
+    var b = el('button', 'ch-sw', t(m.on === true ? 'cheatsOn' : m.on === false ? 'cheatsOff' : 'cheatsUnknown'));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(m.on === true));
+    b.disabled = chPending || m.on == null;
+    if (m.on == null) b.title = t('cheatsUnknownTip');
+    b.addEventListener('click', function () { chToggle(f.file, i, !m.on); });
+    row.appendChild(b);
+    if (m.on == null) mm.appendChild(el('div', 'sv-meta sv-flag', t('cheatsUnknownTip')));
+    card.appendChild(row);
+  });
+  return card;
+}
+function renderCheats() {
+  var g = chData && chData.game, files = chData && chData.files || [];
+  setText($('ch-game'), !chData ? '' : g ? t('cheatsGame', { tid: g.title_id, version: g.version || '?' }) : t('cheatsNoGame'));
+  setDisabled($('ch-fetch'), !g || chPending);
+  setDisabled($('ch-refresh'), chPending);
+  var box = $('ch-files'), others = $('ch-others');
+  box.textContent = '';
+  others.textContent = '';
+  if (!chData) return;
+  var fit = files.filter(function (f) { return f.matches; }), rest = files.filter(function (f) { return !f.matches; });
+  fit.forEach(function (f) { box.appendChild(chCard(f)); });
+  if (!fit.length) box.appendChild(el('div', 'card2 sv-list sv-empty', t(g ? 'cheatsNoneFit' : files.length ? 'cheatsNoGame' : 'cheatsNoFiles')));
+  rest.forEach(function (f) { others.appendChild(chCard(f)); });
+  setHidden($('ch-others-h'), !rest.length);
+  setHidden(others, !rest.length);
+}
+async function chDo(url, body, done) {
+  if (chPending) return;
+  chPending = true;
+  renderCheats();
+  try {
+    var r = await chCall(url, body);
+    if (r.ok) done(r.j);
+    else chShow(false, function () { return chErr(r.j); });
+  } catch (e) { chShow(false, function () { return t('cheatsErr_net'); }); }
+  chPending = false;
+  await loadCheats();
+}
+function chToggle(file, i, on) {
+  chDo('/api/cheats/toggle', { file: file, mod: i, on: on }, function () { chShow(true, null); });
+}
+function chAskDelete(file) {
+  ask(t('cheatsDeleteTitle'), t('cheatsDeleteAsk', { file: file }), t('cheatsDelete'), function () {
+    chDo('/api/cheats/delete', { file: file }, function () { chShow(true, null); });
+  });
+}
+$('ch-refresh').onclick = function () { chShow(true, null); loadCheats(); };
+$('ch-fetch').onclick = function () {
+  chShow(true, function () { return t('cheatsFetching'); });
+  chDo('/api/cheats/fetch', {}, function (j) {
+    var n = (j.saved || []).length, have = (j.existing || []).length, v = (j.other_versions || []).join(', ');
+    chShow(n > 0 || have > 0, function () {
+      return n ? t('cheatsFetched', { n: n }) : have ? t('cheatsFetchedHave') : v ? t('cheatsFetchedOther', { versions: v }) : t('cheatsFetchedNone');
+    });
+  });
+};
 $('sv-user').onchange = function () { svUser = this.value; renderSaves(); };
 $('sv-drive').onchange = function () { svDrive = this.value; };
 $('sv-cancel').onclick = async function () {
@@ -9824,7 +10340,7 @@ function renderAll() {
   renderConn();
   renderSaveBar();
   renderPadbar();
-  ['offline', 'lowspace', 'paused', 'waiting', 'smsg', 'eject', 'i-msg'].forEach(function (id) { if ($(id)._live) live($(id), $(id)._live); });
+  ['offline', 'lowspace', 'paused', 'waiting', 'smsg', 'eject', 'i-msg', 'ch-msg'].forEach(function (id) { if ($(id)._live) live($(id), $(id)._live); });
   renderUpdate();
   renderReceive();
   renderAmpr();
@@ -9842,6 +10358,7 @@ function renderAll() {
     if (modalOpen()) { renderModal(); if ($('m-legend')._redo) $('m-legend')._redo(); }
     renderSettingsInfo();
   }
+  if (chData) renderCheats();
   renderTlsList();
   placeTabInd();
   placeNavInd();

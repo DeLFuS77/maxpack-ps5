@@ -587,6 +587,7 @@ fn cheats_route(state: &State, head: &str, method: &str, path: &str, query: &str
         ("POST", "/api/cheats/toggle") => crate::cheats::toggle(body),
         ("POST", "/api/cheats/upload") => crate::cheats::upload(query, body),
         ("POST", "/api/cheats/delete") => crate::cheats::delete(body),
+        ("POST", "/api/cheats/fetch") => crate::cheats::fetch(),
         _ => (404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"})),
     };
     reply(code, "application/json", v.to_string())

@@ -1,5 +1,5 @@
-//! Live cheats (DESIGN.md "Live cheats"): the GoldHEN/etaHEN `.json` cheat files, which file fits a game and
-//! version, and the checked writes of one cheat. A cheat is a list of byte patches at offsets from the base
+//! Live cheats (DESIGN.md "Live cheats"): the GoldHEN/etaHEN `.json` and `.shn` cheat files, which file fits a
+//! game and version (and which files of a cheat collection's index do), and the checked writes of one cheat. A cheat is a list of byte patches at offsets from the base
 //! of the game's `eboot.bin` (or absolute addresses); switching it on writes each patch's `on` bytes, off
 //! writes `off` back. Nothing is written unless every patch first reads exactly the bytes it expects.
 
@@ -50,13 +50,15 @@ pub fn hex_bytes(s: &str) -> Result<Vec<u8>, String> {
     digits.chunks(2).map(|p| -> Result<u8, String> { Ok(val(p[0])? << 4 | val(p[1])?) }).collect()
 }
 
+fn offset_str(s: &str) -> Result<u64, String> {
+    let t = s.trim();
+    let t = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).unwrap_or(t);
+    u64::from_str_radix(t, 16).map_err(|_| format!("bad offset {s:?}"))
+}
+
 fn offset_of(v: &Value) -> Result<u64, String> {
     match v {
-        Value::String(s) => {
-            let t = s.trim();
-            let t = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).unwrap_or(t);
-            u64::from_str_radix(t, 16).map_err(|_| format!("bad offset {s:?}"))
-        }
+        Value::String(s) => offset_str(s),
         Value::Number(n) => n.as_u64().ok_or_else(|| format!("bad offset {n}")),
         _ => Err("missing offset".into()),
     }
@@ -134,13 +136,186 @@ pub fn norm_version(v: &str) -> String {
     format!("{:02}.{:03}.{:03}", n(0), n(1), n(2))
 }
 
-/// The file name `<TID>_<version>[_<process>].json` (any case) is for this game and version.
-pub fn file_matches(file_name: &str, tid: &str, version: &str) -> bool {
+/// The title id and version a cheat file's name `<TID>_<version>[_<more>].json` (or `.shn`) carries, lower case.
+fn name_parts(file_name: &str) -> Option<(String, String)> {
     let lower = file_name.to_ascii_lowercase();
-    let Some(stem) = lower.strip_suffix(".json") else { return false };
+    let stem = lower.strip_suffix(".json").or_else(|| lower.strip_suffix(".shn"))?;
     let mut it = stem.splitn(3, '_');
-    let (Some(t), Some(v)) = (it.next(), it.next()) else { return false };
-    t.eq_ignore_ascii_case(tid) && norm_version(v) == norm_version(version)
+    Some((it.next()?.to_string(), it.next()?.to_string()))
+}
+
+/// The file name `<TID>_<version>[_<process>].json` or `.shn` (any case) is for this game and version.
+pub fn file_matches(file_name: &str, tid: &str, version: &str) -> bool {
+    name_parts(file_name).is_some_and(|(t, v)| t.eq_ignore_ascii_case(tid) && norm_version(&v) == norm_version(version))
+}
+
+/// A cheat file name MaxPack keeps or fetches: `.json` or `.shn`, letters, digits, `_`, `.`, `-` only, no leading
+/// dot, at most 128 bytes. Nothing in it can leave the cheats folder.
+pub fn safe_file_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    name.len() <= 128
+        && (lower.ends_with(".json") || lower.ends_with(".shn"))
+        && !name.starts_with('.')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
+/// A cheat file of either kind, by its name's extension.
+pub fn parse_file(file_name: &str, bytes: &[u8]) -> Result<CheatFile, String> {
+    if file_name.to_ascii_lowercase().ends_with(".shn") {
+        return parse_shn(bytes);
+    }
+    parse_json(std::str::from_utf8(bytes).map_err(|_| "not UTF-8 text".to_string())?)
+}
+
+/// The text of a `.shn`: UTF-16 when it starts with a byte-order mark, else UTF-8 (files that declare utf-16 in
+/// their XML header are often plain ASCII).
+fn shn_text(bytes: &[u8]) -> Result<String, String> {
+    let utf16 = |be: bool| {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| if be { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) })
+            .collect();
+        String::from_utf16(&units).map_err(|_| "bad UTF-16 text".to_string())
+    };
+    match bytes {
+        [0xFF, 0xFE, ..] => utf16(false),
+        [0xFE, 0xFF, ..] => utf16(true),
+        _ => std::str::from_utf8(bytes)
+            .map(|s| s.trim_start_matches('\u{feff}').to_string())
+            .map_err(|_| "not UTF-8 or UTF-16 text".to_string()),
+    }
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+/// Each element `<name ...>inner</name>` (or `<name .../>`, inner empty) in `s`, as (start tag, inner text). Enough
+/// for the Trainer XML of `.shn` files: no CDATA, no comments with tags in them, no `>` inside attribute values.
+fn elements<'a>(s: &'a str, name: &str) -> Vec<(&'a str, &'a str)> {
+    let (open, close) = (format!("<{name}"), format!("</{name}>"));
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = s[at..].find(&open) {
+        let start = at + i;
+        let after = start + open.len();
+        if !s[after..].chars().next().is_some_and(|c| c.is_whitespace() || c == '>' || c == '/') {
+            at = after;
+            continue;
+        }
+        let Some(gt) = s[after..].find('>') else { break };
+        let tag = &s[start..after + gt];
+        let body = after + gt + 1;
+        if tag.ends_with('/') {
+            out.push((tag, ""));
+            at = body;
+            continue;
+        }
+        let Some(j) = s[body..].find(&close) else { break };
+        out.push((tag, &s[body..body + j]));
+        at = body + j + close.len();
+    }
+    out
+}
+
+/// The unescaped, trimmed inner text of the first `<name>` in `s`, or empty.
+fn inner(s: &str, name: &str) -> String {
+    elements(s, name).first().map(|(_, t)| unescape(t.trim())).unwrap_or_default()
+}
+
+/// The unescaped value of attribute `name` in start tag `tag`, or empty.
+fn attr(tag: &str, name: &str) -> String {
+    let mut from = 0;
+    while let Some(i) = tag[from..].find(name) {
+        let at = from + i;
+        from = at + name.len();
+        if !tag[..at].chars().last().is_some_and(char::is_whitespace) {
+            continue;
+        }
+        let Some(rest) = tag[from..].trim_start().strip_prefix('=') else { continue };
+        let rest = rest.trim_start();
+        let Some(q) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') else { continue };
+        if let Some(end) = rest[1..].find(q) {
+            return unescape(&rest[1..1 + end]);
+        }
+    }
+    String::new()
+}
+
+/// A `.shn` cheat file (the Trainer XML of PS4 Cheater): `<Trainer Game Moder Cusa Version Process>` with
+/// `<Cheat Text Description>` elements of `<Cheatline>` patches (`Offset` hex, `ValueOn`/`ValueOff` with dashes,
+/// optional `Absolute`). A line with an empty value is skipped, as etaHEN does, and so is a cheat left without lines;
+/// `Section` is not used (etaHEN rebases every line on the module base too).
+pub fn parse_shn(bytes: &[u8]) -> Result<CheatFile, String> {
+    let text = shn_text(bytes)?;
+    let Some(&(trainer, body)) = elements(&text, "Trainer").first() else {
+        return Err("no Trainer element".into());
+    };
+    let mut mods = Vec::new();
+    for (tag, inside) in elements(body, "Cheat") {
+        let mut patches = Vec::new();
+        for (_, line) in elements(inside, "Cheatline") {
+            let (on, off) = (hex_bytes(&inner(line, "ValueOn"))?, hex_bytes(&inner(line, "ValueOff"))?);
+            if on.is_empty() || off.is_empty() {
+                continue;
+            }
+            let offset = offset_str(&inner(line, "Offset"))?;
+            if on.len() != off.len() {
+                return Err(format!("ValueOn and ValueOff differ in length at offset {offset:#x}"));
+            }
+            let a = inner(line, "Absolute");
+            let absolute = a.eq_ignore_ascii_case("true") || a == "1";
+            patches.push(Patch { offset, on, expected: off.clone(), off, absolute });
+        }
+        if !patches.is_empty() {
+            mods.push(Mod { name: attr(tag, "Text"), hint: attr(tag, "Description"), patches });
+        }
+    }
+    if mods.is_empty() {
+        return Err("no cheats with patches".into());
+    }
+    let process = match attr(trainer, "Process") {
+        p if p.is_empty() => "eboot.bin".to_string(),
+        p => p,
+    };
+    let moder = attr(trainer, "Moder");
+    Ok(CheatFile {
+        name: attr(trainer, "Game"),
+        id: attr(trainer, "Cusa"),
+        version: attr(trainer, "Version"),
+        process,
+        credits: if moder.is_empty() { Vec::new() } else { vec![moder] },
+        mods,
+    })
+}
+
+/// A file a cheat collection's index (`json.txt`, `shn.txt`: lines `<file>=<game name>`) lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexEntry {
+    pub file: String,
+    pub game: String,
+}
+
+/// The files of a collection index for `tid` and `version`, and the other versions it has for `tid` (normalised,
+/// sorted, once each). Only names `safe_file_name` accepts: never `.mc4`, never a path.
+pub fn index_for(index: &str, tid: &str, version: &str) -> (Vec<IndexEntry>, Vec<String>) {
+    let (mut fits, mut others) = (Vec::new(), Vec::new());
+    for line in index.lines() {
+        let Some((file, game)) = line.trim().split_once('=') else { continue };
+        let file = file.trim();
+        let Some((t, v)) = name_parts(file).filter(|_| safe_file_name(file)) else { continue };
+        if !t.eq_ignore_ascii_case(tid) {
+            continue;
+        }
+        if norm_version(&v) == norm_version(version) {
+            fits.push(IndexEntry { file: file.to_string(), game: game.trim().to_string() });
+        } else {
+            others.push(norm_version(&v));
+        }
+    }
+    others.sort();
+    others.dedup();
+    (fits, others)
 }
 
 /// Where a patch goes for the module base `base`.
@@ -292,7 +467,93 @@ mod tests {
         assert!(file_matches("PPSA07642_02.002.000_eboot.bin.json", "PPSA07642", "02.002.000"));
         assert!(!file_matches("PPSA07642_01.000.000.json", "PPSA07642", "02.002.000"));
         assert!(!file_matches("PPSA07643_02.002.000.json", "PPSA07642", "02.002.000"));
-        assert!(!file_matches("PPSA07642_02.002.000.shn", "PPSA07642", "02.002.000"));
+        assert!(file_matches("PPSA07642_02.002.000.shn", "PPSA07642", "02.002.000"));
+        assert!(file_matches("CUSA00031_01.00_2.shn", "CUSA00031", "01.00"));
+        assert!(!file_matches("PPSA07642_02.002.000.mc4", "PPSA07642", "02.002.000"));
+    }
+
+    const SHN: &str = r#"<?xml version="1.0" encoding="utf-16"?>
+<Trainer xmlns:xsd="http://www.w3.org/2001/XMLSchema" Game="Example &amp; Co" Moder="someone" Cusa="CUSA00001" Version="01.04" Process="eboot.bin">
+  <Genres Name="Action" />
+  <Items />
+  <Cheat Text="Infinite HP" Description="keeps &quot;HP&quot; full">
+    <Cheatline>
+      <Offset>43858AA</Offset>
+      <Section>0</Section>
+      <ValueOn>C5-FA-11</ValueOn>
+      <ValueOff>C5-FA-51</ValueOff>
+    </Cheatline>
+    <Cheatline>
+      <Offset>10</Offset>
+      <Section>0</Section>
+      <ValueOn>90</ValueOn>
+      <ValueOff>74</ValueOff>
+      <Absolute>true</Absolute>
+    </Cheatline>
+  </Cheat>
+  <Cheat Text="Empty" Description="">
+    <Cheatline><Offset>20</Offset><Section>0</Section><ValueOn></ValueOn><ValueOff></ValueOff></Cheatline>
+  </Cheat>
+</Trainer>"#;
+
+    #[test]
+    fn parses_shn() {
+        let f = parse_shn(SHN.as_bytes()).unwrap();
+        assert_eq!((f.name.as_str(), f.id.as_str(), f.version.as_str(), f.process.as_str()), ("Example & Co", "CUSA00001", "01.04", "eboot.bin"));
+        assert_eq!(f.credits, vec!["someone".to_string()]);
+        assert_eq!(f.mods.len(), 1, "a cheat whose lines are all empty is skipped");
+        let m = &f.mods[0];
+        assert_eq!((m.name.as_str(), m.hint.as_str()), ("Infinite HP", "keeps \"HP\" full"));
+        assert_eq!(m.patches[0], Patch { offset: 0x43858AA, on: vec![0xC5, 0xFA, 0x11], off: vec![0xC5, 0xFA, 0x51], expected: vec![0xC5, 0xFA, 0x51], absolute: false });
+        assert!(m.patches[1].absolute);
+    }
+
+    #[test]
+    fn parses_shn_utf16() {
+        for be in [false, true] {
+            let mut b = if be { vec![0xFE, 0xFF] } else { vec![0xFF, 0xFE] };
+            for u in SHN.encode_utf16() {
+                b.extend_from_slice(&if be { u.to_be_bytes() } else { u.to_le_bytes() });
+            }
+            assert_eq!(parse_shn(&b).unwrap(), parse_shn(SHN.as_bytes()).unwrap());
+        }
+    }
+
+    #[test]
+    fn shn_refused() {
+        assert!(parse_shn(b"<NotATrainer/>").is_err());
+        assert!(parse_shn(b"<Trainer Game=\"x\"></Trainer>").is_err(), "no cheats");
+        let odd = b"<Trainer><Cheat Text=\"x\"><Cheatline><Offset>1</Offset><ValueOn>90-90</ValueOn><ValueOff>74</ValueOff></Cheatline></Cheat></Trainer>";
+        assert!(parse_shn(odd).is_err(), "on and off of different lengths");
+    }
+
+    #[test]
+    fn parse_file_by_extension() {
+        assert_eq!(parse_file("A_1.shn", SHN.as_bytes()).unwrap().mods.len(), 1);
+        assert_eq!(parse_file("A_1.json", SAMPLE.as_bytes()).unwrap().mods.len(), 2);
+        assert!(parse_file("A_1.json", SHN.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn safe_names() {
+        assert!(safe_file_name("PPSA07642_02.002.000.json"));
+        assert!(safe_file_name("CUSA00031_01.00_2.shn"));
+        assert!(!safe_file_name("../x.json"));
+        assert!(!safe_file_name("a/b.json"));
+        assert!(!safe_file_name(".hidden.json"));
+        assert!(!safe_file_name("CUSA00002_01.00.mc4"));
+        assert!(!safe_file_name(&format!("{}.json", "a".repeat(124))));
+    }
+
+    #[test]
+    fn index_picks_game_and_version() {
+        let idx = "PPSA07642_02.002.000.json=The Game\r\nPPSA07642_1.0.json=The Game\nPPSA07642_02.002.000.mc4=The Game\n\
+                   PPSA07643_02.002.000.json=Other\n../PPSA07642_02.002.000.json=bad\nnot a line\nppsa07642_2.2_eboot.bin.shn=x\n";
+        let (fits, others) = index_for(idx, "PPSA07642", "02.002.000");
+        let names: Vec<&str> = fits.iter().map(|e| e.file.as_str()).collect();
+        assert_eq!(names, vec!["PPSA07642_02.002.000.json", "ppsa07642_2.2_eboot.bin.shn"]);
+        assert_eq!(fits[0].game, "The Game");
+        assert_eq!(others, vec!["01.000.000".to_string()]);
     }
 
     fn two() -> Mod {
