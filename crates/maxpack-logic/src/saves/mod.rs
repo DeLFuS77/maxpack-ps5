@@ -389,6 +389,17 @@ pub fn is_transfer(m: &ReadManifest, uid: u32, dir: &str, this_console: &str) ->
     m.uid != uid || m.dir_name != dir || m.console != this_console
 }
 
+/// A backup's file name says what is inside: `<title_id>_<dir>_<uid>_<date>_<x|o>.mpsave` as its manifest has them
+/// (the page finds a backup's save by its name).
+pub fn name_matches(name: &str, m: &ReadManifest) -> bool {
+    let kind = if m.kind == Kind::Encrypted { "_x.mpsave" } else { "_o.mpsave" };
+    let head = format!("{}_{}_{:08x}_", m.title_id, m.dir_name, m.uid);
+    name.len() == head.len() + "20120116-220000".len() + kind.len()
+        && name.starts_with(&head)
+        && name.ends_with(kind)
+        && name[head.len()..name.len() - kind.len()].bytes().enumerate().all(|(i, b)| if i == 8 { b == b'-' } else { b.is_ascii_digit() })
+}
+
 /// The most a piece of an upload from the PC may carry.
 pub const UPLOAD_PIECE: u64 = 64 << 20;
 
@@ -410,6 +421,19 @@ pub fn upload_check(name: &str, offset: u64, have: Option<u64>, len: u64) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_matches_manifest() {
+        let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
+        let exact = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap();
+        assert!(name_matches("PPSA01325_sce_sdmemory_11dcf0c6_20120116-220000_o.mpsave", &open));
+        assert!(name_matches("PPSA01325_sce_sdmemory_11dcf0c6_20120116-220000_x.mpsave", &exact));
+        for bad in ["PPSA01325_sce_sdmemory_11dcf0c6_20120116-220000_x.mpsave", "PPSA01326_sce_sdmemory_11dcf0c6_20120116-220000_o.mpsave",
+            "PPSA01325_sce_sdmemory_11dcf0c7_20120116-220000_o.mpsave", "PPSA01325_other_11dcf0c6_20120116-220000_o.mpsave",
+            "PPSA01325_sce_sdmemory_11dcf0c6_2012011x-220000_o.mpsave", "PPSA01325_sce_sdmemory_11dcf0c6_o.mpsave"] {
+            assert!(!name_matches(bad, &open), "{bad}");
+        }
+    }
 
     #[test]
     fn upload_offset_checks() {

@@ -112,9 +112,20 @@ pub fn init(state: Arc<State>) {
     }
 }
 
-/// A backup is under way: no other job of the engine starts (src/jobs.rs).
+/// A backup or a restore is under way, or an upload from the PC sent a piece within UPLOAD_IDLE_MS: no other job of
+/// the engine starts (src/jobs.rs).
 pub fn active() -> bool {
-    with(|s| s.cur.is_some())
+    with(|s| s.cur.is_some()) || uploading()
+}
+
+/// An upload counts as under way this long after its last piece (the PC sends the next one at once).
+const UPLOAD_IDLE_MS: u64 = 60_000;
+/// When the last piece of an upload came (crate::sys::uptime_ms), 0 when none is under way.
+static UPLOAD_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn uploading() -> bool {
+    let at = UPLOAD_AT.load(Ordering::SeqCst);
+    at != 0 && crate::sys::uptime_ms().saturating_sub(at) < UPLOAD_IDLE_MS
 }
 
 /// A backup writes to the drive mounted at `mount` (eject refuses it).
@@ -1052,7 +1063,11 @@ pub fn upload_put(state: &State, head: &str, query: &str, pre: &[u8], len: Optio
     let (Some(name), Some(offset)) = (query_param(query, "name"), query_param(query, "offset").and_then(parse_offset)) else {
         return refuse(400, "bad_request", "expected ?name=<backup>&offset=<n>");
     };
-    let Ok(_lock) = UPLOAD.try_lock() else { return refuse(409, "upload_running", "another upload is under way") };
+    let _lock = match UPLOAD.try_lock() {
+        Ok(l) => l,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return refuse(409, "upload_running", "another upload is under way"),
+    };
     if QUIT.load(Ordering::SeqCst) {
         return refuse(503, "stopping", "MaxPack is quitting");
     }
@@ -1064,10 +1079,20 @@ pub fn upload_put(state: &State, head: &str, query: &str, pre: &[u8], len: Optio
     if Path::new(HOME).join(name).exists() {
         return refuse(409, "exists", format!("{name} is already on the console"));
     }
-    let need = offset.saturating_add(len).saturating_add(DATA_MARGIN);
+    // An upload starts only with no other job at work (and none starts while it goes on: `active`).
+    if offset == 0 {
+        if let Some(b) = maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), crate::receive::active(),
+            crate::copy::active(), with(|s| s.cur.is_some()))
+        {
+            return refuse(409, b.code(), b.detail());
+        }
+    }
+    // What came so far is on /data already: only this piece needs room.
+    let need = len.saturating_add(DATA_MARGIN);
     if crate::storage::free("/data").map_or(true, |f| f < need) {
         return refuse(507, "no_space", format!("/data needs about {need} bytes free"));
     }
+    UPLOAD_AT.store(crate::sys::uptime_ms().max(1), Ordering::SeqCst);
     if let Err(e) = fs::create_dir_all(HOME) {
         return refuse(500, "io_error", format!("{HOME}: {e}"));
     }
@@ -1099,6 +1124,7 @@ pub fn upload_put(state: &State, head: &str, query: &str, pre: &[u8], len: Optio
             return refuse(500, "io_error", format!("write {}: {e}", part.display()));
         }
         written += n as u64;
+        UPLOAD_AT.store(crate::sys::uptime_ms().max(1), Ordering::SeqCst);
     }
     // A piece cut short: what came stays, and the PC goes on from `have`.
     let _ = f.sync_all();
@@ -1118,7 +1144,11 @@ pub fn upload_finish(body: &[u8]) -> (u16, Value) {
     let Some(size) = req.get("size").and_then(Value::as_u64).filter(|_| logic::is_backup_name(name)) else {
         return refuse(400, "bad_request", "expected name (a .mpsave) and size");
     };
-    let Ok(_lock) = UPLOAD.try_lock() else { return refuse(409, "upload_running", "another upload is under way") };
+    let _lock = match UPLOAD.try_lock() {
+        Ok(l) => l,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return refuse(409, "upload_running", "another upload is under way"),
+    };
     let (part, to) = (upload_part(name), Path::new(HOME).join(name));
     let have = fs::symlink_metadata(&part).ok().filter(|m| m.is_file()).map(|m| m.len());
     if have != Some(size) {
@@ -1127,7 +1157,11 @@ pub fn upload_finish(body: &[u8]) -> (u16, Value) {
     if to.exists() {
         return refuse(409, "exists", format!("{name} is already on the console"));
     }
-    if let Err(e) = check_whole(&part) {
+    let checked = check_whole(&part).and_then(|m| {
+        if logic::name_matches(name, &m) { Ok(()) } else { Err(format!("{name} is not the name of the backup inside ({}, {}, {:08x})", m.title_id, m.dir_name, m.uid)) }
+    });
+    UPLOAD_AT.store(0, Ordering::SeqCst);
+    if let Err(e) = checked {
         let _ = fs::remove_file(&part);
         log!("saves: upload {name} refused: {e}");
         return refuse(422, "bad_backup", e);
@@ -1142,8 +1176,8 @@ pub fn upload_finish(body: &[u8]) -> (u16, Value) {
     (200, json!({"ok": true, "name": name}))
 }
 
-/// A backup is whole: `open_backup`, and every file its manifest lists reads with its CRC and SHA-256.
-fn check_whole(path: &Path) -> Result<(), String> {
+/// A backup is whole: `open_backup`, and every file its manifest lists reads with its CRC and SHA-256. Its manifest.
+fn check_whole(path: &Path) -> Result<ReadManifest, String> {
     let (mut f, entries, m) = open_backup(path)?;
     let mut buf = vec![0u8; CHUNK];
     for (p, _, _, sha) in &m.files {
@@ -1161,5 +1195,5 @@ fn check_whole(path: &Path) -> Result<(), String> {
             return Err(format!("{p} is damaged in the backup"));
         }
     }
-    Ok(())
+    Ok(m)
 }
