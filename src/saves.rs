@@ -1028,3 +1028,138 @@ fn restore_worker(job: Restore) {
         st.wake();
     }
 }
+
+// ---- Upload: a backup from the PC (DESIGN.md "Saves", Upload) ----
+
+/// One upload at a time: its pieces and its finish.
+static UPLOAD: Mutex<()> = Mutex::new(());
+
+fn upload_part(name: &str) -> PathBuf {
+    Path::new(HOME).join(logic::part_name(name))
+}
+
+/// PUT /api/saves/upload?name=<n>&offset=<o>: the body (Content-Length `len`, of which `pre` came with the head)
+/// goes at `offset` of `<HOME>/<n>.part` (0 starts it again). Behind the pairing code. `Expect: 100-continue` is
+/// answered only once the piece is taken, so a refused one is never sent. (status, JSON).
+pub fn upload_put(state: &State, head: &str, query: &str, pre: &[u8], len: Option<u64>, conn: &mut std::net::TcpStream, peer: std::net::IpAddr) -> (u16, Value) {
+    use maxpack_logic::receive::{parse_offset, query_param};
+    use std::os::unix::fs::{FileExt, OpenOptionsExt};
+    if let Err(r) = crate::receive::gate(state, head, query, peer) {
+        let a: crate::receive::Answer = r.into();
+        return (a.status, a.body);
+    }
+    let Some(len) = len else { return refuse(411, "length_required", "a piece needs its Content-Length") };
+    let (Some(name), Some(offset)) = (query_param(query, "name"), query_param(query, "offset").and_then(parse_offset)) else {
+        return refuse(400, "bad_request", "expected ?name=<backup>&offset=<n>");
+    };
+    let Ok(_lock) = UPLOAD.try_lock() else { return refuse(409, "upload_running", "another upload is under way") };
+    if QUIT.load(Ordering::SeqCst) {
+        return refuse(503, "stopping", "MaxPack is quitting");
+    }
+    let part = upload_part(name);
+    let have = fs::symlink_metadata(&part).ok().filter(|m| m.is_file()).map(|m| m.len());
+    if let Err((status, code, detail)) = logic::upload_check(name, offset, have, len) {
+        return refuse(status, code, detail);
+    }
+    if Path::new(HOME).join(name).exists() {
+        return refuse(409, "exists", format!("{name} is already on the console"));
+    }
+    let need = offset.saturating_add(len).saturating_add(DATA_MARGIN);
+    if crate::storage::free("/data").map_or(true, |f| f < need) {
+        return refuse(507, "no_space", format!("/data needs about {need} bytes free"));
+    }
+    if let Err(e) = fs::create_dir_all(HOME) {
+        return refuse(500, "io_error", format!("{HOME}: {e}"));
+    }
+    let f = match fs::OpenOptions::new().write(true).create(true).truncate(offset == 0).custom_flags(libc::O_NOFOLLOW).open(&part) {
+        Ok(f) => f,
+        Err(e) => return refuse(500, "io_error", format!("{}: {e}", part.display())),
+    };
+    let expect = head.lines().any(|l| l.split_once(':').is_some_and(|(k, v)| k.trim().eq_ignore_ascii_case("expect") && v.trim().eq_ignore_ascii_case("100-continue")));
+    if expect && conn.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").is_err() {
+        return refuse(400, "bad_request", "the connection went");
+    }
+    let mut buf = vec![0u8; CHUNK];
+    let mut written = 0u64;
+    let mut pre = &pre[..pre.len().min(len as usize)];
+    while written < len {
+        let n = if !pre.is_empty() {
+            let n = pre.len().min(CHUNK);
+            buf[..n].copy_from_slice(&pre[..n]);
+            pre = &pre[n..];
+            n
+        } else {
+            let want = buf.len().min((len - written) as usize);
+            match conn.read(&mut buf[..want]) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => n,
+            }
+        };
+        if let Err(e) = f.write_all_at(&buf[..n], offset + written) {
+            return refuse(500, "io_error", format!("write {}: {e}", part.display()));
+        }
+        written += n as u64;
+    }
+    // A piece cut short: what came stays, and the PC goes on from `have`.
+    let _ = f.sync_all();
+    let have = offset + written;
+    if written < len {
+        return (400, json!({"ok": false, "code": "short", "detail": "the piece was cut short", "have": have}));
+    }
+    (200, json!({"ok": true, "have": have}))
+}
+
+/// POST /api/saves/upload/finish `{"name","size"}`: the upload must be `size` bytes and a whole backup (its zip
+/// index, its manifest, and every file listed with its CRC and SHA-256); then it is listed under its name. One that
+/// is not is deleted. (status, JSON).
+pub fn upload_finish(body: &[u8]) -> (u16, Value) {
+    let Ok(req) = serde_json::from_slice::<Value>(body) else { return refuse(400, "bad_request", "expected a JSON object") };
+    let name = req.get("name").and_then(Value::as_str).unwrap_or("");
+    let Some(size) = req.get("size").and_then(Value::as_u64).filter(|_| logic::is_backup_name(name)) else {
+        return refuse(400, "bad_request", "expected name (a .mpsave) and size");
+    };
+    let Ok(_lock) = UPLOAD.try_lock() else { return refuse(409, "upload_running", "another upload is under way") };
+    let (part, to) = (upload_part(name), Path::new(HOME).join(name));
+    let have = fs::symlink_metadata(&part).ok().filter(|m| m.is_file()).map(|m| m.len());
+    if have != Some(size) {
+        return refuse(409, "bad_offset", format!("the upload has {} bytes, not {size}", have.unwrap_or(0)));
+    }
+    if to.exists() {
+        return refuse(409, "exists", format!("{name} is already on the console"));
+    }
+    if let Err(e) = check_whole(&part) {
+        let _ = fs::remove_file(&part);
+        log!("saves: upload {name} refused: {e}");
+        return refuse(422, "bad_backup", e);
+    }
+    if let Err(e) = fs::rename(&part, &to) {
+        return refuse(500, "io_error", format!("rename {}: {e}", part.display()));
+    }
+    if let Ok(d) = File::open(HOME) {
+        let _ = d.sync_all();
+    }
+    log!("saves: uploaded {name} ({size} bytes)");
+    (200, json!({"ok": true, "name": name}))
+}
+
+/// A backup is whole: `open_backup`, and every file its manifest lists reads with its CRC and SHA-256.
+fn check_whole(path: &Path) -> Result<(), String> {
+    let (mut f, entries, m) = open_backup(path)?;
+    let mut buf = vec![0u8; CHUNK];
+    for (p, _, _, sha) in &m.files {
+        let e = entries.iter().find(|e| &e.name == p).ok_or(format!("{p} is not in the backup"))?;
+        f.seek(SeekFrom::Start(e.data_offset)).map_err(|err| format!("seek: {err}"))?;
+        let (mut left, mut crc, mut h) = (e.size, 0u32, Sha256::new());
+        while left > 0 {
+            let n = left.min(CHUNK as u64) as usize;
+            f.read_exact(&mut buf[..n]).map_err(|err| format!("read {p}: {err}"))?;
+            crc = logic::zip::crc32(crc, &buf[..n]);
+            h.update(&buf[..n]);
+            left -= n as u64;
+        }
+        if crc != e.crc || &sha256::hex(&h.finish()) != sha {
+            return Err(format!("{p} is damaged in the backup"));
+        }
+    }
+    Ok(())
+}

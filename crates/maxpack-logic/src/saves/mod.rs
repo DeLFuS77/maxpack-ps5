@@ -389,9 +389,41 @@ pub fn is_transfer(m: &ReadManifest, uid: u32, dir: &str, this_console: &str) ->
     m.uid != uid || m.dir_name != dir || m.console != this_console
 }
 
+/// The most a piece of an upload from the PC may carry.
+pub const UPLOAD_PIECE: u64 = 64 << 20;
+
+/// Whether a piece of an upload is taken: `name` a backup's name, `offset` where the piece goes (0 starts it again,
+/// any other the end of what came so far, `have`), and `len` at most UPLOAD_PIECE. Err: (status, code, detail).
+pub fn upload_check(name: &str, offset: u64, have: Option<u64>, len: u64) -> Result<(), (u16, &'static str, String)> {
+    if !is_backup_name(name) {
+        return Err((400, "bad_request", "expected the name of a .mpsave".into()));
+    }
+    if len > UPLOAD_PIECE {
+        return Err((413, "too_large", format!("a piece carries at most {UPLOAD_PIECE} bytes")));
+    }
+    if offset != 0 && have != Some(offset) {
+        return Err((409, "bad_offset", format!("the upload has {} bytes", have.unwrap_or(0))));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upload_offset_checks() {
+        let n = "PPSA08576_sce_sdmemory_2a2b2c2d_20120116-220000_o.mpsave";
+        assert_eq!(upload_check(n, 0, None, 10), Ok(()));
+        assert_eq!(upload_check(n, 0, Some(99), 10), Ok(()));
+        assert_eq!(upload_check(n, 10, Some(10), UPLOAD_PIECE), Ok(()));
+        assert_eq!(upload_check(n, 10, Some(5), 1).unwrap_err().1, "bad_offset");
+        assert_eq!(upload_check(n, 10, None, 1).unwrap_err().1, "bad_offset");
+        assert_eq!(upload_check(n, 0, None, UPLOAD_PIECE + 1).unwrap_err().1, "too_large");
+        for bad in ["../x.mpsave", "x.mpsave.part", "a/b.mpsave", ""] {
+            assert_eq!(upload_check(bad, 0, None, 1).unwrap_err().1, "bad_request", "{bad}");
+        }
+    }
 
     fn sample(kind: Kind) -> Manifest {
         Manifest {

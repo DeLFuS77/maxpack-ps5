@@ -346,12 +346,18 @@ fn handle(state: &State, mut conn: TcpStream) -> std::io::Result<()> {
             Ok(()) => route(state, &head, &body, loopback, peer),
             Err(why) => refused(&head, why),
         },
-        // PUT /api/receive/data: its body (up to 64 MiB) goes to the file as it comes (src/receive.rs).
+        // PUT /api/receive/data and /api/saves/upload: the body (up to 64 MiB) goes to the file as it comes
+        // (src/receive.rs, src/saves.rs).
         Ok(Request::Stream { head, pre, len }) => match maxpack_logic::http::check(&head) {
             Ok(()) => {
                 let target = head.lines().next().unwrap_or("").split(' ').nth(1).unwrap_or("");
-                let query = target.split_once('?').map_or("", |(_, q)| q);
-                receive_reply(crate::receive::put(state, &head, query, &pre, len, &mut conn, peer))
+                let (path, query) = target.split_once('?').unwrap_or((target, ""));
+                if path == "/api/saves/upload" {
+                    let (code, v) = crate::saves::upload_put(state, &head, query, &pre, len, &mut conn, peer);
+                    reply(code, "application/json", v.to_string())
+                } else {
+                    receive_reply(crate::receive::put(state, &head, query, &pre, len, &mut conn, peer))
+                }
             }
             Err(why) => refused(&head, why),
         },
@@ -422,11 +428,12 @@ enum Request {
     Stream { head: String, pre: Vec<u8>, len: Option<u64> },
 }
 
-/// The receive's data route, by its request line: its body is not held in memory.
+/// The routes whose body is not held in memory, by their request line: the receive's data and a save's upload.
 fn streams(head: &str) -> bool {
     let line = head.lines().next().unwrap_or("");
     let mut parts = line.split(' ');
-    parts.next() == Some("PUT") && parts.next().is_some_and(|t| t.split('?').next() == Some("/api/receive/data"))
+    parts.next() == Some("PUT")
+        && parts.next().is_some_and(|t| matches!(t.split('?').next(), Some("/api/receive/data" | "/api/saves/upload")))
 }
 
 /// Request line + headers, and the body by Content-Length; Err(status) when the head exceeds
@@ -555,6 +562,7 @@ fn saves_route(state: &State, head: &str, method: &str, path: &str, query: &str,
         ("POST", "/api/saves/backup") => json_reply(crate::saves::start(state, body)),
         ("POST", "/api/saves/cancel") => json_reply(crate::saves::cancel()),
         ("POST", "/api/saves/restore") => json_reply(crate::saves::restore(state, body)),
+        ("POST", "/api/saves/upload/finish") => json_reply(crate::saves::upload_finish(body)),
         ("GET", "/api/saves/file") => match crate::saves::file(query) {
             Ok((p, len, name)) => Reply { file: Some((p, len, name)), ..reply(200, "application/zip", "") },
             Err(r) => json_reply(r),
