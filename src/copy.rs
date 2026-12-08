@@ -133,7 +133,7 @@ pub fn start(state: &State, body: &[u8]) -> (u16, Value) {
     }
     // As a receive's start: the other jobs checked and the queue set while no other job can slip in.
     let _gate = crate::jobs::gate();
-    if let Some(b) = maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), crate::receive::active(), false) {
+    if let Some(b) = maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), crate::receive::active(), false, crate::saves::active()) {
         let r = Refusal::Busy(b);
         return (r.status(), r.json());
     }

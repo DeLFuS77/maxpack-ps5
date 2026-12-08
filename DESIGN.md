@@ -1314,7 +1314,7 @@ receive from the PC (Receive from the PC) and the copies of a `.p5z` to another 
 installer's (install, verify, uninstall). The engine's progress
 hook and cancel flag are one per process, so one job of the engine runs at a time: a console job does not start while
 the installer runs or queues one (`installer::idle`) or another console job runs (409 `install_running`,
-`verify_running`, `receive_running`, `copy_running`; the receive's start says `busy`), and the installer's `install`,
+`verify_running`, `receive_running`, `copy_running`, `saves_running`; the receive's start says `busy`), and the installer's `install`,
 `verify` and `uninstall` are 409 `console_busy` while one runs. The copies count from the first one queued to the last
 one's end; a start while they run adds to them. `jobs::gate` is held while a console job checks and sets itself up
 and while web.rs forwards such an installer request (`hold_off`), so neither slips in beside the other. A receive
@@ -1325,7 +1325,113 @@ running blocks a verify: MaxPack's launches (`running`) and every process's app 
 counts as a game). Quitting (`POST /api/quit`, another copy taking the port) cancels a verify and stops a receive's
 verify keeping its file, and stops the copies deleting what was written; a receive's PUT ends with the process and its
 bytes stay. Delete and eject wait for a copy from or to that file or drive (409), and for a verify
-of that file or drive (409), and eject for a receive writing on that drive.
+of that file or drive (409), and eject for a receive writing on that drive. A save backup (Saves) is a console job
+too, from its start to its end; quitting stops it (its `.part` deleted, its mount taken down), and eject waits for one
+writing on that drive (409).
+
+## Saves (`src/saves.rs`, `ps5/saves.c`, `maxpack_logic::saves`)
+Backups of the console users' PS5 saves, as `.mpsave` files. The user's savedata is only ever read: an image is copied
+to `/data/maxpack/saves/.work/` and only that copy is mounted (ps5/saves.c: the sealed key at 0x800 unwrapped by
+`/dev/pfsmgr` ioctl 0xC0845302, `sceFsMountSaveData` with the "system" budget, after n0llptr's GPL save mounter; no
+authid change needed on 13.60). savedata.db (`/system_data/savedata_prospero/<uid>/db/user/savedata.db`, which the
+system keeps open) is read from a copy (with its `-wal` and `-shm`), opened read-only (`mp_saves_db_rows`). The list's
+copies go to `.work/list/` and a backup's to `.work/job/` (emptied by a guard on every way out), so a list never waits
+for a backup.
+- **The list** (`GET /api/saves`): the users are the `/user/home/<8 hex>` dirs; each user's saves are savedata.db's rows
+  merged with the images `savedata_prospero/<TITLEID>/sdimg_<dir>` (`maxpack_logic::saves::merge`): a row with no
+  image is listed with no size (a broken slot, `is_broken`/`fake_broken` → `broken`), an image with no row is `orphan`,
+  the system's spare copy `sdimg_sce_bu_<dir>` is that save's `has_bu`. PS4 saves (`CUSA`) on the PS5 are listed too,
+  with `ps4`: their images are `savedata/<TITLEID>/sdimg_<dir>` with the sealed key beside them as `<dir>.bin`
+  (`key_name`; mounted with `mp_saves_mount_key`, the key read from that file instead of 0x800 of the image), their
+  rows in `/system_data/savedata/<uid>/db/user/savedata.db` (the same table), their icons in `savedata_meta/`. Everything
+  below works for them as for PS5 saves: an exact backup also carries `image/<dir>.bin` (one without it never restores),
+  and restoring one with a key other than the slot's makes the new image `.sdimg_<dir>.maxpack-ready`, then puts the
+  key in (from `.<dir>.bin.maxpack-new`), then the image; cut short, `saves::init` puts a ready image in place when no
+  new key is left beside it (the key went in) and deletes both when one is (nothing changed); the old key goes back if
+  the image cannot take its place. With the same key only the image changes. An open one keeps the slot's own key. The
+  two savedata.db are read each on its own (one that cannot be read leaves the other's rows).
+  A PS4 image does not mount with the payload's own credentials on 13.60 (0x80020020, also with the image beside the
+  slot): `mp_saves_mount_key` tries it again with authid 0x4800000000000010 and every capability (as n0llptr's mounter)
+  and puts them back right after; a PS5 one never needs it. The unwrap of either key by `/dev/pfsmgr` leaves the
+  buffer as it was (the key passed is zeros) and the mount works all the same. `GET /api/saves/probe?uid&title_id&dir`
+  shows those codes for copies of a save (in `.work/probe/` and beside the slot as `.*.maxpack-probe`, deleted at
+  once and by `saves::init`); it never mounts or changes the slot.
+  Also `backups` (each drive's finished `.mpsave`, newest first), `drives`, and the
+  `job`/`last` of `/api/state` `saves`.
+- **A backup** (`POST /api/saves/backup {"uid","title_id","dir","kind","drive"}`): `kind` `encrypted` (the image as it
+  is: it restores only to this console and user) or `decrypted` (the files inside: for another user or console, or an
+  editor). `drive` `internal` (`/data/maxpack/saves/`) or a USB/extended drive's id (`usb0`.., `ext0`..:
+  `<mount>/maxpack-saves/`). Refused: 400 `bad_request`, `no_drive`; 404 `no_such_save` (no image, or a PS4 save's key);
+  507 `no_space` (/data must keep the image copy plus 256 MiB free, plus the backup when it goes there; another drive
+  the backup's size plus 16 MiB); 409 `game_running` (that title runs, or the process list cannot be read), a busy
+  job's code (Console jobs). A backup fails when the image changed while it was copied (size or mtime: its game saved
+  meanwhile), and an open one when the mounted save cannot be read or gives no file; a savedata.db that cannot be read
+  only leaves `db_row` null. One thread writes it: the image copied to `.work/image` (`copy_image`), for
+  `decrypted` mounted at `/mnt/pfs/maxpack_saves` (`mount`; always taken down, also on an error or a cancel), then the
+  zip (`pack`) to `<name>.part`, synced and renamed (a failed rename deletes the `.part`). `/api/state` `saves` gives the
+  console's own page `job` `{title_id, dir, kind, drive, stage, done, total}` and `last`, the end `{end:
+  done|cancelled|failed, name, size, skipped, detail, seq, ...}` (`seq` starts again with the payload); the network gets
+  only `{busy}`, the rest being in `/api/saves`.
+- **The file**: a stored zip (`maxpack_logic::saves::zip`, every entry method 0 with a Zip64 data descriptor; the
+  central directory Zip64 only when needed), named `<TITLEID>_<dir>_<uid>_<YYYYMMDD-hhmmss>_<x|o>.mpsave` (UTC; `x`
+  encrypted, `o` decrypted; never the game's name). Entries: `image/sdimg_<dir>` (encrypted) or `files/<path>` (each
+  regular file inside the save, no link followed; a path that is not a safe zip name is left out and listed in
+  `skipped`), `meta/<dir>.sfo`, `meta/<dir>_icon0.png` and their `sce_bu_` twins when the system has them, and last
+  `manifest.json`: `format` 1, `kind`, `title_id`, `dir_name`, `uid`, `account_id` (16 hex digits, from the row),
+  `db_row`, `fw`, `console` (16 random bytes made once in `/data/maxpack/console-id`, never a serial), `created`,
+  `maxpack`, `files` `[{path, size, mode, uid, gid, sha256}]`, `skipped`.
+- **Download** (`GET /api/saves/file?drive=&name=`): a finished backup's name only (`is_backup_name`), streamed with
+  `Content-Length` and `Content-Disposition` (`Reply.file`), for MaxPack on the PC (it sends the pairing code). The page
+  has no download link: the console's browser keeps no files and a PC's browser cannot send the code.
+- **Restore** (`POST /api/saves/restore {"drive","name","uid","title_id","dir"}`; `drive` may also be `auto`;
+  `uid`, `title_id`, `dir` are the target slot the page chose; `check_restore` on the manifest, not the file name):
+  always the same game (409 `other_game`); an exact backup only to its own slot (409 `other_slot`); an open one to
+  any save of that game of any user. The target is never a `sce_bu_` spare and must exist (404 `no_slot`: play and
+  save once with that user; no slot or savedata.db row is ever made). **Moving a save to another user or account
+  (re-signing)** is this: an open backup's files go into the target slot's own image, whose `sce_sys/param.sfo`
+  (`ACCOUNT_ID`, the user in `PARAMS`, the texts) and `keystone` stay, so the save is the target user's. A game that
+  keeps the account inside its own files too may still refuse it, and the system's list shows the target's old texts
+  (they are in its `param.sfo`). An open backup whose files outside `sce_sys/` are bigger than the target's image is
+  507 `too_big`, before anything is written. `transfer` is also true for a backup from another console. An open backup that left files out (`skipped`) is 409 `incomplete_backup`; one with no file of the save
+  422 `bad_backup`. The backup is opened and checked once, and the job reads only through that open file. An exact one only on the console that made it (409 `other_console`, by `console`); an open one from any
+  console. Refused too: 422 `bad_backup` (the zip index, `manifest.json` and its CRC, every listed file there with its
+  size: `read_index`, `parse_manifest`), 409 `game_running` (any game: one may use another title's saves) or
+  `save_in_use` (getmntinfo shows the slot's image as a mount's source; unknown counts as in use), a busy job, 507
+  `no_space` (/data needs three times the image plus 256 MiB; unknown free space refuses). `console` is
+  `/data/maxpack/console-id`, made once and read back; when it cannot be kept it is empty, and an exact backup with
+  an empty one never restores.
+  The job (`kind` `restore`): an exact backup of the slot as it is goes first to `/data/maxpack/saves/auto/` (listed as
+  the drive `auto`, never deleted by MaxPack; if it fails nothing is restored); then the new image is built in
+  `.work/job/new`: an exact backup's image (CRC and SHA-256 checked), or for an open one a copy of the slot's own image
+  mounted, every file and then every emptied folder outside `sce_sys/` removed, the backup's `files/` written in (but
+  `sce_sys/keystone` and `sce_sys/param.sfo`, which stay the slot's; each checked; owned like the slot's
+  `sce_sys/param.sfo`, a mode of 0 as 0644), then mounted again, read back and unmounted (an unmount that fails stops
+  the restore). It is copied beside the
+  slot as `.sdimg_<dir>.maxpack-new` (synced, read back against the new image's SHA-256, the slot's mode and owner),
+  and, if the game is still closed, the image
+  not mounted and unchanged since its automatic backup, renamed over `sdimg_<dir>` and the folder synced; on any
+  failure the `.maxpack-new` goes and the slot is as it was. savedata.db, `savedata_prospero_meta` and the system's
+  spare `sdimg_sce_bu_<dir>` are never touched. At start `saves::init` deletes a `.sdimg_*.maxpack-new` a restore cut
+  short left (the only name ever deleted in a user's savedata). `last` adds `auto`, the automatic backup's name, the
+  target `uid`, and `transfer` (the backup came from another user's or save's slot: `is_transfer`).
+- **Upload** (MaxPack on the PC, a backup of its own or someone else's): `PUT /api/saves/upload?name=<n>&offset=<o>`
+  streams its body (at most `UPLOAD_PIECE`, 64 MiB; `web.rs::streams`, as `/api/receive/data`) into
+  `/data/maxpack/saves/<n>.part` at `offset`, which is 0 (start again) or the size so far (409 `bad_offset`,
+  `upload_check`); `Expect: 100-continue` is answered only once the piece is taken. `POST /api/saves/upload/finish
+  {"name","size"}` takes it only at that size and whole (`check_whole`: the zip index, the manifest, every listed file
+  with its CRC and SHA-256) and with a name that says what is inside (`name_matches`: the title id, save, user and x/o
+  of its manifest), then renames it to `<n>`; one that is not is deleted (422 `bad_backup`). One upload at a time (409
+  `upload_running`); it starts (offset 0) only with no other job at work, and while it sends pieces (up to 60 s after
+  the last) `saves::active` keeps other jobs from starting; never over a backup of that name (409 `exists`); /data
+  keeps 256 MiB free besides the piece (507). Both
+  behind the pairing code. A `.part` left is never listed and `saves::init` deletes it.
+- **The Saves tab** (`src/ui.html`, between Install and Settings; L2/R2 step the user): the user and the drive, the
+  saves by title id with Backup (exact) and Copy for another user (open) (not for one with no image), the backups made, the job
+  bar with Cancel, and a banner with the end of the last backup.
+- **Access**: the console's own browser, or the network behind the receive's switch, pairing code and lockout
+  (`receive::gate`); `/api/state` never carries the list.
+- **At start** (`saves::init`): a mount left at `/mnt/pfs/maxpack_saves` is taken down, `.work/` and every drive's
+  `*.mpsave.part` deleted.
 
 ## Copy a .p5z (`src/copy.rs`, `maxpack_logic::copy`)
 Install's "Copy the .p5z", offered when every game picked is a `.p5z` (Install already copies a folder or an image as

@@ -340,7 +340,7 @@ fn start_once(state: &State, req: &logic::StartReq, writer: bool) -> Option<Answ
     if !state.settings.lock().unwrap_or_else(|e| e.into_inner()).receive_from_pc {
         return Some(Refusal::Off.into());
     }
-    let busy = maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), false, crate::copy::active());
+    let busy = maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), false, crate::copy::active(), crate::saves::active());
     let facts = StartFacts { req: req.clone(), drive, dest_exists, partial: partial_len, failed_before, active, busy };
     let verdict = logic::start_gate(&facts);
     if verdict.as_ref().is_ok_and(|s| logic::start_needs_writer(*s) && !writer) {

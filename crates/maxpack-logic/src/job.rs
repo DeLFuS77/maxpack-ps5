@@ -35,6 +35,8 @@ pub enum Busy {
     Receive,
     /// A .p5z is being copied to another drive, or copies wait for their turn (src/copy.rs).
     Copy,
+    /// A save backup is being written (src/saves.rs).
+    Saves,
 }
 
 impl Busy {
@@ -45,6 +47,7 @@ impl Busy {
             Busy::Verify => "verify_running",
             Busy::Receive => "receive_running",
             Busy::Copy => "copy_running",
+            Busy::Saves => "saves_running",
         }
     }
 
@@ -55,12 +58,13 @@ impl Busy {
             Busy::Verify => "a .p5z or an .exfat is being verified on the console; try again when it ends",
             Busy::Receive => "a receive from the PC is under way; try again when it ends",
             Busy::Copy => "a .p5z is being copied to another drive on the console; try again when it ends",
+            Busy::Saves => "a save backup is being written on the console; try again when it ends",
         }
     }
 }
 
-/// The first of the console's jobs that runs, in that order: the installer, a verify, a receive, a copy.
-pub fn busy(install: bool, verify: bool, receive: bool, copy: bool) -> Option<Busy> {
+/// The first of the console's jobs that runs, in that order: the installer, a verify, a receive, a copy, a save backup.
+pub fn busy(install: bool, verify: bool, receive: bool, copy: bool, saves: bool) -> Option<Busy> {
     if install {
         Some(Busy::Install)
     } else if verify {
@@ -69,6 +73,8 @@ pub fn busy(install: bool, verify: bool, receive: bool, copy: bool) -> Option<Bu
         Some(Busy::Receive)
     } else if copy {
         Some(Busy::Copy)
+    } else if saves {
+        Some(Busy::Saves)
     } else {
         None
     }
@@ -121,6 +127,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn busy_includes_saves() {
+        assert_eq!(busy(false, false, false, false, true), Some(Busy::Saves));
+        assert_eq!(busy(false, false, false, true, true), Some(Busy::Copy));
+        assert_eq!(busy(false, false, false, false, false), None);
+        assert_eq!(Busy::Saves.code(), "saves_running");
+    }
+
+    #[test]
     fn games_are_game_title_ids_but_the_tile() {
         let seen = ["PPSA01234", "NPXS40087", "MXPK00001", "", "PPSA01234", "CUSA00001", "ppsa01234", "PPSA0123"];
         assert_eq!(running_games(seen), ["CUSA00001", "PPSA01234"]);
@@ -141,11 +155,11 @@ mod tests {
 
     #[test]
     fn busy_names_the_first_job() {
-        assert_eq!(busy(false, false, false, false), None);
-        assert_eq!(busy(true, true, true, true), Some(Busy::Install));
-        assert_eq!(busy(false, true, true, true), Some(Busy::Verify));
-        assert_eq!(busy(false, false, true, true), Some(Busy::Receive));
-        assert_eq!(busy(false, false, false, true), Some(Busy::Copy));
+        assert_eq!(busy(false, false, false, false, false), None);
+        assert_eq!(busy(true, true, true, true, false), Some(Busy::Install));
+        assert_eq!(busy(false, true, true, true, false), Some(Busy::Verify));
+        assert_eq!(busy(false, false, true, true, false), Some(Busy::Receive));
+        assert_eq!(busy(false, false, false, true, false), Some(Busy::Copy));
         assert_eq!(Busy::Copy.code(), "copy_running");
         assert_eq!(Busy::Install.code(), "install_running");
         assert_eq!(Busy::Verify.code(), "verify_running");

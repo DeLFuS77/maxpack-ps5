@@ -1,5 +1,5 @@
 //! SHA-256 (FIPS 180-4), for the self-update's check of `maxpack.elf` against the release's
-//! `SHA256SUMS` (`update::verify`). Here, not from the engine in C, so the check is tested on the host.
+//! `SHA256SUMS` (`update::verify`), and for the files of a save backup (`saves`, in pieces). Here, not from the engine in C, so the check is tested on the host.
 
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -16,26 +16,69 @@ const H0: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f
 
 /// The SHA-256 of `data`.
 pub fn digest(data: &[u8]) -> [u8; 32] {
-    let mut h = H0;
-    let mut blocks = data.chunks_exact(64);
-    for b in &mut blocks {
-        compress(&mut h, b);
+    let mut s = Sha256::new();
+    s.update(data);
+    s.finish()
+}
+
+/// SHA-256 over data that comes in pieces (a save's files, read in chunks).
+pub struct Sha256 {
+    h: [u32; 8],
+    buf: [u8; 64],
+    fill: usize,
+    len: u64,
+}
+
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
     }
-    // The padding: 0x80, zeros, the length in bits (big endian) in the last 8 bytes of one or two blocks.
-    let rest = blocks.remainder();
-    let mut tail = [0u8; 128];
-    tail[..rest.len()].copy_from_slice(rest);
-    tail[rest.len()] = 0x80;
-    let end = if rest.len() < 56 { 64 } else { 128 };
-    tail[end - 8..end].copy_from_slice(&((data.len() as u64).wrapping_mul(8)).to_be_bytes());
-    for b in tail[..end].chunks_exact(64) {
-        compress(&mut h, b);
+}
+
+impl Sha256 {
+    pub fn new() -> Self {
+        Sha256 { h: H0, buf: [0; 64], fill: 0, len: 0 }
     }
-    let mut out = [0u8; 32];
-    for (o, w) in out.chunks_exact_mut(4).zip(h) {
-        o.copy_from_slice(&w.to_be_bytes());
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.len = self.len.wrapping_add(data.len() as u64);
+        if self.fill > 0 {
+            let take = (64 - self.fill).min(data.len());
+            self.buf[self.fill..self.fill + take].copy_from_slice(&data[..take]);
+            self.fill += take;
+            data = &data[take..];
+            if self.fill < 64 {
+                return;
+            }
+            let b = self.buf;
+            compress(&mut self.h, &b);
+            self.fill = 0;
+        }
+        let mut blocks = data.chunks_exact(64);
+        for b in &mut blocks {
+            compress(&mut self.h, b);
+        }
+        let rest = blocks.remainder();
+        self.buf[..rest.len()].copy_from_slice(rest);
+        self.fill = rest.len();
     }
-    out
+
+    pub fn finish(mut self) -> [u8; 32] {
+        // The padding: 0x80, zeros, the length in bits (big endian) in the last 8 bytes of one or two blocks.
+        let mut tail = [0u8; 128];
+        tail[..self.fill].copy_from_slice(&self.buf[..self.fill]);
+        tail[self.fill] = 0x80;
+        let end = if self.fill < 56 { 64 } else { 128 };
+        tail[end - 8..end].copy_from_slice(&self.len.wrapping_mul(8).to_be_bytes());
+        for b in tail[..end].chunks_exact(64) {
+            compress(&mut self.h, b);
+        }
+        let mut out = [0u8; 32];
+        for (o, w) in out.chunks_exact_mut(4).zip(self.h) {
+            o.copy_from_slice(&w.to_be_bytes());
+        }
+        out
+    }
 }
 
 /// One 64-byte block into the state.
@@ -93,6 +136,23 @@ mod tests {
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
         assert_eq!(h(&vec![b'a'; 1_000_000]), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    }
+
+    #[test]
+    fn sha256_streaming_matches_oneshot() {
+        let mut s = Sha256::new();
+        for b in b"abc" {
+            s.update(&[*b]);
+        }
+        assert_eq!(hex(&s.finish()), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let data: Vec<u8> = (0..10_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        for step in [1, 13, 63, 64, 65, 4096] {
+            let mut s = Sha256::new();
+            for part in data.chunks(step) {
+                s.update(part);
+            }
+            assert_eq!(s.finish(), digest(&data), "chunks of {step}");
+        }
     }
 
     /// Around the padding's block edges (55/56 bytes leave or take a second block), from sha256sum.

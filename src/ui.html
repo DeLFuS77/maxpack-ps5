@@ -540,6 +540,20 @@ main > section:not([hidden]) { -webkit-animation: view-in 0.35s ease-out; animat
 .inst-head h2 { font-size: 1.6rem; font-weight: 700; }
 .inst-head .hint { font-size: 0.9rem; color: var(--muted); }
 .inst-head .hint.on { color: var(--ok); }
+/* Saves: the user and the drive side by side, then the saves by title and the backups made. */
+.sv-picks { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.sv-picks .row { flex: 1 1 20rem; }
+.sv-list { padding: 0.6rem 1rem; border-radius: 1.4rem; margin-bottom: 1.2rem; }
+.sv-h { margin: 0.4rem 0 0.8rem; font-size: 1.2rem; }
+.sv-tid { font-weight: 700; color: var(--muted); margin: 0.8rem 0.2rem 0.3rem; font-variant-numeric: tabular-nums; }
+.sv-item { display: flex; align-items: center; gap: 1rem; padding: 0.7rem 0.4rem; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.sv-item:first-child { border-top: 0; }
+.sv-main { flex: 1 1 0%; min-width: 0; }
+.sv-name { font-weight: 600; overflow-wrap: anywhere; }
+.sv-meta { font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+.sv-flag { color: var(--warn); font-weight: 600; }
+.sv-btns { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.sv-empty { padding: 0.8rem 0.4rem; color: var(--muted); }
 .inst h3, .images h3 { margin: 1.8rem 0 0.8rem; font-size: 1.05rem; font-weight: 700; color: var(--fg); }
 .inst-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 1.8rem 0 0.8rem; }
 .inst-bar h3 { margin: 0; }
@@ -1058,6 +1072,7 @@ button.inst-item { position: relative; }
         <span class="tab-ind" aria-hidden="true"></span>
         <button class="seg-opt" role="tab" id="tab-library" aria-selected="true" aria-controls="library" data-view="library" data-i18n="library">Library</button>
         <button class="seg-opt" role="tab" id="tab-install" aria-selected="false" aria-controls="install" data-view="install" data-i18n="installTab">Install</button>
+        <button class="seg-opt" role="tab" id="tab-saves" aria-selected="false" aria-controls="saves" data-view="saves" data-i18n="savesTab">Saves</button>
         <button class="seg-opt" role="tab" id="tab-settings" aria-selected="false" aria-controls="settings" data-view="settings" data-i18n="settings">Settings</button>
       </div>
       <button class="shoulder glass" type="button" tabindex="-1" data-tab-step="1" data-cap="R1" aria-label="Next screen (R1)" data-i18n-aria="nextTab">R1</button>
@@ -1193,6 +1208,32 @@ button.inst-item { position: relative; }
         <button class="primary" type="button" id="i-install" data-i18n="iInstall">Install</button>
       </div>
     </div>
+  </div>
+</section>
+
+<section id="saves" role="tabpanel" aria-labelledby="tab-saves" hidden>
+  <!-- Saves (src/saves.rs): each user's saves, an exact (encrypted) or open (decrypted) backup of one, and the backups
+       made. The list comes from GET /api/saves when the screen opens and after each backup; the job from /api/state. -->
+  <div class="inst sv">
+    <div class="inst-head">
+      <h2 data-i18n="savesTitle">Saved games</h2>
+      <span class="hint" data-i18n="savesHint">Back up a save as it is or opened.</span>
+    </div>
+    <div class="banner" id="sv-msg" role="status"></div>
+    <div class="inst-job glass" id="sv-job" hidden aria-live="polite">
+      <div class="inst-job-body">
+        <div class="line"><span class="what" id="sv-job-what"></span><span class="nums" id="sv-job-nums"></span></div>
+        <div class="meter"><i id="sv-job-bar"></i></div>
+      </div>
+      <button type="button" id="sv-cancel" data-i18n="savesCancel">Cancel</button>
+    </div>
+    <div class="sv-picks">
+      <label class="row"><span class="lbl" data-i18n="savesUser">User</span><select id="sv-user"></select></label>
+      <label class="row"><span class="lbl" data-i18n="savesDest">Save backups to</span><select id="sv-drive"></select></label>
+    </div>
+    <div class="card2 sv-list" id="sv-list"></div>
+    <h3 class="sv-h" data-i18n="savesBackups">Backups made</h3>
+    <div class="card2 sv-list" id="sv-backups"></div>
   </div>
 </section>
 
@@ -1426,6 +1467,7 @@ button.inst-item { position: relative; }
   <div class="dialog glass" role="dialog" aria-modal="true" aria-labelledby="ctitle">
     <h2 id="ctitle"></h2>
     <p id="ctext"></p>
+    <label class="row" id="cpick" hidden><span class="lbl" id="cpicklbl"></span><select id="csel"></select></label>
     <div class="btns">
       <button id="cno" type="button" data-i18n="cancel">Cancel</button>
       <button id="cyes" class="danger" type="button"></button>
@@ -1742,6 +1784,62 @@ var MSG = {
     recvLbl: "Receive games from the PC",
     recvHint: "MaxPack on the PC can send a .p5z or an image here (maxpack send, or Send to the console in its window). The console checks it as it arrives and the library finds it. Off, nothing on the network can write to the drives.",
     recvCodeLbl: "Pairing code",
+    savesTab: "Saves",
+    savesTitle: "Saved games",
+    savesHint: "Make a backup of a save (it goes back as it is, to this console and this user) or a copy for another user (its files: to give it to another user or console, or to edit it).",
+    savesUser: "User",
+    savesDest: "Save backups to",
+    savesConsole: "Console",
+    savesExact: "Backup",
+    savesOpen: "Copy for another user",
+    savesExactTip: "The save as it is: it restores only to this console and this user.",
+    savesOpenTip: "The files inside the save: for another user, another console, or to edit.",
+    savesBroken: "Broken",
+    savesOrphan: "Not in the system list",
+    savesPs4: "PS4",
+    savesNoImage: "No data on disk",
+    savesBackups: "Backups made",
+    savesNone: "This user has no saves.",
+    savesNoBackups: "No backups yet.",
+    savesLoading: "Reading the saves…",
+    savesStage_copy_image: "Copying the save",
+    savesStage_mount: "Opening the save",
+    savesStage_pack: "Writing the backup",
+    savesDone: "Backup made: {name}",
+    savesFailed: "The backup failed: {detail}",
+    savesCancelled: "Backup cancelled.",
+    savesCancel: "Cancel",
+    savesPadUser: "User",
+    savesErr_ps4_later: "PS4 saves cannot be backed up yet.",
+    savesErr_no_such_save: "This save has no data on disk to back up.",
+    savesErr_no_drive: "That drive is not there any more.",
+    savesErr_no_space: "Not enough free space on that drive.",
+    savesErr_game_running: "Close the game first.",
+    savesErr_busy: "Another job is running on the console; try again when it ends.",
+    savesErr_bad_code: "Saves are private: open this page on the console, or use MaxPack on the PC.",
+    savesErr_other: "Something went wrong: {detail}",
+    savesErr_net: "MaxPack did not answer.",
+    savesRestore: "Restore",
+    savesRestoreTitle: "Restore this backup?",
+    savesRestoreAsk: "The save {save} will be replaced by this backup. An automatic backup of it is made first.",
+    savesRestored: "Save restored. The one it replaced is kept as an automatic backup.",
+    savesRestoreFailed: "Not restored (the save is as it was): {detail}",
+    savesAuto: "Automatic",
+    savesStage_restore_check: "Checking the backup",
+    savesStage_auto_backup: "Making the automatic backup",
+    savesStage_restore_write: "Writing the save",
+    savesStage_restore_swap: "Putting the save in place",
+    savesErr_no_slot: "That save is not on the console: play the game and save once with this user, then restore.",
+    savesErr_save_in_use: "The system is using that save: close the game or restart the console.",
+    savesErr_other_slot: "A backup goes back only to its own save.",
+    savesErr_other_console: "A backup goes back only to the console that made it.",
+    savesErr_bad_backup: "The backup is damaged.",
+    savesRestoreDir: "Restore",
+    savesTarget: "Into",
+    savesTransferNote: "It comes from another user or save: it will be this user's.",
+    savesOtherDirNote: "It is a save of another name ({dir}): only if the game uses both for the same thing.",
+    savesNeedSlot: "Play and save once in this game with this user.",
+    savesErr_other_game: "This backup is of another game.",
     recvCodeHint: "Type it in MaxPack on the PC. New code makes the old one stop working.",
     recvCodeElsewhere: "For safety, the code shows only on the console's own screen: open MaxPack there to see it.",
     recvNew: "New code",
@@ -2129,6 +2227,62 @@ var MSG = {
     recvLbl: "Приём игр с ПК",
     recvHint: "MaxPack на ПК может отправить сюда .p5z или образ (maxpack send или «Отправить на консоль» в его окне). Консоль проверяет его при получении, и библиотека его находит. Когда выключено, ничто из сети не может писать на диски.",
     recvCodeLbl: "Код сопряжения",
+    savesTab: "Сохранения",
+    savesTitle: "Сохранённые игры",
+    savesHint: "Сделайте резервную копию сохранения (возвращается как есть на эту консоль и этому пользователю) или копию для другого пользователя (его файлы: для другого пользователя, другой консоли или для редактирования).",
+    savesUser: "Пользователь",
+    savesDest: "Сохранять копии на",
+    savesConsole: "Консоль",
+    savesExact: "Резервная копия",
+    savesOpen: "Копия для другого пользователя",
+    savesExactTip: "Сохранение как есть: восстанавливается только на этой консоли и для этого пользователя.",
+    savesOpenTip: "Файлы внутри сохранения: для другого пользователя, другой консоли или для правки.",
+    savesBroken: "Повреждено",
+    savesOrphan: "Нет в списке системы",
+    savesPs4: "PS4",
+    savesNoImage: "Нет данных на диске",
+    savesBackups: "Сделанные копии",
+    savesNone: "У этого пользователя нет сохранений.",
+    savesNoBackups: "Копий пока нет.",
+    savesLoading: "Чтение сохранений…",
+    savesStage_copy_image: "Копирование сохранения",
+    savesStage_mount: "Открытие сохранения",
+    savesStage_pack: "Запись копии",
+    savesDone: "Копия сделана: {name}",
+    savesFailed: "Копирование не удалось: {detail}",
+    savesCancelled: "Копирование отменено.",
+    savesCancel: "Отмена",
+    savesPadUser: "Пользователь",
+    savesErr_ps4_later: "Сохранения PS4 пока нельзя копировать.",
+    savesErr_no_such_save: "У этого сохранения нет данных на диске для копирования.",
+    savesErr_no_drive: "Этого накопителя больше нет.",
+    savesErr_no_space: "На этом накопителе недостаточно свободного места.",
+    savesErr_game_running: "Сначала закройте игру.",
+    savesErr_busy: "На консоли идёт другая задача; попробуйте, когда она закончится.",
+    savesErr_bad_code: "Сохранения личные: откройте эту страницу на консоли или используйте MaxPack на ПК.",
+    savesErr_other: "Что-то пошло не так: {detail}",
+    savesErr_net: "MaxPack не ответил.",
+    savesRestore: "Восстановить",
+    savesRestoreTitle: "Восстановить эту копию?",
+    savesRestoreAsk: "Сохранение {save} будет заменено этой копией. Сначала делается его автоматическая копия.",
+    savesRestored: "Сохранение восстановлено. Заменённое сохранено как автоматическая копия.",
+    savesRestoreFailed: "Не восстановлено (сохранение осталось прежним): {detail}",
+    savesAuto: "Автоматическая",
+    savesStage_restore_check: "Проверка копии",
+    savesStage_auto_backup: "Создание автоматической копии",
+    savesStage_restore_write: "Запись сохранения",
+    savesStage_restore_swap: "Установка сохранения",
+    savesErr_no_slot: "Этого сохранения нет на консоли: поиграйте и сохранитесь один раз под этим пользователем, затем восстановите.",
+    savesErr_save_in_use: "Система использует это сохранение: закройте игру или перезапустите консоль.",
+    savesErr_other_slot: "Резервная копия возвращается только в своё сохранение.",
+    savesErr_other_console: "Резервная копия возвращается только на консоль, которая её сделала.",
+    savesErr_bad_backup: "Копия повреждена.",
+    savesRestoreDir: "Восстановить",
+    savesTarget: "Куда",
+    savesTransferNote: "Копия от другого пользователя или сохранения: она станет принадлежать этому пользователю.",
+    savesOtherDirNote: "Это сохранение с другим именем ({dir}): только если игра использует оба для одного и того же.",
+    savesNeedSlot: "Поиграйте и сохранитесь один раз в этой игре под этим пользователем.",
+    savesErr_other_game: "Эта копия от другой игры.",
     recvCodeHint: "Введите его в MaxPack на ПК. «Новый код» отменяет старый.",
     recvCodeElsewhere: "В целях безопасности код показывается только на экране самой консоли: откройте MaxPack там, чтобы его увидеть.",
     recvNew: "Новый код",
@@ -2507,6 +2661,62 @@ var MSG = {
     recvLbl: "从电脑接收游戏",
     recvHint: "电脑上的 MaxPack 可以把 .p5z 或镜像发送到这里（maxpack send，或其窗口中的“发送到主机”）。主机会在收到时校验，游戏库会找到它。关闭时，网络上的任何东西都无法写入磁盘。",
     recvCodeLbl: "配对码",
+    savesTab: "存档",
+    savesTitle: "已保存的游戏",
+    savesHint: "为存档制作备份（原样还原到此主机和此用户），或制作给其他用户的副本（其中的文件：用于给其他用户或主机，或用于编辑）。",
+    savesUser: "用户",
+    savesDest: "备份保存到",
+    savesConsole: "主机",
+    savesExact: "备份",
+    savesOpen: "给其他用户的副本",
+    savesExactTip: "原样的存档：只能还原到这台主机和这个用户。",
+    savesOpenTip: "存档中的文件：用于其他用户、其他主机或编辑。",
+    savesBroken: "已损坏",
+    savesOrphan: "不在系统列表中",
+    savesPs4: "PS4",
+    savesNoImage: "磁盘上没有数据",
+    savesBackups: "已做的备份",
+    savesNone: "此用户没有存档。",
+    savesNoBackups: "还没有备份。",
+    savesLoading: "正在读取存档…",
+    savesStage_copy_image: "正在复制存档",
+    savesStage_mount: "正在打开存档",
+    savesStage_pack: "正在写入备份",
+    savesDone: "备份完成：{name}",
+    savesFailed: "备份失败：{detail}",
+    savesCancelled: "备份已取消。",
+    savesCancel: "取消",
+    savesPadUser: "用户",
+    savesErr_ps4_later: "暂时还不能备份 PS4 存档。",
+    savesErr_no_such_save: "此存档在磁盘上没有可备份的数据。",
+    savesErr_no_drive: "该驱动器已不在。",
+    savesErr_no_space: "该驱动器可用空间不足。",
+    savesErr_game_running: "请先关闭游戏。",
+    savesErr_busy: "主机上正在运行另一项任务；请在其结束后重试。",
+    savesErr_bad_code: "存档是私密的：请在主机上打开此页面，或使用电脑上的 MaxPack。",
+    savesErr_other: "出错了：{detail}",
+    savesErr_net: "MaxPack 没有响应。",
+    savesRestore: "还原",
+    savesRestoreTitle: "还原此备份？",
+    savesRestoreAsk: "存档 {save} 将被此备份替换。替换前会先自动备份它。",
+    savesRestored: "存档已还原。被替换的存档已保留为自动备份。",
+    savesRestoreFailed: "未还原（存档保持原样）：{detail}",
+    savesAuto: "自动",
+    savesStage_restore_check: "正在检查备份",
+    savesStage_auto_backup: "正在进行自动备份",
+    savesStage_restore_write: "正在写入存档",
+    savesStage_restore_swap: "正在放置存档",
+    savesErr_no_slot: "主机上没有该存档：请先用此用户玩一次并存档，然后再还原。",
+    savesErr_save_in_use: "系统正在使用该存档：请关闭游戏或重启主机。",
+    savesErr_other_slot: "备份只能还原到它自己的存档。",
+    savesErr_other_console: "备份只能还原到制作它的主机。",
+    savesErr_bad_backup: "备份已损坏。",
+    savesRestoreDir: "还原",
+    savesTarget: "目标",
+    savesTransferNote: "它来自其他用户或存档：将归此用户所有。",
+    savesOtherDirNote: "这是另一个名称的存档（{dir}）：仅当游戏将两者用于同一用途时。",
+    savesNeedSlot: "请用此用户在该游戏中存档一次。",
+    savesErr_other_game: "此备份属于其他游戏。",
     recvCodeHint: "请在电脑上的 MaxPack 中输入。“新配对码”会让旧的失效。",
     recvCodeElsewhere: "为了安全，配对码只显示在主机自己的屏幕上：请在主机上打开 MaxPack 查看。",
     recvNew: "新配对码",
@@ -2894,6 +3104,62 @@ var MSG = {
     recvLbl: "Spiele vom PC empfangen",
     recvHint: "MaxPack am PC kann eine .p5z oder ein Image hierher senden (maxpack send oder „An die Konsole senden“ in seinem Fenster). Die Konsole prüft die Datei beim Eintreffen, und die Bibliothek findet sie. Ausgeschaltet kann nichts aus dem Netzwerk auf die Laufwerke schreiben.",
     recvCodeLbl: "Kopplungscode",
+    savesTab: "Spielstände",
+    savesTitle: "Gespeicherte Spiele",
+    savesHint: "Erstelle eine Sicherung eines Spielstands (sie kehrt unverändert auf diese Konsole und zu diesem Benutzer zurück) oder eine Kopie für einen anderen Benutzer (seine Dateien: für einen anderen Benutzer, eine andere Konsole oder zum Bearbeiten).",
+    savesUser: "Benutzer",
+    savesDest: "Sicherungen speichern auf",
+    savesConsole: "Konsole",
+    savesExact: "Sicherung",
+    savesOpen: "Kopie für anderen Benutzer",
+    savesExactTip: "Der Spielstand unverändert: Er lässt sich nur auf dieser Konsole und für diesen Benutzer wiederherstellen.",
+    savesOpenTip: "Die Dateien im Spielstand: für einen anderen Benutzer, eine andere Konsole oder zum Bearbeiten.",
+    savesBroken: "Beschädigt",
+    savesOrphan: "Nicht in der Liste des Systems",
+    savesPs4: "PS4",
+    savesNoImage: "Keine Daten auf dem Datenträger",
+    savesBackups: "Erstellte Sicherungen",
+    savesNone: "Dieser Benutzer hat keine Spielstände.",
+    savesNoBackups: "Noch keine Sicherungen.",
+    savesLoading: "Spielstände werden gelesen…",
+    savesStage_copy_image: "Spielstand wird kopiert",
+    savesStage_mount: "Spielstand wird geöffnet",
+    savesStage_pack: "Sicherung wird geschrieben",
+    savesDone: "Sicherung erstellt: {name}",
+    savesFailed: "Die Sicherung ist fehlgeschlagen: {detail}",
+    savesCancelled: "Sicherung abgebrochen.",
+    savesCancel: "Abbrechen",
+    savesPadUser: "Benutzer",
+    savesErr_ps4_later: "PS4-Spielstände können noch nicht gesichert werden.",
+    savesErr_no_such_save: "Dieser Spielstand hat keine Daten auf dem Datenträger zum Sichern.",
+    savesErr_no_drive: "Dieses Laufwerk ist nicht mehr da.",
+    savesErr_no_space: "Nicht genug freier Speicher auf diesem Laufwerk.",
+    savesErr_game_running: "Schließe zuerst das Spiel.",
+    savesErr_busy: "Auf der Konsole läuft eine andere Aufgabe; versuche es, wenn sie fertig ist.",
+    savesErr_bad_code: "Spielstände sind privat: Öffne diese Seite auf der Konsole oder nutze MaxPack auf dem PC.",
+    savesErr_other: "Etwas ist schiefgegangen: {detail}",
+    savesErr_net: "MaxPack hat nicht geantwortet.",
+    savesRestore: "Wiederherstellen",
+    savesRestoreTitle: "Diese Sicherung wiederherstellen?",
+    savesRestoreAsk: "Der Spielstand {save} wird durch diese Sicherung ersetzt. Vorher wird eine automatische Sicherung davon erstellt.",
+    savesRestored: "Spielstand wiederhergestellt. Der ersetzte bleibt als automatische Sicherung erhalten.",
+    savesRestoreFailed: "Nicht wiederhergestellt (der Spielstand ist unverändert): {detail}",
+    savesAuto: "Automatisch",
+    savesStage_restore_check: "Sicherung wird geprüft",
+    savesStage_auto_backup: "Automatische Sicherung wird erstellt",
+    savesStage_restore_write: "Spielstand wird geschrieben",
+    savesStage_restore_swap: "Spielstand wird eingesetzt",
+    savesErr_no_slot: "Dieser Spielstand ist nicht auf der Konsole: Spiele und speichere einmal mit diesem Benutzer, dann stelle wieder her.",
+    savesErr_save_in_use: "Das System nutzt diesen Spielstand: Schließe das Spiel oder starte die Konsole neu.",
+    savesErr_other_slot: "Eine Sicherung kehrt nur in ihren eigenen Spielstand zurück.",
+    savesErr_other_console: "Eine Sicherung kehrt nur auf die Konsole zurück, die sie erstellt hat.",
+    savesErr_bad_backup: "Die Sicherung ist beschädigt.",
+    savesRestoreDir: "Wiederherstellen",
+    savesTarget: "Ziel",
+    savesTransferNote: "Sie stammt von einem anderen Benutzer oder Spielstand: Sie gehört dann diesem Benutzer.",
+    savesOtherDirNote: "Es ist ein Spielstand mit anderem Namen ({dir}): nur, wenn das Spiel beide für dasselbe nutzt.",
+    savesNeedSlot: "Spiele und speichere einmal in diesem Spiel mit diesem Benutzer.",
+    savesErr_other_game: "Diese Sicherung gehört zu einem anderen Spiel.",
     recvCodeHint: "Gib ihn in MaxPack am PC ein. „Neuer Code“ macht den alten ungültig.",
     recvCodeElsewhere: "Aus Sicherheitsgründen erscheint der Code nur auf dem Bildschirm der Konsole selbst: Öffne MaxPack dort, um ihn zu sehen.",
     recvNew: "Neuer Code",
@@ -3213,6 +3479,62 @@ var MSG = {
     recvLbl: "Recibir juegos del PC",
     recvHint: "MaxPack en el PC puede enviar aquí un .p5z o una imagen (maxpack send, o «Enviar a la consola» en su ventana). La consola lo comprueba al llegar y la biblioteca lo encuentra. Apagado, nada de la red puede escribir en los discos.",
     recvCodeLbl: "Código de emparejamiento",
+    savesTab: "Partidas",
+    savesTitle: "Partidas guardadas",
+    savesHint: "Haz una copia de seguridad de una partida (vuelve tal cual a esta consola y a este usuario) o una copia para otro usuario (sus archivos: para dársela a otro usuario u otra consola, o para editarla).",
+    savesUser: "Usuario",
+    savesDest: "Guardar copias en",
+    savesConsole: "Consola",
+    savesExact: "Copia de seguridad",
+    savesOpen: "Copia para otro usuario",
+    savesExactTip: "La partida tal cual: solo se restaura en esta consola y en este usuario.",
+    savesOpenTip: "Los archivos de dentro de la partida: para otro usuario, otra consola o para editarla.",
+    savesBroken: "Rota",
+    savesOrphan: "No está en la lista del sistema",
+    savesPs4: "PS4",
+    savesNoImage: "Sin datos en el disco",
+    savesBackups: "Copias hechas",
+    savesNone: "Este usuario no tiene partidas.",
+    savesNoBackups: "Todavía no hay copias.",
+    savesLoading: "Leyendo las partidas…",
+    savesStage_copy_image: "Copiando la partida",
+    savesStage_mount: "Abriendo la partida",
+    savesStage_pack: "Escribiendo la copia",
+    savesDone: "Copia hecha: {name}",
+    savesFailed: "La copia ha fallado: {detail}",
+    savesCancelled: "Copia cancelada.",
+    savesCancel: "Cancelar",
+    savesPadUser: "Usuario",
+    savesErr_ps4_later: "Las partidas de PS4 todavía no se pueden copiar.",
+    savesErr_no_such_save: "Esta partida no tiene datos en el disco que copiar.",
+    savesErr_no_drive: "Esa unidad ya no está.",
+    savesErr_no_space: "No hay espacio libre suficiente en esa unidad.",
+    savesErr_game_running: "Cierra antes el juego.",
+    savesErr_busy: "Hay otro trabajo en marcha en la consola; inténtalo cuando acabe.",
+    savesErr_bad_code: "Las partidas son privadas: abre esta página en la consola o usa MaxPack en el PC.",
+    savesErr_other: "Algo ha fallado: {detail}",
+    savesErr_net: "MaxPack no ha respondido.",
+    savesRestore: "Restaurar",
+    savesRestoreTitle: "¿Restaurar esta copia?",
+    savesRestoreAsk: "La partida {save} se sustituirá por esta copia. Antes se guarda una copia automática de ella.",
+    savesRestored: "Partida restaurada. La que había queda guardada como copia automática.",
+    savesRestoreFailed: "No se ha restaurado (la partida está como estaba): {detail}",
+    savesAuto: "Automática",
+    savesStage_restore_check: "Comprobando la copia",
+    savesStage_auto_backup: "Haciendo la copia automática",
+    savesStage_restore_write: "Escribiendo la partida",
+    savesStage_restore_swap: "Colocando la partida",
+    savesErr_no_slot: "Esa partida no está en la consola: juega y guarda una vez con este usuario, y luego restaura.",
+    savesErr_save_in_use: "El sistema está usando esa partida: cierra el juego o reinicia la consola.",
+    savesErr_other_slot: "Una copia de seguridad solo vuelve a su propia partida.",
+    savesErr_other_console: "Una copia de seguridad solo vuelve a la consola que la hizo.",
+    savesErr_bad_backup: "La copia está dañada.",
+    savesRestoreDir: "Restaurar",
+    savesTarget: "Destino",
+    savesTransferNote: "Viene de otro usuario o de otra partida: pasará a ser de este usuario.",
+    savesOtherDirNote: "Es una partida de otro nombre ({dir}): solo si el juego usa las dos para lo mismo.",
+    savesNeedSlot: "Juega y guarda una vez en este juego con este usuario.",
+    savesErr_other_game: "Esta copia es de otro juego.",
     recvCodeHint: "Escríbelo en MaxPack del PC. «Código nuevo» hace que el anterior deje de valer.",
     recvCodeElsewhere: "Por seguridad, el código solo sale en la pantalla de la propia consola: abre MaxPack allí para verlo.",
     recvNew: "Código nuevo",
@@ -3602,6 +3924,62 @@ var MSG = {
     recvLbl: "Recevoir des jeux du PC",
     recvHint: "MaxPack sur le PC peut envoyer un .p5z ou une image ici (maxpack send, ou « Envoyer à la console » dans sa fenêtre). La console vérifie le fichier à son arrivée et la bibliothèque le trouve. Désactivé, rien sur le réseau ne peut écrire sur les disques.",
     recvCodeLbl: "Code d'appairage",
+    savesTab: "Sauvegardes",
+    savesTitle: "Parties sauvegardées",
+    savesHint: "Faites une copie de sécurité d'une sauvegarde (elle revient telle quelle sur cette console et cet utilisateur) ou une copie pour un autre utilisateur (ses fichiers : pour la donner à un autre utilisateur ou une autre console, ou pour la modifier).",
+    savesUser: "Utilisateur",
+    savesDest: "Enregistrer les copies sur",
+    savesConsole: "Console",
+    savesExact: "Copie de sécurité",
+    savesOpen: "Copie pour un autre utilisateur",
+    savesExactTip: "La sauvegarde telle quelle : elle ne se restaure que sur cette console et cet utilisateur.",
+    savesOpenTip: "Les fichiers de la sauvegarde : pour un autre utilisateur, une autre console ou pour la modifier.",
+    savesBroken: "Endommagée",
+    savesOrphan: "Absente de la liste du système",
+    savesPs4: "PS4",
+    savesNoImage: "Aucune donnée sur le disque",
+    savesBackups: "Copies faites",
+    savesNone: "Cet utilisateur n'a aucune sauvegarde.",
+    savesNoBackups: "Aucune copie pour l'instant.",
+    savesLoading: "Lecture des sauvegardes…",
+    savesStage_copy_image: "Copie de la sauvegarde",
+    savesStage_mount: "Ouverture de la sauvegarde",
+    savesStage_pack: "Écriture de la copie",
+    savesDone: "Copie faite : {name}",
+    savesFailed: "La copie a échoué : {detail}",
+    savesCancelled: "Copie annulée.",
+    savesCancel: "Annuler",
+    savesPadUser: "Utilisateur",
+    savesErr_ps4_later: "Les sauvegardes PS4 ne peuvent pas encore être copiées.",
+    savesErr_no_such_save: "Cette sauvegarde n'a aucune donnée sur le disque à copier.",
+    savesErr_no_drive: "Ce disque n'est plus là.",
+    savesErr_no_space: "Pas assez d'espace libre sur ce disque.",
+    savesErr_game_running: "Fermez d'abord le jeu.",
+    savesErr_busy: "Une autre tâche est en cours sur la console ; réessayez quand elle sera finie.",
+    savesErr_bad_code: "Les sauvegardes sont privées : ouvrez cette page sur la console, ou utilisez MaxPack sur le PC.",
+    savesErr_other: "Un problème est survenu : {detail}",
+    savesErr_net: "MaxPack n'a pas répondu.",
+    savesRestore: "Restaurer",
+    savesRestoreTitle: "Restaurer cette copie ?",
+    savesRestoreAsk: "La sauvegarde {save} sera remplacée par cette copie. Une copie automatique en est faite avant.",
+    savesRestored: "Sauvegarde restaurée. Celle qu'elle remplace est gardée en copie automatique.",
+    savesRestoreFailed: "Pas restaurée (la sauvegarde est comme avant) : {detail}",
+    savesAuto: "Automatique",
+    savesStage_restore_check: "Vérification de la copie",
+    savesStage_auto_backup: "Copie automatique en cours",
+    savesStage_restore_write: "Écriture de la sauvegarde",
+    savesStage_restore_swap: "Mise en place de la sauvegarde",
+    savesErr_no_slot: "Cette sauvegarde n'est pas sur la console : jouez et sauvegardez une fois avec cet utilisateur, puis restaurez.",
+    savesErr_save_in_use: "Le système utilise cette sauvegarde : fermez le jeu ou redémarrez la console.",
+    savesErr_other_slot: "Une copie de sécurité ne revient que dans sa propre sauvegarde.",
+    savesErr_other_console: "Une copie de sécurité ne revient que sur la console qui l'a faite.",
+    savesErr_bad_backup: "La copie est endommagée.",
+    savesRestoreDir: "Restaurer",
+    savesTarget: "Destination",
+    savesTransferNote: "Elle vient d'un autre utilisateur ou d'une autre sauvegarde : elle sera à cet utilisateur.",
+    savesOtherDirNote: "C'est une sauvegarde d'un autre nom ({dir}) : seulement si le jeu utilise les deux pour la même chose.",
+    savesNeedSlot: "Jouez et sauvegardez une fois dans ce jeu avec cet utilisateur.",
+    savesErr_other_game: "Cette copie est d'un autre jeu.",
     recvCodeHint: "Saisissez-le dans MaxPack sur le PC. « Nouveau code » rend l'ancien inutilisable.",
     recvCodeElsewhere: "Par sécurité, le code ne s'affiche que sur l'écran de la console elle-même : ouvrez MaxPack sur la console pour le voir.",
     recvNew: "Nouveau code",
@@ -3982,6 +4360,62 @@ var MSG = {
     recvLbl: "PC からゲームを受信",
     recvHint: "PC の MaxPack から .p5z またはイメージをここへ送れます（maxpack send、またはウィンドウの「本体へ送る」）。本体は届いたときに検証し、ライブラリに表示されます。オフのときは、ネットワークからドライブへ何も書き込めません。",
     recvCodeLbl: "ペアリングコード",
+    savesTab: "セーブ",
+    savesTitle: "セーブデータ",
+    savesHint: "セーブのバックアップ（このコンソールとこのユーザーにそのまま戻ります）、または他のユーザー用コピー（中のファイル：別のユーザーやコンソールに渡す、または編集する）を作成します。",
+    savesUser: "ユーザー",
+    savesDest: "バックアップの保存先",
+    savesConsole: "コンソール",
+    savesExact: "バックアップ",
+    savesOpen: "他のユーザー用コピー",
+    savesExactTip: "そのままのセーブ：このコンソールとこのユーザーにのみ復元できます。",
+    savesOpenTip: "セーブ内のファイル：別のユーザー、別のコンソール、または編集用。",
+    savesBroken: "破損",
+    savesOrphan: "システムの一覧にない",
+    savesPs4: "PS4",
+    savesNoImage: "ディスクにデータなし",
+    savesBackups: "作成したバックアップ",
+    savesNone: "このユーザーにはセーブがありません。",
+    savesNoBackups: "まだバックアップはありません。",
+    savesLoading: "セーブを読み込み中…",
+    savesStage_copy_image: "セーブをコピー中",
+    savesStage_mount: "セーブを開いています",
+    savesStage_pack: "バックアップを書き込み中",
+    savesDone: "バックアップ完了：{name}",
+    savesFailed: "バックアップに失敗しました：{detail}",
+    savesCancelled: "バックアップを取り消しました。",
+    savesCancel: "キャンセル",
+    savesPadUser: "ユーザー",
+    savesErr_ps4_later: "PS4 のセーブはまだバックアップできません。",
+    savesErr_no_such_save: "このセーブにはバックアップできるデータがディスクにありません。",
+    savesErr_no_drive: "そのドライブはもうありません。",
+    savesErr_no_space: "そのドライブの空き容量が足りません。",
+    savesErr_game_running: "先にゲームを終了してください。",
+    savesErr_busy: "コンソールで別の処理が実行中です。終わってからもう一度お試しください。",
+    savesErr_bad_code: "セーブは個人データです：このページはコンソールで開くか、PC の MaxPack を使ってください。",
+    savesErr_other: "問題が発生しました：{detail}",
+    savesErr_net: "MaxPack が応答しませんでした。",
+    savesRestore: "復元",
+    savesRestoreTitle: "このバックアップを復元しますか？",
+    savesRestoreAsk: "セーブ {save} はこのバックアップに置き換わります。先に自動バックアップを作成します。",
+    savesRestored: "セーブを復元しました。置き換えたセーブは自動バックアップとして残っています。",
+    savesRestoreFailed: "復元していません（セーブは元のままです）：{detail}",
+    savesAuto: "自動",
+    savesStage_restore_check: "バックアップを確認中",
+    savesStage_auto_backup: "自動バックアップを作成中",
+    savesStage_restore_write: "セーブを書き込み中",
+    savesStage_restore_swap: "セーブを配置中",
+    savesErr_no_slot: "そのセーブはコンソールにありません：このユーザーで一度プレイしてセーブしてから復元してください。",
+    savesErr_save_in_use: "システムがそのセーブを使用中です：ゲームを終了するかコンソールを再起動してください。",
+    savesErr_other_slot: "バックアップは自分のセーブにのみ戻せます。",
+    savesErr_other_console: "バックアップは作成したコンソールにのみ戻せます。",
+    savesErr_bad_backup: "バックアップが壊れています。",
+    savesRestoreDir: "復元",
+    savesTarget: "復元先",
+    savesTransferNote: "別のユーザーまたはセーブのものです：このユーザーのものになります。",
+    savesOtherDirNote: "別の名前のセーブです（{dir}）：ゲームが両方を同じ用途に使う場合のみ。",
+    savesNeedSlot: "このユーザーでこのゲームを一度プレイしてセーブしてください。",
+    savesErr_other_game: "このバックアップは別のゲームのものです。",
     recvCodeHint: "PC の MaxPack に入力してください。「新しいコード」を押すと古いコードは使えなくなります。",
     recvCodeElsewhere: "安全のため、コードは本体自身の画面にだけ表示されます。本体で MaxPack を開いて確認してください。",
     recvNew: "新しいコード",
@@ -4369,6 +4803,62 @@ var MSG = {
     recvLbl: "Receber jogos do PC",
     recvHint: "O MaxPack no PC pode enviar um .p5z ou uma imagem para cá (maxpack send, ou “Enviar para o console” na janela dele). O console confere o arquivo ao chegar e a biblioteca o encontra. Desligado, nada na rede consegue gravar nos discos.",
     recvCodeLbl: "Código de pareamento",
+    savesTab: "Salvamentos",
+    savesTitle: "Jogos salvos",
+    savesHint: "Faça uma cópia de segurança de um salvamento (volta tal como está para este console e este usuário) ou uma cópia para outro usuário (seus arquivos: para dá-lo a outro usuário ou console, ou para editá-lo).",
+    savesUser: "Usuário",
+    savesDest: "Salvar cópias em",
+    savesConsole: "Console",
+    savesExact: "Cópia de segurança",
+    savesOpen: "Cópia para outro usuário",
+    savesExactTip: "O salvamento como está: só é restaurado neste console e para este usuário.",
+    savesOpenTip: "Os arquivos dentro do salvamento: para outro usuário, outro console ou para editar.",
+    savesBroken: "Danificado",
+    savesOrphan: "Fora da lista do sistema",
+    savesPs4: "PS4",
+    savesNoImage: "Sem dados no disco",
+    savesBackups: "Cópias feitas",
+    savesNone: "Este usuário não tem salvamentos.",
+    savesNoBackups: "Ainda não há cópias.",
+    savesLoading: "Lendo os salvamentos…",
+    savesStage_copy_image: "Copiando o salvamento",
+    savesStage_mount: "Abrindo o salvamento",
+    savesStage_pack: "Gravando a cópia",
+    savesDone: "Cópia feita: {name}",
+    savesFailed: "A cópia falhou: {detail}",
+    savesCancelled: "Cópia cancelada.",
+    savesCancel: "Cancelar",
+    savesPadUser: "Usuário",
+    savesErr_ps4_later: "Os salvamentos de PS4 ainda não podem ser copiados.",
+    savesErr_no_such_save: "Este salvamento não tem dados no disco para copiar.",
+    savesErr_no_drive: "Essa unidade não está mais lá.",
+    savesErr_no_space: "Não há espaço livre suficiente nessa unidade.",
+    savesErr_game_running: "Feche o jogo primeiro.",
+    savesErr_busy: "Outro trabalho está em andamento no console; tente quando ele terminar.",
+    savesErr_bad_code: "Os salvamentos são privados: abra esta página no console ou use o MaxPack no PC.",
+    savesErr_other: "Algo deu errado: {detail}",
+    savesErr_net: "O MaxPack não respondeu.",
+    savesRestore: "Restaurar",
+    savesRestoreTitle: "Restaurar esta cópia?",
+    savesRestoreAsk: "O salvamento {save} será substituído por esta cópia. Antes é feita uma cópia automática dele.",
+    savesRestored: "Salvamento restaurado. O que foi substituído fica guardado como cópia automática.",
+    savesRestoreFailed: "Não restaurado (o salvamento está como estava): {detail}",
+    savesAuto: "Automática",
+    savesStage_restore_check: "Verificando a cópia",
+    savesStage_auto_backup: "Fazendo a cópia automática",
+    savesStage_restore_write: "Gravando o salvamento",
+    savesStage_restore_swap: "Colocando o salvamento",
+    savesErr_no_slot: "Esse salvamento não está no console: jogue e salve uma vez com este usuário, depois restaure.",
+    savesErr_save_in_use: "O sistema está usando esse salvamento: feche o jogo ou reinicie o console.",
+    savesErr_other_slot: "Uma cópia de segurança só volta para o seu próprio salvamento.",
+    savesErr_other_console: "Uma cópia de segurança só volta para o console que a fez.",
+    savesErr_bad_backup: "A cópia está danificada.",
+    savesRestoreDir: "Restaurar",
+    savesTarget: "Destino",
+    savesTransferNote: "Vem de outro usuário ou salvamento: passará a ser deste usuário.",
+    savesOtherDirNote: "É um salvamento de outro nome ({dir}): só se o jogo usar os dois para a mesma coisa.",
+    savesNeedSlot: "Jogue e salve uma vez neste jogo com este usuário.",
+    savesErr_other_game: "Esta cópia é de outro jogo.",
     recvCodeHint: "Digite-o no MaxPack do PC. “Novo código” faz o anterior deixar de valer.",
     recvCodeElsewhere: "Por segurança, o código só aparece na tela do próprio console: abra o MaxPack lá para vê-lo.",
     recvNew: "Novo código",
@@ -4757,6 +5247,62 @@ var MSG = {
     recvLbl: "Ricevi giochi dal PC",
     recvHint: "MaxPack sul PC può inviare qui un .p5z o un'immagine (maxpack send, o «Invia alla console» nella sua finestra). La console controlla il file all'arrivo e la libreria lo trova. Disattivato, niente dalla rete può scrivere sui dischi.",
     recvCodeLbl: "Codice di abbinamento",
+    savesTab: "Salvataggi",
+    savesTitle: "Partite salvate",
+    savesHint: "Fai una copia di sicurezza di un salvataggio (torna così com'è su questa console e questo utente) o una copia per un altro utente (i suoi file: per darlo a un altro utente o console, o per modificarlo).",
+    savesUser: "Utente",
+    savesDest: "Salva le copie su",
+    savesConsole: "Console",
+    savesExact: "Copia di sicurezza",
+    savesOpen: "Copia per un altro utente",
+    savesExactTip: "Il salvataggio così com'è: si ripristina solo su questa console e per questo utente.",
+    savesOpenTip: "I file dentro il salvataggio: per un altro utente, un'altra console o per modificarlo.",
+    savesBroken: "Danneggiato",
+    savesOrphan: "Non è nell'elenco del sistema",
+    savesPs4: "PS4",
+    savesNoImage: "Nessun dato sul disco",
+    savesBackups: "Copie fatte",
+    savesNone: "Questo utente non ha salvataggi.",
+    savesNoBackups: "Ancora nessuna copia.",
+    savesLoading: "Lettura dei salvataggi…",
+    savesStage_copy_image: "Copia del salvataggio",
+    savesStage_mount: "Apertura del salvataggio",
+    savesStage_pack: "Scrittura della copia",
+    savesDone: "Copia fatta: {name}",
+    savesFailed: "La copia non è riuscita: {detail}",
+    savesCancelled: "Copia annullata.",
+    savesCancel: "Annulla",
+    savesPadUser: "Utente",
+    savesErr_ps4_later: "I salvataggi PS4 non si possono ancora copiare.",
+    savesErr_no_such_save: "Questo salvataggio non ha dati sul disco da copiare.",
+    savesErr_no_drive: "Quell'unità non c'è più.",
+    savesErr_no_space: "Spazio libero insufficiente su quell'unità.",
+    savesErr_game_running: "Chiudi prima il gioco.",
+    savesErr_busy: "Sulla console è in corso un altro lavoro; riprova quando finisce.",
+    savesErr_bad_code: "I salvataggi sono privati: apri questa pagina sulla console o usa MaxPack sul PC.",
+    savesErr_other: "Qualcosa è andato storto: {detail}",
+    savesErr_net: "MaxPack non ha risposto.",
+    savesRestore: "Ripristina",
+    savesRestoreTitle: "Ripristinare questa copia?",
+    savesRestoreAsk: "Il salvataggio {save} verrà sostituito da questa copia. Prima se ne fa una copia automatica.",
+    savesRestored: "Salvataggio ripristinato. Quello sostituito resta come copia automatica.",
+    savesRestoreFailed: "Non ripristinato (il salvataggio è com'era): {detail}",
+    savesAuto: "Automatica",
+    savesStage_restore_check: "Controllo della copia",
+    savesStage_auto_backup: "Copia automatica in corso",
+    savesStage_restore_write: "Scrittura del salvataggio",
+    savesStage_restore_swap: "Collocazione del salvataggio",
+    savesErr_no_slot: "Quel salvataggio non è sulla console: gioca e salva una volta con questo utente, poi ripristina.",
+    savesErr_save_in_use: "Il sistema sta usando quel salvataggio: chiudi il gioco o riavvia la console.",
+    savesErr_other_slot: "Una copia di sicurezza torna solo nel suo salvataggio.",
+    savesErr_other_console: "Una copia di sicurezza torna solo sulla console che l'ha fatta.",
+    savesErr_bad_backup: "La copia è danneggiata.",
+    savesRestoreDir: "Ripristina",
+    savesTarget: "Destinazione",
+    savesTransferNote: "Viene da un altro utente o salvataggio: diventerà di questo utente.",
+    savesOtherDirNote: "È un salvataggio con un altro nome ({dir}): solo se il gioco usa entrambi per la stessa cosa.",
+    savesNeedSlot: "Gioca e salva una volta in questo gioco con questo utente.",
+    savesErr_other_game: "Questa copia è di un altro gioco.",
     recvCodeHint: "Inseriscilo in MaxPack sul PC. «Nuovo codice» fa smettere di valere quello vecchio.",
     recvCodeElsewhere: "Per sicurezza il codice compare solo sullo schermo della console stessa: apri MaxPack lì per vederlo.",
     recvNew: "Nuovo codice",
@@ -5136,6 +5682,62 @@ var MSG = {
     recvLbl: "PC에서 게임 받기",
     recvHint: "PC의 MaxPack에서 .p5z 또는 이미지를 이곳으로 보낼 수 있습니다(maxpack send, 또는 창의 “콘솔로 보내기”). 콘솔이 도착할 때 검증하고 라이브러리에 표시됩니다. 꺼져 있으면 네트워크에서 드라이브에 아무것도 쓸 수 없습니다.",
     recvCodeLbl: "페어링 코드",
+    savesTab: "세이브",
+    savesTitle: "저장된 게임",
+    savesHint: "세이브의 백업(이 콘솔과 이 사용자에게 그대로 되돌림) 또는 다른 사용자용 복사(안의 파일: 다른 사용자나 콘솔에 주거나 편집용)를 만듭니다.",
+    savesUser: "사용자",
+    savesDest: "백업 저장 위치",
+    savesConsole: "콘솔",
+    savesExact: "백업",
+    savesOpen: "다른 사용자용 복사",
+    savesExactTip: "그대로의 세이브: 이 콘솔과 이 사용자에게만 복원됩니다.",
+    savesOpenTip: "세이브 안의 파일: 다른 사용자, 다른 콘솔 또는 편집용.",
+    savesBroken: "손상됨",
+    savesOrphan: "시스템 목록에 없음",
+    savesPs4: "PS4",
+    savesNoImage: "디스크에 데이터 없음",
+    savesBackups: "만든 백업",
+    savesNone: "이 사용자에게는 세이브가 없습니다.",
+    savesNoBackups: "아직 백업이 없습니다.",
+    savesLoading: "세이브를 읽는 중…",
+    savesStage_copy_image: "세이브 복사 중",
+    savesStage_mount: "세이브 여는 중",
+    savesStage_pack: "백업 쓰는 중",
+    savesDone: "백업 완료: {name}",
+    savesFailed: "백업 실패: {detail}",
+    savesCancelled: "백업이 취소되었습니다.",
+    savesCancel: "취소",
+    savesPadUser: "사용자",
+    savesErr_ps4_later: "PS4 세이브는 아직 백업할 수 없습니다.",
+    savesErr_no_such_save: "이 세이브에는 백업할 데이터가 디스크에 없습니다.",
+    savesErr_no_drive: "그 드라이브가 더 이상 없습니다.",
+    savesErr_no_space: "그 드라이브에 여유 공간이 부족합니다.",
+    savesErr_game_running: "먼저 게임을 종료하세요.",
+    savesErr_busy: "콘솔에서 다른 작업이 실행 중입니다. 끝난 뒤 다시 시도하세요.",
+    savesErr_bad_code: "세이브는 개인 데이터입니다: 이 페이지를 콘솔에서 열거나 PC의 MaxPack을 사용하세요.",
+    savesErr_other: "문제가 발생했습니다: {detail}",
+    savesErr_net: "MaxPack이 응답하지 않았습니다.",
+    savesRestore: "복원",
+    savesRestoreTitle: "이 백업을 복원할까요?",
+    savesRestoreAsk: "세이브 {save}가 이 백업으로 바뀝니다. 먼저 자동 백업을 만듭니다.",
+    savesRestored: "세이브를 복원했습니다. 바뀐 세이브는 자동 백업으로 남아 있습니다.",
+    savesRestoreFailed: "복원하지 않았습니다(세이브는 그대로입니다): {detail}",
+    savesAuto: "자동",
+    savesStage_restore_check: "백업 확인 중",
+    savesStage_auto_backup: "자동 백업 만드는 중",
+    savesStage_restore_write: "세이브 쓰는 중",
+    savesStage_restore_swap: "세이브 배치 중",
+    savesErr_no_slot: "그 세이브가 콘솔에 없습니다: 이 사용자로 한 번 플레이하고 저장한 뒤 복원하세요.",
+    savesErr_save_in_use: "시스템이 그 세이브를 사용 중입니다: 게임을 종료하거나 콘솔을 다시 시작하세요.",
+    savesErr_other_slot: "백업은 자기 세이브로만 되돌릴 수 있습니다.",
+    savesErr_other_console: "백업은 만든 콘솔에만 되돌릴 수 있습니다.",
+    savesErr_bad_backup: "백업이 손상되었습니다.",
+    savesRestoreDir: "복원",
+    savesTarget: "대상",
+    savesTransferNote: "다른 사용자나 세이브의 것입니다: 이 사용자의 것이 됩니다.",
+    savesOtherDirNote: "다른 이름의 세이브입니다({dir}): 게임이 둘을 같은 용도로 쓸 때만 사용하세요.",
+    savesNeedSlot: "이 사용자로 이 게임을 한 번 플레이하고 저장하세요.",
+    savesErr_other_game: "이 백업은 다른 게임의 것입니다.",
     recvCodeHint: "PC의 MaxPack에 입력하세요. “새 코드”를 누르면 이전 코드는 더 이상 쓸 수 없습니다.",
     recvCodeElsewhere: "보안을 위해 코드는 콘솔 자체 화면에만 표시됩니다. 콘솔에서 MaxPack을 열어 확인하세요.",
     recvNew: "새 코드",
@@ -5522,6 +6124,62 @@ var MSG = {
     recvLbl: "استقبال الألعاب من الحاسوب",
     recvHint: "يستطيع MaxPack على الحاسوب إرسال ملف .p5z أو صورة إلى هنا (maxpack send، أو «إرسال إلى الجهاز» في نافذته). يتحقق الجهاز منه عند وصوله وتجده المكتبة. عند الإيقاف لا يستطيع شيء على الشبكة الكتابة على الأقراص.",
     recvCodeLbl: "رمز الاقتران",
+    savesTab: "الحفظ",
+    savesTitle: "الألعاب المحفوظة",
+    savesHint: "أنشئ نسخة احتياطية من ملف حفظ (تعود كما هي إلى هذا الجهاز وهذا المستخدم) أو نسخة لمستخدم آخر (ملفاته: لإعطائه لمستخدم أو جهاز آخر، أو لتعديله).",
+    savesUser: "المستخدم",
+    savesDest: "حفظ النسخ في",
+    savesConsole: "الجهاز",
+    savesExact: "نسخة احتياطية",
+    savesOpen: "نسخة لمستخدم آخر",
+    savesExactTip: "ملف الحفظ كما هو: لا يُستعاد إلا على هذا الجهاز ولهذا المستخدم.",
+    savesOpenTip: "الملفات داخل ملف الحفظ: لمستخدم آخر أو جهاز آخر أو للتعديل.",
+    savesBroken: "تالف",
+    savesOrphan: "ليس في قائمة النظام",
+    savesPs4: "PS4",
+    savesNoImage: "لا توجد بيانات على القرص",
+    savesBackups: "النسخ المُنشأة",
+    savesNone: "لا توجد ملفات حفظ لهذا المستخدم.",
+    savesNoBackups: "لا توجد نسخ بعد.",
+    savesLoading: "جارٍ قراءة ملفات الحفظ…",
+    savesStage_copy_image: "جارٍ نسخ ملف الحفظ",
+    savesStage_mount: "جارٍ فتح ملف الحفظ",
+    savesStage_pack: "جارٍ كتابة النسخة",
+    savesDone: "تمت النسخة: {name}",
+    savesFailed: "فشلت النسخة: {detail}",
+    savesCancelled: "أُلغيت النسخة.",
+    savesCancel: "إلغاء",
+    savesPadUser: "المستخدم",
+    savesErr_ps4_later: "لا يمكن نسخ ملفات حفظ PS4 بعد.",
+    savesErr_no_such_save: "لا توجد بيانات على القرص لنسخها في ملف الحفظ هذا.",
+    savesErr_no_drive: "لم يعد ذلك القرص موجودًا.",
+    savesErr_no_space: "لا توجد مساحة كافية على ذلك القرص.",
+    savesErr_game_running: "أغلق اللعبة أولًا.",
+    savesErr_busy: "هناك مهمة أخرى تعمل على الجهاز؛ حاول عند انتهائها.",
+    savesErr_bad_code: "ملفات الحفظ خاصة: افتح هذه الصفحة على الجهاز أو استخدم MaxPack على الحاسوب.",
+    savesErr_other: "حدث خطأ: {detail}",
+    savesErr_net: "لم يستجب MaxPack.",
+    savesRestore: "استعادة",
+    savesRestoreTitle: "استعادة هذه النسخة؟",
+    savesRestoreAsk: "سيُستبدل ملف الحفظ {save} بهذه النسخة. تُنشأ نسخة تلقائية منه أولًا.",
+    savesRestored: "تمت استعادة ملف الحفظ. الملف المستبدل محفوظ كنسخة تلقائية.",
+    savesRestoreFailed: "لم تتم الاستعادة (ملف الحفظ كما كان): {detail}",
+    savesAuto: "تلقائية",
+    savesStage_restore_check: "جارٍ فحص النسخة",
+    savesStage_auto_backup: "جارٍ إنشاء النسخة التلقائية",
+    savesStage_restore_write: "جارٍ كتابة ملف الحفظ",
+    savesStage_restore_swap: "جارٍ وضع ملف الحفظ",
+    savesErr_no_slot: "ملف الحفظ هذا ليس على الجهاز: العب واحفظ مرة بهذا المستخدم ثم استعد.",
+    savesErr_save_in_use: "النظام يستخدم ملف الحفظ هذا: أغلق اللعبة أو أعد تشغيل الجهاز.",
+    savesErr_other_slot: "النسخة الاحتياطية لا تعود إلا إلى ملف حفظها.",
+    savesErr_other_console: "النسخة الاحتياطية لا تعود إلا إلى الجهاز الذي أنشأها.",
+    savesErr_bad_backup: "النسخة تالفة.",
+    savesRestoreDir: "استعادة",
+    savesTarget: "الوجهة",
+    savesTransferNote: "هي من مستخدم أو ملف حفظ آخر: ستصبح لهذا المستخدم.",
+    savesOtherDirNote: "هذا ملف حفظ باسم آخر ({dir}): فقط إذا كانت اللعبة تستخدم الاثنين للغرض نفسه.",
+    savesNeedSlot: "العب واحفظ مرة في هذه اللعبة بهذا المستخدم.",
+    savesErr_other_game: "هذه النسخة للعبة أخرى.",
     recvCodeHint: "اكتبه في MaxPack على الحاسوب. «رمز جديد» يُبطل الرمز القديم.",
     recvCodeElsewhere: "حفاظًا على الأمان، لا يظهر الرمز إلا على شاشة الجهاز نفسه: افتح MaxPack هناك لتراه.",
     recvNew: "رمز جديد",
@@ -6844,6 +7502,7 @@ function ask(title, message, yes, fn) {
   if (before) before();
   setText($('ctitle'), title);
   setText($('ctext'), message);
+  setHidden($('cpick'), true);
   setText($('cyes'), yes);
   confirmFn = fn;
   confirmOpener = document.activeElement;
@@ -6964,6 +7623,7 @@ async function poll() {
     setBanner('offline', false);
     renderUpdate();
     renderReceive();
+    renderSavesJob(state.saves);
     var cache = state.cache || {};
     setBanner('lowspace', !!cache.low_space, function () { return t('lowSpace', { free: gb(cache.free) }); });
     setBanner('noampr', cache.ampr_present === false);
@@ -7456,6 +8116,7 @@ function setView(v) {
   else if (v !== 'settings') settingsRequest++;
   instView(v === 'install');
   if (v !== 'install') closeOver(true);
+  if (v === 'saves') loadSaves();
   fitInstall();
   logOpen = v === 'settings' && section === 'log';
   fitLog();
@@ -7470,7 +8131,7 @@ function currentView() {
   return on ? on.getAttribute('data-view') : 'library';
 }
 // L1/R1: the screen before or after, round. Not while the sheet or a dialog is open.
-var VIEWS = ['library', 'install', 'settings'];
+var VIEWS = ['library', 'install', 'saves', 'settings'];
 function stepView(d) {
   if (modalOpen() || !$('confirm').hidden || overOpen()) return;
   flashKey(d < 0 ? 'L1' : 'R1');
@@ -7488,11 +8149,221 @@ function shoulderStep(d) {
   if (!$('library').hidden) stepFilter(d);
   else if (!$('settings').hidden) stepSection(d);
   else if (!$('install').hidden) stepInstList(d);
+  else if (!$('saves').hidden) stepSavesUser(d);
 }
 // The key bar: what L2/R2 step through on this screen.
 function renderPadbar() {
   var v = currentView();
-  setText($('pad-l2-txt'), t(v === 'settings' ? 'padSection' : v === 'install' ? 'padList' : 'padFilter'));
+  setText($('pad-l2-txt'), t(v === 'settings' ? 'padSection' : v === 'install' ? 'padList' : v === 'saves' ? 'savesPadUser' : 'padFilter'));
+}
+
+// ---- Saves (src/saves.rs): the list from GET /api/saves, a backup, its progress from /api/state saves ----
+var svData = null, svUser = '', svDrive = 'internal', svSeq = -1, svBusy = false, svPending = false;
+function svDriveName(id) {
+  if (id === 'internal') return t('savesConsole');
+  if (id === 'auto') return t('savesAuto');
+  var m = /^(usb|ext)(\d+)$/.exec(id || '');
+  return m ? (m[1] === 'usb' ? 'USB ' : 'EXT ') + (Number(m[2]) + 1) : id;
+}
+function svShow(ok, fn) {
+  var b = $('sv-msg');
+  b.classList.toggle('ok', !!ok);
+  b.classList.toggle('warn', !ok);
+  setBanner('sv-msg', !!fn, fn);
+}
+function svErr(code, detail) {
+  if (/_running$/.test(code || '')) return t('savesErr_busy');
+  var key = 'savesErr_' + code;
+  return MSG.en[key] ? t(key) : t('savesErr_other', { detail: detail || code || '?' });
+}
+async function loadSaves() {
+  if (svBusy) return;
+  svBusy = true;
+  if (!svData) setText($('sv-list'), t('savesLoading'));
+  try {
+    var r = await fetch('/api/saves', { cache: 'no-store' });
+    var j = null;
+    try { j = await r.json(); } catch (e) { /* not JSON */ }
+    // A good list leaves the banner as it is: it may tell how the last backup ended.
+    if (r.ok && j && j.users) svData = j;
+    else svShow(false, function () { return svErr(j && (j.code || j.error), j && j.detail); });
+  } catch (e) { svShow(false, function () { return t('savesErr_net'); }); }
+  svBusy = false;
+  renderSaves();
+}
+function stepSavesUser(d) {
+  var users = svData && svData.users || [];
+  if (users.length < 2) return;
+  var i = 0;
+  for (var k = 0; k < users.length; k++) if (users[k].uid === svUser) i = k;
+  svUser = users[(i + d + users.length) % users.length].uid;
+  renderSaves();
+}
+function svFill(sel, items, value) {
+  var want = items.map(function (x) { return x[0] + '\u0000' + x[1]; }).join('\u0001');
+  if (sel._items !== want) {
+    sel._items = want;
+    sel.textContent = '';
+    items.forEach(function (x) { var o = el('option', null, x[1]); o.value = x[0]; sel.appendChild(o); });
+  }
+  if (sel.value !== value) sel.value = value;
+}
+function svDate(secs) { return secs ? new Date(secs * 1000).toLocaleDateString(dateLocale()) : ''; }
+function renderSaves() {
+  if (!svData) return;
+  var users = svData.users || [], drives = svData.drives || ['internal'];
+  if (!users.some(function (u) { return u.uid === svUser; })) svUser = users.length ? users[0].uid : '';
+  if (drives.indexOf(svDrive) < 0) svDrive = drives[0] || 'internal';
+  svFill($('sv-user'), users.map(function (u) { return [u.uid, u.uid]; }), svUser);
+  svFill($('sv-drive'), drives.map(function (d) { return [d, svDriveName(d)]; }), svDrive);
+  var job = state && state.saves && state.saves.job, list = $('sv-list'), saves = [];
+  users.forEach(function (u) { if (u.uid === svUser) saves = u.saves || []; });
+  list.textContent = '';
+  if (!saves.length) list.appendChild(el('div', 'sv-empty', t('savesNone')));
+  var tid = '';
+  saves.forEach(function (s) {
+    if (s.title_id !== tid) { tid = s.title_id; list.appendChild(el('div', 'sv-tid', tid)); }
+    var row = el('div', 'sv-item'), main = el('div', 'sv-main');
+    main.appendChild(el('div', 'sv-name', s.main_title || s.dir));
+    var meta = el('div', 'sv-meta', [s.dir, s.size != null ? fmtSize(s.size) : '', svDate(s.mtime)].filter(Boolean).join(' · '));
+    var flag = s.broken ? 'savesBroken' : s.orphan ? 'savesOrphan' : s.size == null ? 'savesNoImage' : '';
+    [s.ps4 ? 'savesPs4' : '', flag].filter(Boolean).forEach(function (f) {
+      meta.appendChild(document.createTextNode(' · '));
+      meta.appendChild(el('span', 'sv-flag', t(f)));
+    });
+    main.appendChild(meta);
+    row.appendChild(main);
+    if (s.size != null) {
+      var btns = el('div', 'sv-btns');
+      [['encrypted', 'savesExact', 'savesExactTip'], ['decrypted', 'savesOpen', 'savesOpenTip']].forEach(function (k) {
+        var b = el('button', null, t(k[1]));
+        b.type = 'button';
+        b.title = t(k[2]);
+        b.disabled = !!job || svPending;
+        b.addEventListener('click', function () { svBackup(s, k[0]); });
+        btns.appendChild(b);
+      });
+      row.appendChild(btns);
+    }
+    list.appendChild(row);
+  });
+  var bl = $('sv-backups'), backups = svData.backups || [];
+  bl.textContent = '';
+  if (!backups.length) bl.appendChild(el('div', 'sv-empty', t('savesNoBackups')));
+  backups.forEach(function (b) {
+    var row = el('div', 'sv-item'), main = el('div', 'sv-main');
+    main.appendChild(el('div', 'sv-name', b.name));
+    main.appendChild(el('div', 'sv-meta', [fmtSize(b.size), svDriveName(b.drive), svDate(b.mtime)].join(' · ')));
+    // No download link: the console's browser keeps no files, and a PC's browser cannot send the pairing code
+    // (MaxPack on the PC downloads them through /api/saves/file; those on a USB drive can be copied as they are).
+    row.appendChild(main);
+    // Restore into a save of the user shown: an exact backup only into its own save (the name carries it); an open
+    // one into any save of that game of this user (it becomes this user's). The console checks the manifest.
+    var slot = svSlotOf(b.name);
+    if (slot && slot.dir.indexOf('sce_bu_') !== 0 && (slot.kind === 'o' || slot.uid === svUser)) {
+      var targets = saves.filter(function (s) {
+        return s.title_id === slot.tid && !s.broken && s.size != null && s.dir.indexOf('sce_bu_') !== 0 &&
+          (slot.kind === 'o' || s.dir === slot.dir);
+      }).map(function (s) { return s.dir; });
+      var rb = el('button', null, t('savesRestore'));
+      rb.type = 'button';
+      rb.disabled = !!job || svPending || !targets.length;
+      if (!targets.length) rb.title = t('savesNeedSlot');
+      (function (slot, targets) {
+        rb.addEventListener('click', function () { svAskRestore(b, slot, targets); });
+      })(slot, targets);
+      row.appendChild(rb);
+      if (!targets.length) row.appendChild(el('div', 'sv-meta', t('savesNeedSlot')));
+    }
+    bl.appendChild(row);
+  });
+}
+// <TITLEID>_<dir>_<uid>_<date>_<x|o>.mpsave (the dir may hold `_`): its slot, or null.
+function svSlotOf(name) {
+  var m = /^([A-Z]{4}\d{5})_(.+)_([0-9a-f]{8})_(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)\d\d_([xo])\.mpsave$/.exec(name || '');
+  return m ? { tid: m[1], dir: m[2], uid: m[3], date: m[4] + '-' + m[5] + '-' + m[6] + ' ' + m[7] + ':' + m[8], kind: m[9] } : null;
+}
+// The confirm dialog of a restore, with the save of this user it goes into (by default the one of the same name).
+function svAskRestore(b, slot, targets) {
+  var what = slot.tid + ' (' + t(slot.kind === 'x' ? 'savesExact' : 'savesOpen') + ', ' + slot.date + ')';
+  var uid = svUser, sel = $('csel');
+  var text = function () {
+    var msg = what + ': ' + t('savesRestoreAsk', { save: slot.tid + ' ' + sel.value + ' · ' + t('savesUser') + ' ' + uid });
+    if (slot.uid !== uid || sel.value !== slot.dir) msg += ' ' + t('savesTransferNote');
+    if (sel.value !== slot.dir) msg += ' ' + t('savesOtherDirNote', { dir: slot.dir });
+    return msg;
+  };
+  ask(t('savesRestoreTitle'), '', t('savesRestoreDir'), function () {
+    svRestore(b, { uid: uid, tid: slot.tid, dir: sel.value });
+  });
+  sel.textContent = '';
+  targets.forEach(function (d) { var o = el('option', null, d); o.value = d; sel.appendChild(o); });
+  sel.value = targets.indexOf(slot.dir) >= 0 ? slot.dir : targets[0];
+  sel.disabled = targets.length < 2;
+  sel.onchange = function () { setText($('ctext'), text()); };
+  setText($('cpicklbl'), t('savesTarget'));
+  setText($('ctext'), text());
+  setHidden($('cpick'), false);
+}
+// Restore `b` into the target save `to` ({uid, tid, dir}).
+async function svRestore(b, slot) {
+  if (svPending) return;
+  svPending = true;
+  renderSaves();
+  try {
+    var r = await fetch('/api/saves/restore', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ drive: b.drive, name: b.name, uid: slot.uid, title_id: slot.tid, dir: slot.dir }) });
+    var j = null;
+    try { j = await r.json(); } catch (e) { /* not JSON */ }
+    if (j && j.ok) svShow(false, null);
+    else svShow(false, function () { return svErr(j && (j.code || j.error), j && j.detail); });
+  } catch (e) { svShow(false, function () { return t('savesErr_net'); }); }
+  svPending = false;
+  renderSaves();
+  schedule(300);
+}
+async function svBackup(s, kind) {
+  if (svPending) return;
+  svPending = true;
+  renderSaves();
+  try {
+    var r = await fetch('/api/saves/backup', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid: svUser, title_id: s.title_id, dir: s.dir, kind: kind, drive: svDrive }) });
+    var j = null;
+    try { j = await r.json(); } catch (e) { /* not JSON */ }
+    if (j && j.ok) svShow(false, null);
+    else svShow(false, function () { return svErr(j && (j.code || j.error), j && j.detail); });
+  } catch (e) { svShow(false, function () { return t('savesErr_net'); }); }
+  svPending = false;
+  renderSaves();
+  schedule(300);
+}
+// From each /api/state: the backup at work (its bar) and, once, the end of the last one.
+function renderSavesJob(sv) {
+  sv = sv || {};
+  var job = sv.job, last = sv.last;
+  setHidden($('sv-job'), !job);
+  if (job) {
+    setText($('sv-job-what'), job.title_id + ' / ' + job.dir + ' · ' + t('savesStage_' + job.stage));
+    setText($('sv-job-nums'), fmtSize(job.done) + ' / ' + fmtSize(job.total));
+    setShare($('sv-job-bar'), job.total ? job.done / job.total : 0);
+  }
+  var seq = last ? last.seq : 0;
+  // The first state, or MaxPack started again (its count starts over): nothing new to tell.
+  if (svSeq < 0 || seq < svSeq || !last) { svSeq = seq; return; }
+  if (seq !== svSeq) {
+    svSeq = seq;
+    if (last.kind === 'restore') {
+      if (last.end === 'done') svShow(true, function () { return t('savesRestored'); });
+      else if (last.end === 'cancelled') svShow(false, function () { return t('savesCancelled'); });
+      else svShow(false, function () { return t('savesRestoreFailed', { detail: last.detail || '' }); });
+    } else if (last.end === 'done') svShow(true, function () { return t('savesDone', { name: last.name || '' }); });
+    else if (last.end === 'cancelled') svShow(false, function () { return t('savesCancelled'); });
+    else svShow(false, function () { return t('savesFailed', { detail: last.detail || '' }); });
+    if (!$('saves').hidden) loadSaves();
+  }
+  var busy = !!job;
+  if ($('saves')._busy !== busy) { $('saves')._busy = busy; if (svData) renderSaves(); }
 }
 
 // ---- Settings: the side menu's sections and the Save bar ----
@@ -8293,6 +9164,12 @@ async function instInstall(src, dst, replace, del) {
 }
 // Install: the picks go to the engine's queue one after the other, in the order picked (a replace asks for its game
 // and the others go on; no space or an error stops the rest). The layer then opens over the screen.
+$('sv-user').onchange = function () { svUser = this.value; renderSaves(); };
+$('sv-drive').onchange = function () { svDrive = this.value; };
+$('sv-cancel').onclick = async function () {
+  try { await fetch('/api/saves/cancel', { method: 'POST', cache: 'no-store' }); } catch (e) { /* the next state tells */ }
+  schedule(300);
+};
 $('i-install').onclick = async function () {
   if (instAdding) return;
   var items = instPicks.map(instItem).filter(Boolean);
@@ -8864,10 +9741,13 @@ document.addEventListener('keydown', function (e) {
   var arrow = /^Arrow/.test(k);
   if (!$('confirm').hidden) {
     if (k === 'Escape' || (k === 'Backspace' && !typing)) { e.preventDefault(); $('cno').click(); return; }
-    if (k === 'Tab') { keepTabInside(e, [$('cno'), $('cyes')]); return; }
-    if (arrow && !PS) {
+    var csel = $('csel'), picking = !$('cpick').hidden && !csel.disabled;
+    if (k === 'Tab') { keepTabInside(e, picking ? [csel, $('cno'), $('cyes')] : [$('cno'), $('cyes')]); return; }
+    // The save picker keeps its own Up/Down; Left/Right and the buttons' Up/Down move between the controls.
+    if (arrow && !PS && !(document.activeElement === csel && (k === 'ArrowUp' || k === 'ArrowDown'))) {
       e.preventDefault();
-      (document.activeElement === $('cno') ? $('cyes') : $('cno')).focus();
+      var cl = picking ? [csel, $('cno'), $('cyes')] : [$('cno'), $('cyes')], ci = cl.indexOf(document.activeElement);
+      cl[(ci + (k === 'ArrowLeft' || k === 'ArrowUp' ? cl.length - 1 : 1)) % cl.length].focus();
     }
     return;
   }

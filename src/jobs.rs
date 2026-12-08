@@ -18,14 +18,14 @@ pub fn gate() -> MutexGuard<'static, ()> {
 
 /// The job of the engine that runs now, if any: the installer's (one running or queued), a verify, a receive, copies.
 pub fn busy() -> Option<Busy> {
-    maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), crate::receive::active(), crate::copy::active())
+    maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), crate::receive::active(), crate::copy::active(), crate::saves::active())
 }
 
 /// For an installer request that starts a job (maxpack_logic::job::blocks_installer): None while a console job
 /// runs; else the guard to hold while the request is forwarded.
 pub fn hold_off() -> Option<MutexGuard<'static, ()>> {
     let g = gate();
-    (!crate::verify::running() && !crate::receive::active() && !crate::copy::active()).then_some(g)
+    (!crate::verify::running() && !crate::receive::active() && !crate::copy::active() && !crate::saves::active()).then_some(g)
 }
 
 /// A game runs now, whoever started it (`paused` only knows MaxPack's launches), or the process list could not
