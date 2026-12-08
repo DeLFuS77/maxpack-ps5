@@ -1404,8 +1404,11 @@ for a backup.
   `/data/maxpack/saves/<n>.part` at `offset`, which is 0 (start again) or the size so far (409 `bad_offset`,
   `upload_check`); `Expect: 100-continue` is answered only once the piece is taken. `POST /api/saves/upload/finish
   {"name","size"}` takes it only at that size and whole (`check_whole`: the zip index, the manifest, every listed file
-  with its CRC and SHA-256), then renames it to `<n>`; one that is not is deleted (422 `bad_backup`). One upload at a
-  time (409 `upload_running`); never over a backup of that name (409 `exists`); /data keeps 256 MiB free (507). Both
+  with its CRC and SHA-256) and with a name that says what is inside (`name_matches`: the title id, save, user and x/o
+  of its manifest), then renames it to `<n>`; one that is not is deleted (422 `bad_backup`). One upload at a time (409
+  `upload_running`); it starts (offset 0) only with no other job at work, and while it sends pieces (up to 60 s after
+  the last) `saves::active` keeps other jobs from starting; never over a backup of that name (409 `exists`); /data
+  keeps 256 MiB free besides the piece (507). Both
   behind the pairing code. A `.part` left is never listed and `saves::init` deletes it.
 - **The Saves tab** (`src/ui.html`, between Install and Settings; L2/R2 step the user): the user and the drive, the
   saves by title id with Backup (exact) and Copy for another user (open) (not for a PS4 save or one with no image), the backups made, the job
