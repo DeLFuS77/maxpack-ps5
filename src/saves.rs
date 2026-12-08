@@ -91,9 +91,25 @@ pub fn init(state: Arc<State>) {
     for uid in users() {
         let roots = [format!("/user/home/{uid:08x}/savedata_prospero"), format!("/user/home/{uid:08x}/savedata")];
         for t in roots.iter().flat_map(|r| fs::read_dir(r).into_iter().flatten().flatten()) {
-            for f in fs::read_dir(t.path()).into_iter().flatten().flatten() {
+            // what is there before anything goes: a ready image is judged by the new key beside it at start
+            let found: Vec<fs::DirEntry> = fs::read_dir(t.path()).into_iter().flatten().flatten().collect();
+            let names: std::collections::HashSet<String> = found.iter().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+            for f in found {
                 let n = f.file_name().to_string_lossy().into_owned();
-                let ours = n.ends_with(".maxpack-new") && (n.starts_with(".sdimg_") || (n.starts_with('.') && n.ends_with(".bin.maxpack-new")));
+                // A ready image whose new key went in (no `.<dir>.bin.maxpack-new` left) takes its place now; with
+                // the new key still beside it, the slot was not changed and both go.
+                if let Some(dir) = n.strip_prefix(".sdimg_").and_then(|d| d.strip_suffix(".maxpack-ready")) {
+                    if !names.contains(&format!(".{}.maxpack-new", logic::key_name(dir))) && f.file_type().is_ok_and(|t| t.is_file()) {
+                        let slot = t.path().join(format!("sdimg_{dir}"));
+                        match fs::rename(f.path(), &slot) {
+                            Ok(()) => log!("saves: finished a restore cut short: {} is in place with its new key", slot.display()),
+                            Err(err) => log!("saves: finish the restore of {}: {err} (restore its automatic backup)", slot.display()),
+                        }
+                        continue;
+                    }
+                }
+                let ours = (n.ends_with(".maxpack-new") && (n.starts_with(".sdimg_") || (n.starts_with('.') && n.ends_with(".bin.maxpack-new"))))
+                    || (n.starts_with(".sdimg_") && n.ends_with(".maxpack-ready"));
                 if ours && f.file_type().is_ok_and(|t| t.is_file()) {
                     match fs::remove_file(f.path()) {
                         Ok(()) => log!("saves: deleted {} (a restore cut short; the slot was not changed)", f.path().display()),
@@ -214,9 +230,23 @@ fn users() -> Vec<u32> {
 /// The rows of a user's savedata.db of PS5 saves and of PS4 saves, read from copies in `work` (the system keeps the
 /// real ones open).
 fn db_rows(uid: u32, work: &str) -> Result<Vec<DbRow>, String> {
-    let mut rows = db_rows_of(uid, work, "savedata_prospero")?;
-    rows.extend(db_rows_of(uid, work, "savedata")?);
-    Ok(rows)
+    let (rows, errors) = db_rows_each(uid, work);
+    match errors.into_iter().next() {
+        Some(e) if rows.is_empty() => Err(e),
+        _ => Ok(rows),
+    }
+}
+
+/// The rows of both of a user's savedata.db, each read on its own: one that cannot be read leaves the other's rows.
+fn db_rows_each(uid: u32, work: &str) -> (Vec<DbRow>, Vec<String>) {
+    let (mut rows, mut errors) = (Vec::new(), Vec::new());
+    for kind in ["savedata_prospero", "savedata"] {
+        match db_rows_of(uid, work, kind) {
+            Ok(r) => rows.extend(r),
+            Err(e) => errors.push(e),
+        }
+    }
+    (rows, errors)
 }
 
 fn db_rows_of(uid: u32, work: &str, kind: &str) -> Result<Vec<DbRow>, String> {
@@ -316,11 +346,11 @@ pub fn list() -> (u16, Value) {
     let mut out = Vec::new();
     let mut errors = Vec::new();
     for uid in users() {
-        let rows = db_rows(uid, WORK_LIST).unwrap_or_else(|e| {
+        let (rows, errs) = db_rows_each(uid, WORK_LIST);
+        for e in errs {
             log!("saves: {e}");
             errors.push(e);
-            Vec::new()
-        });
+        }
         out.push(json!({"uid": format!("{uid:08x}"), "saves": logic::merge(&rows, &images(uid))}));
     }
     let drives: Vec<Value> = drives().into_iter().map(|(id, _)| json!(id)).collect();
@@ -1054,11 +1084,15 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
         }
         fs::set_permissions(&tmp, fs::Permissions::from_mode(meta.mode() & 0o7777)).map_err(|e| format!("chmod: {e}"))?;
         std::os::unix::fs::chown(&tmp, Some(meta.uid()), Some(meta.gid())).map_err(|e| format!("chown: {e}"))?;
+        let key_before = job.key.as_ref().map(|k| stamp(k));
         let (key, old_key) = match (&new_key, &job.key) {
+            // the same key as the slot's (the usual case): only the image changes
+            (Some(nk), Some(k)) if fs::read(nk).ok().is_some_and(|n| fs::read(k).ok().as_ref() == Some(&n)) => (None, None),
             (Some(nk), Some(k)) => {
                 let km = fs::symlink_metadata(k).map_err(|e| format!("{}: {e}", k.display()))?;
                 let old = fs::read(k).map_err(|e| format!("{}: {e}", k.display()))?;
-                copy_file(nk, &tmp_key, "restore_swap", 0, job.size)?;
+                fs::copy(nk, &tmp_key).map_err(|e| format!("{}: {e}", tmp_key.display()))?;
+                File::open(&tmp_key).and_then(|f| f.sync_all()).map_err(|e| format!("sync {}: {e}", tmp_key.display()))?;
                 if sha_of(&tmp_key)? != sha_of(nk)? {
                     return Err("the key copied beside the slot reads back wrong; nothing was restored".into());
                 }
@@ -1074,12 +1108,29 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
         if let Some((_, detail)) = slot_busy(state, &job.slot) {
             return Err(detail);
         }
-        if stamp(&job.slot) != before {
+        if stamp(&job.slot) != before || job.key.as_ref().map(|k| stamp(k)) != key_before {
             return Err("the save changed since its automatic backup (is its game running?); nothing was restored".into());
         }
-        // The key first, then the image; if the image cannot take its place, the old key goes back
+        // A new key and image: the image is first made ".maxpack-ready", then the key goes in, then the image. Cut
+        // short there, `saves::init` finishes it: a ready image with no new key left is put in place.
+        let tmp = if key.is_some() {
+            let ready = folder.join(format!(".sdimg_{}.maxpack-ready", job.dir));
+            fs::rename(&tmp, &ready).map_err(|e| format!("rename {}: {e}", tmp.display()))?;
+            if let Ok(d) = File::open(folder) {
+                let _ = d.sync_all();
+            }
+            ready
+        } else {
+            tmp.clone()
+        };
         if let Some(k) = &key {
-            fs::rename(&tmp_key, k).map_err(|e| format!("rename over {}: {e}", k.display()))?;
+            if let Err(e) = fs::rename(&tmp_key, k) {
+                let _ = fs::remove_file(&tmp);
+                return Err(format!("rename over {}: {e}", k.display()));
+            }
+            if let Ok(d) = File::open(folder) {
+                let _ = d.sync_all();
+            }
         }
         if let Err(e) = fs::rename(&tmp, &job.slot) {
             if let (Some(k), Some((old, km))) = (&key, &old_key) {
@@ -1091,8 +1142,12 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
                 })();
                 if let Err(be) = back {
                     log!("saves: put the old key of {} back: {be}", k.display());
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("rename over {}: {e}; the save's key was changed and could not be put back: \
+                        restore the automatic backup", job.slot.display()));
                 }
             }
+            let _ = fs::remove_file(&tmp);
             return Err(format!("rename over {}: {e}", job.slot.display()));
         }
         if let Ok(d) = File::open(folder) {

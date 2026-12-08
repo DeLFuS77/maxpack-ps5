@@ -8226,8 +8226,11 @@ function renderSaves() {
     var row = el('div', 'sv-item'), main = el('div', 'sv-main');
     main.appendChild(el('div', 'sv-name', s.main_title || s.dir));
     var meta = el('div', 'sv-meta', [s.dir, s.size != null ? fmtSize(s.size) : '', svDate(s.mtime)].filter(Boolean).join(' · '));
-    var flag = s.ps4 ? 'savesPs4' : s.broken ? 'savesBroken' : s.orphan ? 'savesOrphan' : s.size == null ? 'savesNoImage' : '';
-    if (flag) { meta.appendChild(document.createTextNode(' · ')); meta.appendChild(el('span', 'sv-flag', t(flag))); }
+    var flag = s.broken ? 'savesBroken' : s.orphan ? 'savesOrphan' : s.size == null ? 'savesNoImage' : '';
+    [s.ps4 ? 'savesPs4' : '', flag].filter(Boolean).forEach(function (f) {
+      meta.appendChild(document.createTextNode(' · '));
+      meta.appendChild(el('span', 'sv-flag', t(f)));
+    });
     main.appendChild(meta);
     row.appendChild(main);
     if (s.size != null) {

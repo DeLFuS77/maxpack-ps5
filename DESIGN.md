@@ -1345,8 +1345,11 @@ for a backup.
   (`key_name`; mounted with `mp_saves_mount_key`, the key read from that file instead of 0x800 of the image), their
   rows in `/system_data/savedata/<uid>/db/user/savedata.db` (the same table), their icons in `savedata_meta/`. Everything
   below works for them as for PS5 saves: an exact backup also carries `image/<dir>.bin` (one without it never restores),
-  and restoring one puts the key in first and then the image (`.<dir>.bin.maxpack-new`, which `saves::init` deletes like
-  `.sdimg_*.maxpack-new`), the old key back if the image cannot take its place; an open one keeps the slot's own key.
+  and restoring one with a key other than the slot's makes the new image `.sdimg_<dir>.maxpack-ready`, then puts the
+  key in (from `.<dir>.bin.maxpack-new`), then the image; cut short, `saves::init` puts a ready image in place when no
+  new key is left beside it (the key went in) and deletes both when one is (nothing changed); the old key goes back if
+  the image cannot take its place. With the same key only the image changes. An open one keeps the slot's own key. The
+  two savedata.db are read each on its own (one that cannot be read leaves the other's rows).
   Also `backups` (each drive's finished `.mpsave`, newest first), `drives`, and the
   `job`/`last` of `/api/state` `saves`.
 - **A backup** (`POST /api/saves/backup {"uid","title_id","dir","kind","drive"}`): `kind` `encrypted` (the image as it
