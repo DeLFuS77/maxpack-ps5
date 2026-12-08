@@ -346,10 +346,12 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<ReadManifest, String> {
 /// Why a backup does not go back to the slot asked for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RestoreRefusal {
-    /// Another user's, title's or save's backup.
+    /// An exact backup asked into another user's or save's slot (an image only goes back to its own slot).
     OtherSlot,
     /// An exact backup made on another console (its key is that console's).
     OtherConsole,
+    /// A backup of another game.
+    OtherGame,
 }
 
 impl RestoreRefusal {
@@ -357,20 +359,33 @@ impl RestoreRefusal {
         match self {
             RestoreRefusal::OtherSlot => "other_slot",
             RestoreRefusal::OtherConsole => "other_console",
+            RestoreRefusal::OtherGame => "other_game",
         }
     }
 }
 
-/// A backup goes back only to its own slot (user, title, save); an exact one only on the console that made it
-/// (an open one's files go into this console's own image of the slot).
+/// Whether a backup may go into the target slot (`uid`, `title_id`, `dir`). Always the same game. An exact backup
+/// only to its own slot, on the console that made it. An open one to any save of that game of any user: its files go
+/// into the target slot's own image, which keeps its `param.sfo` (account and user) and `keystone`, so the save
+/// becomes the target user's. That is how a save is moved to another user or account.
 pub fn check_restore(m: &ReadManifest, uid: u32, title_id: &str, dir: &str, this_console: &str) -> Result<(), RestoreRefusal> {
-    if m.uid != uid || m.title_id != title_id || m.dir_name != dir {
-        return Err(RestoreRefusal::OtherSlot);
+    if m.title_id != title_id {
+        return Err(RestoreRefusal::OtherGame);
     }
-    if m.kind == Kind::Encrypted && (m.console.is_empty() || m.console != this_console) {
-        return Err(RestoreRefusal::OtherConsole);
+    if m.kind == Kind::Encrypted {
+        if m.uid != uid || m.dir_name != dir {
+            return Err(RestoreRefusal::OtherSlot);
+        }
+        if m.console.is_empty() || m.console != this_console {
+            return Err(RestoreRefusal::OtherConsole);
+        }
     }
     Ok(())
+}
+
+/// The backup goes into another user's or another save's slot than the one it was made from.
+pub fn is_transfer(m: &ReadManifest, uid: u32, dir: &str) -> bool {
+    m.uid != uid || m.dir_name != dir
 }
 
 #[cfg(test)]
@@ -414,9 +429,32 @@ mod tests {
         assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "c0ffee"), Ok(()));
         assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other"), Err(RestoreRefusal::OtherConsole));
         assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other"), Ok(()));
-        for (uid, t, d) in [(1, "PPSA01325", "sce_sdmemory"), (0x11dc_f0c6, "PPSA01326", "sce_sdmemory"), (0x11dc_f0c6, "PPSA01325", "x")] {
-            assert_eq!(check_restore(&open, uid, t, d, "c0ffee"), Err(RestoreRefusal::OtherSlot));
+        for (uid, d) in [(1, "sce_sdmemory"), (0x11dc_f0c6, "x")] {
+            assert_eq!(check_restore(&exact, uid, "PPSA01325", d, "c0ffee"), Err(RestoreRefusal::OtherSlot));
         }
+    }
+
+    #[test]
+    fn restore_checks_targets() {
+        let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
+        let exact = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap();
+        // An open backup: any user, any save of the same game, any console.
+        assert_eq!(check_restore(&open, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee"), Ok(()));
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "SAVEDATA01", "other"), Ok(()));
+        // Never another game, open or exact.
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherGame));
+        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherGame));
+        // An exact one never to another user.
+        assert_eq!(check_restore(&exact, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherSlot));
+        assert_eq!(RestoreRefusal::OtherGame.code(), "other_game");
+    }
+
+    #[test]
+    fn is_transfer_cases() {
+        let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
+        assert!(!is_transfer(&open, 0x11dc_f0c6, "sce_sdmemory"));
+        assert!(is_transfer(&open, 0x1000_0001, "sce_sdmemory"));
+        assert!(is_transfer(&open, 0x11dc_f0c6, "SAVEDATA01"));
     }
 
     #[test]
