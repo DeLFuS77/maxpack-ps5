@@ -35,19 +35,20 @@ int mp_saves_umount(const char *mnt) {
     return r < 0 ? r : 0;
 }
 
-/* Mounts the PS5 save image `img` at `mnt` (made if missing; whatever was left mounted there is taken down first).
- * 0 on success; -errno for the file or the key, or the system's negative code of the mount. */
-int mp_saves_mount(const char *img, const char *mnt) {
+/* Mounts the save image `img` at `mnt` (made if missing; whatever was left mounted there is taken down first). The
+ * sealed key is read from `keyfile` at its start when given (a PS4 save: `<name>.bin` beside its image), else from the
+ * image at 0x800 (a PS5 save). 0 on success; -errno for the file or the key, or the system's negative code. */
+int mp_saves_mount_key(const char *img, const char *keyfile, const char *mnt) {
     uint8_t *data = calloc(1, 0x100);
     if (!data)
         return -ENOMEM;
-    int fd = open(img, O_RDONLY);
+    int fd = open(keyfile ? keyfile : img, O_RDONLY);
     if (fd < 0) {
         int e = errno;
         free(data);
         return -e;
     }
-    ssize_t n = pread(fd, data, 0x60, 0x800);
+    ssize_t n = pread(fd, data, 0x60, keyfile ? 0 : 0x800);
     int e = errno;
     close(fd);
     if (n != 0x60) {
@@ -94,6 +95,11 @@ int mp_saves_mount(const char *img, const char *mnt) {
         return r;
     }
     return 0;
+}
+
+/* A PS5 save image: its key is in it. */
+int mp_saves_mount(const char *img, const char *mnt) {
+    return mp_saves_mount_key(img, NULL, mnt);
 }
 
 /* Appends `s` to out as a JSON string. 0, or -1 when out is full. */

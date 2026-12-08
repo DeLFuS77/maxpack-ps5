@@ -1340,13 +1340,19 @@ for a backup.
 - **The list** (`GET /api/saves`): the users are the `/user/home/<8 hex>` dirs; each user's saves are savedata.db's rows
   merged with the images `savedata_prospero/<TITLEID>/sdimg_<dir>` (`maxpack_logic::saves::merge`): a row with no
   image is listed with no size (a broken slot, `is_broken`/`fake_broken` → `broken`), an image with no row is `orphan`,
-  the system's spare copy `sdimg_sce_bu_<dir>` is that save's `has_bu`. PS4 titles (`CUSA`) are listed with `ps4` and
-  not backed up yet (`ps4_later`). Also `backups` (each drive's finished `.mpsave`, newest first), `drives`, and the
+  the system's spare copy `sdimg_sce_bu_<dir>` is that save's `has_bu`. PS4 saves (`CUSA`) on the PS5 are listed too,
+  with `ps4`: their images are `savedata/<TITLEID>/sdimg_<dir>` with the sealed key beside them as `<dir>.bin`
+  (`key_name`; mounted with `mp_saves_mount_key`, the key read from that file instead of 0x800 of the image), their
+  rows in `/system_data/savedata/<uid>/db/user/savedata.db` (the same table), their icons in `savedata_meta/`. Everything
+  below works for them as for PS5 saves: an exact backup also carries `image/<dir>.bin` (one without it never restores),
+  and restoring one puts the key in first and then the image (`.<dir>.bin.maxpack-new`, which `saves::init` deletes like
+  `.sdimg_*.maxpack-new`), the old key back if the image cannot take its place; an open one keeps the slot's own key.
+  Also `backups` (each drive's finished `.mpsave`, newest first), `drives`, and the
   `job`/`last` of `/api/state` `saves`.
 - **A backup** (`POST /api/saves/backup {"uid","title_id","dir","kind","drive"}`): `kind` `encrypted` (the image as it
   is: it restores only to this console and user) or `decrypted` (the files inside: for another user or console, or an
   editor). `drive` `internal` (`/data/maxpack/saves/`) or a USB/extended drive's id (`usb0`.., `ext0`..:
-  `<mount>/maxpack-saves/`). Refused: 400 `bad_request`, `ps4_later`, `no_drive`; 404 `no_such_save` (no image);
+  `<mount>/maxpack-saves/`). Refused: 400 `bad_request`, `no_drive`; 404 `no_such_save` (no image, or a PS4 save's key);
   507 `no_space` (/data must keep the image copy plus 256 MiB free, plus the backup when it goes there; another drive
   the backup's size plus 16 MiB); 409 `game_running` (that title runs, or the process list cannot be read), a busy
   job's code (Console jobs). A backup fails when the image changed while it was copied (size or mtime: its game saved
@@ -1411,7 +1417,7 @@ for a backup.
   keeps 256 MiB free besides the piece (507). Both
   behind the pairing code. A `.part` left is never listed and `saves::init` deletes it.
 - **The Saves tab** (`src/ui.html`, between Install and Settings; L2/R2 step the user): the user and the drive, the
-  saves by title id with Backup (exact) and Copy for another user (open) (not for a PS4 save or one with no image), the backups made, the job
+  saves by title id with Backup (exact) and Copy for another user (open) (not for one with no image), the backups made, the job
   bar with Cancel, and a banner with the end of the last backup.
 - **Access**: the console's own browser, or the network behind the receive's switch, pairing code and lockout
   (`receive::gate`); `/api/state` never carries the list.

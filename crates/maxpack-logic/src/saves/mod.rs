@@ -92,6 +92,11 @@ pub fn valid_dir(s: &str) -> bool {
 }
 
 /// A PS4 title (`CUSA`): its saves are listed, backed up later (another key and image layout).
+/// A PS4 save's sealed key file beside its image: `<dir>.bin` (the image is `sdimg_<dir>`).
+pub fn key_name(dir: &str) -> String {
+    format!("{dir}.bin")
+}
+
 pub fn is_ps4(title_id: &str) -> bool {
     title_id.starts_with("CUSA")
 }
@@ -421,6 +426,13 @@ pub fn upload_check(name: &str, offset: u64, have: Option<u64>, len: u64) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ps4_key_names() {
+        assert_eq!(key_name("sce_sdmemory"), "sce_sdmemory.bin");
+        assert_eq!(key_name("MANUALSAVE18"), "MANUALSAVE18.bin");
+        assert!(is_ps4("CUSA18581") && !is_ps4("PPSA08576"));
+    }
 
     #[test]
     fn name_matches_manifest() {

@@ -1796,7 +1796,7 @@ var MSG = {
     savesOpenTip: "The files inside the save: for another user, another console, or to edit.",
     savesBroken: "Broken",
     savesOrphan: "Not in the system list",
-    savesPs4: "PS4: later",
+    savesPs4: "PS4",
     savesNoImage: "No data on disk",
     savesBackups: "Backups made",
     savesNone: "This user has no saves.",
@@ -2239,7 +2239,7 @@ var MSG = {
     savesOpenTip: "Файлы внутри сохранения: для другого пользователя, другой консоли или для правки.",
     savesBroken: "Повреждено",
     savesOrphan: "Нет в списке системы",
-    savesPs4: "PS4: позже",
+    savesPs4: "PS4",
     savesNoImage: "Нет данных на диске",
     savesBackups: "Сделанные копии",
     savesNone: "У этого пользователя нет сохранений.",
@@ -2673,7 +2673,7 @@ var MSG = {
     savesOpenTip: "存档中的文件：用于其他用户、其他主机或编辑。",
     savesBroken: "已损坏",
     savesOrphan: "不在系统列表中",
-    savesPs4: "PS4：以后支持",
+    savesPs4: "PS4",
     savesNoImage: "磁盘上没有数据",
     savesBackups: "已做的备份",
     savesNone: "此用户没有存档。",
@@ -3116,7 +3116,7 @@ var MSG = {
     savesOpenTip: "Die Dateien im Spielstand: für einen anderen Benutzer, eine andere Konsole oder zum Bearbeiten.",
     savesBroken: "Beschädigt",
     savesOrphan: "Nicht in der Liste des Systems",
-    savesPs4: "PS4: später",
+    savesPs4: "PS4",
     savesNoImage: "Keine Daten auf dem Datenträger",
     savesBackups: "Erstellte Sicherungen",
     savesNone: "Dieser Benutzer hat keine Spielstände.",
@@ -3491,7 +3491,7 @@ var MSG = {
     savesOpenTip: "Los archivos de dentro de la partida: para otro usuario, otra consola o para editarla.",
     savesBroken: "Rota",
     savesOrphan: "No está en la lista del sistema",
-    savesPs4: "PS4: más adelante",
+    savesPs4: "PS4",
     savesNoImage: "Sin datos en el disco",
     savesBackups: "Copias hechas",
     savesNone: "Este usuario no tiene partidas.",
@@ -3936,7 +3936,7 @@ var MSG = {
     savesOpenTip: "Les fichiers de la sauvegarde : pour un autre utilisateur, une autre console ou pour la modifier.",
     savesBroken: "Endommagée",
     savesOrphan: "Absente de la liste du système",
-    savesPs4: "PS4 : plus tard",
+    savesPs4: "PS4",
     savesNoImage: "Aucune donnée sur le disque",
     savesBackups: "Copies faites",
     savesNone: "Cet utilisateur n'a aucune sauvegarde.",
@@ -4372,7 +4372,7 @@ var MSG = {
     savesOpenTip: "セーブ内のファイル：別のユーザー、別のコンソール、または編集用。",
     savesBroken: "破損",
     savesOrphan: "システムの一覧にない",
-    savesPs4: "PS4：今後対応",
+    savesPs4: "PS4",
     savesNoImage: "ディスクにデータなし",
     savesBackups: "作成したバックアップ",
     savesNone: "このユーザーにはセーブがありません。",
@@ -4815,7 +4815,7 @@ var MSG = {
     savesOpenTip: "Os arquivos dentro do salvamento: para outro usuário, outro console ou para editar.",
     savesBroken: "Danificado",
     savesOrphan: "Fora da lista do sistema",
-    savesPs4: "PS4: mais tarde",
+    savesPs4: "PS4",
     savesNoImage: "Sem dados no disco",
     savesBackups: "Cópias feitas",
     savesNone: "Este usuário não tem salvamentos.",
@@ -5259,7 +5259,7 @@ var MSG = {
     savesOpenTip: "I file dentro il salvataggio: per un altro utente, un'altra console o per modificarlo.",
     savesBroken: "Danneggiato",
     savesOrphan: "Non è nell'elenco del sistema",
-    savesPs4: "PS4: più avanti",
+    savesPs4: "PS4",
     savesNoImage: "Nessun dato sul disco",
     savesBackups: "Copie fatte",
     savesNone: "Questo utente non ha salvataggi.",
@@ -5694,7 +5694,7 @@ var MSG = {
     savesOpenTip: "세이브 안의 파일: 다른 사용자, 다른 콘솔 또는 편집용.",
     savesBroken: "손상됨",
     savesOrphan: "시스템 목록에 없음",
-    savesPs4: "PS4: 나중에",
+    savesPs4: "PS4",
     savesNoImage: "디스크에 데이터 없음",
     savesBackups: "만든 백업",
     savesNone: "이 사용자에게는 세이브가 없습니다.",
@@ -6136,7 +6136,7 @@ var MSG = {
     savesOpenTip: "الملفات داخل ملف الحفظ: لمستخدم آخر أو جهاز آخر أو للتعديل.",
     savesBroken: "تالف",
     savesOrphan: "ليس في قائمة النظام",
-    savesPs4: "PS4: لاحقًا",
+    savesPs4: "PS4",
     savesNoImage: "لا توجد بيانات على القرص",
     savesBackups: "النسخ المُنشأة",
     savesNone: "لا توجد ملفات حفظ لهذا المستخدم.",
@@ -8230,7 +8230,7 @@ function renderSaves() {
     if (flag) { meta.appendChild(document.createTextNode(' · ')); meta.appendChild(el('span', 'sv-flag', t(flag))); }
     main.appendChild(meta);
     row.appendChild(main);
-    if (!s.ps4 && s.size != null) {
+    if (s.size != null) {
       var btns = el('div', 'sv-btns');
       [['encrypted', 'savesExact', 'savesExactTip'], ['decrypted', 'savesOpen', 'savesOpenTip']].forEach(function (k) {
         var b = el('button', null, t(k[1]));
@@ -8257,9 +8257,9 @@ function renderSaves() {
     // Restore into a save of the user shown: an exact backup only into its own save (the name carries it); an open
     // one into any save of that game of this user (it becomes this user's). The console checks the manifest.
     var slot = svSlotOf(b.name);
-    if (slot && slot.tid.indexOf('CUSA') !== 0 && slot.dir.indexOf('sce_bu_') !== 0 && (slot.kind === 'o' || slot.uid === svUser)) {
+    if (slot && slot.dir.indexOf('sce_bu_') !== 0 && (slot.kind === 'o' || slot.uid === svUser)) {
       var targets = saves.filter(function (s) {
-        return s.title_id === slot.tid && !s.ps4 && !s.broken && s.size != null && s.dir.indexOf('sce_bu_') !== 0 &&
+        return s.title_id === slot.tid && !s.broken && s.size != null && s.dir.indexOf('sce_bu_') !== 0 &&
           (slot.kind === 'o' || s.dir === slot.dir);
       }).map(function (s) { return s.dir; });
       var rb = el('button', null, t('savesRestore'));
