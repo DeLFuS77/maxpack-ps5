@@ -200,3 +200,52 @@ int mp_saves_db_rows(const char *db_copy, char *out, size_t cap) {
     sqlite3_close(db);
     return full ? -2 : rows;
 }
+
+/* Diagnosis of a save that does not mount (GET /api/saves/probe): for the image `img` and its sealed key (from
+ * `keyfile`, or 0x800 of the image), the unwrap's result and the mount's code with the payload's credentials and with
+ * more, as a JSON object in out. 0, or -1 when out is too small. */
+int mp_saves_probe(const char *img, const char *keyfile, const char *mnt, char *out, size_t cap) {
+    uint8_t *data = calloc(1, 0x100);
+    if (!data)
+        return -1;
+    int fd = open(keyfile ? keyfile : img, O_RDONLY);
+    ssize_t n = fd < 0 ? -1 : pread(fd, data, 0x60, keyfile ? 0 : 0x800);
+    int read_errno = errno;
+    if (fd >= 0)
+        close(fd);
+    uint8_t before[0x60];
+    memcpy(before, data, sizeof before);
+    int pm = open("/dev/pfsmgr", O_RDWR);
+    int ir = pm < 0 ? -1 : ioctl(pm, 0xC0845302, data);
+    int io_errno = errno;
+    if (pm >= 0)
+        close(pm);
+    int key_zero = 1, changed = 0;
+    for (int i = 0; i < 32; i++)
+        key_zero &= data[0x60 + i] == 0;
+    for (int i = 0; i < 0x60; i++)
+        changed |= data[i] != before[i];
+    free(data);
+    int own = mount_once(img, keyfile, mnt);
+    if (own == 0)
+        mp_saves_umount(mnt);
+    pid_t pid = getpid();
+    uint64_t authid = kernel_get_ucred_authid(pid);
+    uint8_t caps[16], all[16];
+    kernel_get_ucred_caps(pid, caps);
+    memset(all, 0xff, sizeof all);
+    int sa = kernel_set_ucred_authid(pid, 0x4800000000000010ULL);
+    int sc = kernel_set_ucred_caps(pid, all);
+    int more = mount_once(img, keyfile, mnt);
+    if (more == 0)
+        mp_saves_umount(mnt);
+    kernel_set_ucred_authid(pid, authid);
+    kernel_set_ucred_caps(pid, caps);
+    int w = snprintf(out, cap,
+        "{\"read\":%zd,\"read_errno\":%d,\"key_version\":%u,\"pfsmgr_fd\":%d,\"ioctl\":%d,\"ioctl_errno\":%d,"
+        "\"key_zero\":%d,\"buffer_changed\":%d,\"authid\":\"%016llx\",\"mount_own\":\"0x%08x\",\"elevate\":[%d,%d],"
+        "\"mount_more\":\"0x%08x\"}",
+        n, read_errno, (unsigned)before[8], pm, ir, io_errno, key_zero, changed, (unsigned long long)authid,
+        (unsigned)own, sa, sc, (unsigned)more);
+    return w < 0 || (size_t)w >= cap ? -1 : 0;
+}

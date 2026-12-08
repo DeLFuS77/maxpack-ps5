@@ -563,6 +563,7 @@ fn saves_route(state: &State, head: &str, method: &str, path: &str, query: &str,
         ("POST", "/api/saves/cancel") => json_reply(crate::saves::cancel()),
         ("POST", "/api/saves/restore") => json_reply(crate::saves::restore(state, body)),
         ("POST", "/api/saves/upload/finish") => json_reply(crate::saves::upload_finish(body)),
+        ("GET", "/api/saves/probe") => json_reply(crate::saves::probe(query)),
         ("GET", "/api/saves/file") => match crate::saves::file(query) {
             Ok((p, len, name)) => Reply { file: Some((p, len, name)), ..reply(200, "application/zip", "") },
             Err(r) => json_reply(r),

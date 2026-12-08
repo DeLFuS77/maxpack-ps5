@@ -19,6 +19,7 @@ use std::time::Duration;
 
 extern "C" {
     fn mp_saves_mount(img: *const c_char, mnt: *const c_char) -> c_int;
+    fn mp_saves_probe(img: *const c_char, keyfile: *const c_char, mnt: *const c_char, out: *mut c_char, cap: usize) -> c_int;
     fn mp_saves_mount_key(img: *const c_char, keyfile: *const c_char, mnt: *const c_char, first: *mut c_int) -> c_int;
     fn mp_saves_umount(mnt: *const c_char) -> c_int;
     fn mp_saves_db_rows(db_copy: *const c_char, out: *mut c_char, cap: usize) -> c_int;
@@ -109,7 +110,8 @@ pub fn init(state: Arc<State>) {
                     }
                 }
                 let ours = (n.ends_with(".maxpack-new") && (n.starts_with(".sdimg_") || (n.starts_with('.') && n.ends_with(".bin.maxpack-new"))))
-                    || (n.starts_with(".sdimg_") && n.ends_with(".maxpack-ready"));
+                    || (n.starts_with(".sdimg_") && n.ends_with(".maxpack-ready"))
+                    || (n.starts_with('.') && n.ends_with(".maxpack-probe"));
                 if ours && f.file_type().is_ok_and(|t| t.is_file()) {
                     match fs::remove_file(f.path()) {
                         Ok(()) => log!("saves: deleted {} (a restore cut short; the slot was not changed)", f.path().display()),
@@ -1367,4 +1369,61 @@ fn check_whole(path: &Path) -> Result<ReadManifest, String> {
         }
     }
     Ok(m)
+}
+
+// ---- Diagnosis: a save that does not mount (DESIGN.md "Saves", probe) ----
+
+/// GET /api/saves/probe?uid=&title_id=&dir=: copies of the save's image (and a PS4 save's key) are made in
+/// `.work/probe/<title>/` and, beside the slot, as `.sdimg_<dir>.maxpack-probe` (`.<dir>.bin.maxpack-probe`); each is
+/// tried with `mp_saves_probe` and deleted. Nothing of the slot itself is mounted or changed. (status, JSON).
+pub fn probe(query: &str) -> (u16, Value) {
+    use maxpack_logic::receive::query_param;
+    let q = |k: &str| query_param(query, k).unwrap_or("").to_string();
+    let (uid_s, title_id, dir) = (q("uid"), q("title_id"), q("dir"));
+    let Some(uid) = u32::from_str_radix(&uid_s, 16).ok().filter(|_| uid_s.len() == 8 && logic::valid_title_id(&title_id) && logic::valid_dir(&dir)) else {
+        return refuse(400, "bad_request", "expected uid, title_id, dir");
+    };
+    let _gate = crate::jobs::gate();
+    if active() {
+        return refuse(409, "saves_running", "a backup or restore is under way");
+    }
+    let img = image_path(uid, &title_id, &dir);
+    let key = key_path(uid, &title_id, &dir);
+    let folder = img.parent().map(Path::to_path_buf).unwrap_or_default();
+    let work = Path::new(WORK).join("probe").join(&title_id);
+    let places = [
+        (work.join(format!("sdimg_{dir}")), key.as_ref().map(|_| work.join(logic::key_name(&dir)))),
+        (folder.join(format!(".sdimg_{dir}.maxpack-probe")), key.as_ref().map(|_| folder.join(format!(".{}.maxpack-probe", logic::key_name(&dir))))),
+    ];
+    let _ = fs::create_dir_all(&work);
+    let _ = fs::create_dir_all("/mnt/pfs");
+    let mut results = Vec::new();
+    for (i, (pimg, pkey)) in places.iter().enumerate() {
+        let made = fs::copy(&img, pimg).and_then(|_| match (&key, pkey) {
+            (Some(k), Some(pk)) => fs::copy(k, pk).map(|_| ()),
+            _ => Ok(()),
+        });
+        let mut v = json!({"place": i, "image": pimg.display().to_string()});
+        match made {
+            Err(e) => v["copy_error"] = json!(e.to_string()),
+            Ok(()) => {
+                let mut out = vec![0u8; 1024];
+                let k = pkey.as_ref().map(|p| cstr(&p.to_string_lossy()));
+                let r = unsafe {
+                    mp_saves_probe(cstr(&pimg.to_string_lossy()).as_ptr(), k.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
+                        cstr(MNT).as_ptr(), out.as_mut_ptr().cast(), out.len())
+                };
+                let end = out.iter().position(|&b| b == 0).unwrap_or(out.len());
+                v["probe"] = if r == 0 { serde_json::from_slice(&out[..end]).unwrap_or(Value::Null) } else { json!("out too small") };
+            }
+        }
+        let _ = fs::remove_file(pimg);
+        if let Some(pk) = pkey {
+            let _ = fs::remove_file(pk);
+        }
+        results.push(v);
+    }
+    let _ = fs::remove_dir_all(Path::new(WORK).join("probe"));
+    log!("saves: probe of {title_id}/{dir}: {}", json!(results));
+    (200, json!({"ok": true, "results": results}))
 }
