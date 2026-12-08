@@ -1400,7 +1400,7 @@ for a backup.
   short left (the only name ever deleted in a user's savedata). `last` adds `auto`, the automatic backup's name, the
   target `uid`, and `transfer` (the backup came from another user's or save's slot: `is_transfer`).
 - **The Saves tab** (`src/ui.html`, between Install and Settings; L2/R2 step the user): the user and the drive, the
-  saves by title id with Exact copy and Open copy (not for a PS4 save or one with no image), the backups made, the job
+  saves by title id with Backup (exact) and Copy for another user (open) (not for a PS4 save or one with no image), the backups made, the job
   bar with Cancel, and a banner with the end of the last backup.
 - **Access**: the console's own browser, or the network behind the receive's switch, pairing code and lockout
   (`receive::gate`); `/api/state` never carries the list.
