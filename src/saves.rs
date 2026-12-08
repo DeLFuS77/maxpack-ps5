@@ -822,7 +822,13 @@ pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
         Ok(x) if x.is_file() => x.len(),
         _ => return refuse(404, "no_slot", format!("{} is not there: play the game and save once with that user, then restore", slot.display())),
     };
-    let transfer = logic::is_transfer(&m, uid, &dir);
+    let transfer = logic::is_transfer(&m, uid, &dir, &console_id());
+    // An open backup's files must fit in the target slot's image (its own size, as the game made it): refused here,
+    // before the automatic backup, rather than failing half way inside the work copy.
+    let files: u64 = m.files.iter().filter(|f| f.0.starts_with("files/") && !f.0.starts_with("files/sce_sys/")).map(|f| f.1).sum();
+    if m.kind == Kind::Decrypted && files > size {
+        return refuse(507, "too_big", format!("the backup's files ({files} bytes) do not fit in that save's image ({size} bytes)"));
+    }
     if let Some((code, detail)) = slot_busy(state, &slot) {
         return refuse(409, code, detail);
     }

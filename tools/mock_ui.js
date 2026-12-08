@@ -383,9 +383,9 @@ const saveBackups = [{ name: 'PPSA00001_SAVEDATA00_10000001_20261207-101500_x.mp
   { name: 'PPSA00001_SAVEDATA00_2a2b2c2d_20261206-090000_o.mpsave', drive: 'usb0', size: 1 * MB, mtime: 1796547600 }];
 function savesState() {
   if (saveJob && saveJob.kind === 'restore' && Date.now() - saveJob.at > 6000) {
-    const auto = 'PPSA00001_' + saveJob.dir + '_10000001_20261207-130000_x.mpsave';
+    const auto = saveJob.title_id + '_' + saveJob.dir + '_' + saveJob.uid + '_20261207-130000_x.mpsave';
     saveBackups.unshift({ name: auto, drive: 'auto', size: 3 * MB, mtime: Math.floor(Date.now() / 1000) });
-    saveLast = { end: 'done', kind: 'restore', auto, seq: ++saveSeq, title_id: saveJob.title_id, dir: saveJob.dir };
+    saveLast = { end: 'done', kind: 'restore', auto, seq: ++saveSeq, title_id: saveJob.title_id, dir: saveJob.dir, uid: saveJob.uid, transfer: saveJob.transfer };
     saveJob = null;
   }
   if (saveJob && Date.now() - saveJob.at > 6000) {
@@ -1110,7 +1110,7 @@ http.createServer((req, res) => {
       if (m[1] !== b.title_id) return json(res, 409, { ok: false, code: 'other_game', detail: 'this backup is of another game (' + m[1] + ')' });
       if (m[4] === 'x' && (m[2] !== b.dir || m[3] !== b.uid)) return json(res, 409, { ok: false, code: 'other_slot', detail: 'an exact backup goes back only to its own save' });
       if (saveJob) return json(res, 409, { ok: false, code: 'saves_running', detail: 'a save backup is under way' });
-      saveJob = { title_id: b.title_id, dir: b.dir, kind: 'restore', drive: b.drive, at: Date.now() };
+      saveJob = { title_id: b.title_id, dir: b.dir, uid: b.uid, transfer: m[3] !== b.uid || m[2] !== b.dir, kind: 'restore', drive: b.drive, at: Date.now() };
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/saves/cancel') {

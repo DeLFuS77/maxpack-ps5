@@ -1375,7 +1375,9 @@ for a backup.
   save once with that user; no slot or savedata.db row is ever made). **Moving a save to another user or account
   (re-signing)** is this: an open backup's files go into the target slot's own image, whose `sce_sys/param.sfo`
   (`ACCOUNT_ID`, the user in `PARAMS`, the texts) and `keystone` stay, so the save is the target user's. A game that
-  keeps the account inside its own files too may still refuse it. An open backup that left files out (`skipped`) is 409 `incomplete_backup`; one with no file of the save
+  keeps the account inside its own files too may still refuse it, and the system's list shows the target's old texts
+  (they are in its `param.sfo`). An open backup whose files outside `sce_sys/` are bigger than the target's image is
+  507 `too_big`, before anything is written. `transfer` is also true for a backup from another console. An open backup that left files out (`skipped`) is 409 `incomplete_backup`; one with no file of the save
   422 `bad_backup`. The backup is opened and checked once, and the job reads only through that open file. An exact one only on the console that made it (409 `other_console`, by `console`); an open one from any
   console. Refused too: 422 `bad_backup` (the zip index, `manifest.json` and its CRC, every listed file there with its
   size: `read_index`, `parse_manifest`), 409 `game_running` (any game: one may use another title's saves) or

@@ -383,9 +383,10 @@ pub fn check_restore(m: &ReadManifest, uid: u32, title_id: &str, dir: &str, this
     Ok(())
 }
 
-/// The backup goes into another user's or another save's slot than the one it was made from.
-pub fn is_transfer(m: &ReadManifest, uid: u32, dir: &str) -> bool {
-    m.uid != uid || m.dir_name != dir
+/// The backup goes into another user's or another save's slot than the one it was made from, or comes from another
+/// console (whose users and accounts are others even with the same uid).
+pub fn is_transfer(m: &ReadManifest, uid: u32, dir: &str, this_console: &str) -> bool {
+    m.uid != uid || m.dir_name != dir || m.console != this_console
 }
 
 #[cfg(test)]
@@ -452,9 +453,10 @@ mod tests {
     #[test]
     fn is_transfer_cases() {
         let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
-        assert!(!is_transfer(&open, 0x11dc_f0c6, "sce_sdmemory"));
-        assert!(is_transfer(&open, 0x1000_0001, "sce_sdmemory"));
-        assert!(is_transfer(&open, 0x11dc_f0c6, "SAVEDATA01"));
+        assert!(!is_transfer(&open, 0x11dc_f0c6, "sce_sdmemory", "c0ffee"));
+        assert!(is_transfer(&open, 0x1000_0001, "sce_sdmemory", "c0ffee"));
+        assert!(is_transfer(&open, 0x11dc_f0c6, "SAVEDATA01", "c0ffee"));
+        assert!(is_transfer(&open, 0x11dc_f0c6, "sce_sdmemory", "other"));
     }
 
     #[test]
