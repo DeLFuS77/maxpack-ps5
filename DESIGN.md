@@ -1368,10 +1368,14 @@ for a backup.
 - **Download** (`GET /api/saves/file?drive=&name=`): a finished backup's name only (`is_backup_name`), streamed with
   `Content-Length` and `Content-Disposition` (`Reply.file`), for MaxPack on the PC (it sends the pairing code). The page
   has no download link: the console's browser keeps no files and a PC's browser cannot send the code.
-- **Restore** (`POST /api/saves/restore {"drive","name","uid","title_id","dir"}`; `drive` may also be `auto`; the
-  slot is the one the page showed, from the file name): a backup goes back only to its own slot, the one its manifest
-  names too (409 `other_slot`: `check_restore`; never a `sce_bu_` spare), which must exist (404 `no_slot`: play and
-  save once). An open backup that left files out (`skipped`) is 409 `incomplete_backup`; one with no file of the save
+- **Restore** (`POST /api/saves/restore {"drive","name","uid","title_id","dir"}`; `drive` may also be `auto`;
+  `uid`, `title_id`, `dir` are the target slot the page chose; `check_restore` on the manifest, not the file name):
+  always the same game (409 `other_game`); an exact backup only to its own slot (409 `other_slot`); an open one to
+  any save of that game of any user. The target is never a `sce_bu_` spare and must exist (404 `no_slot`: play and
+  save once with that user; no slot or savedata.db row is ever made). **Moving a save to another user or account
+  (re-signing)** is this: an open backup's files go into the target slot's own image, whose `sce_sys/param.sfo`
+  (`ACCOUNT_ID`, the user in `PARAMS`, the texts) and `keystone` stay, so the save is the target user's. A game that
+  keeps the account inside its own files too may still refuse it. An open backup that left files out (`skipped`) is 409 `incomplete_backup`; one with no file of the save
   422 `bad_backup`. The backup is opened and checked once, and the job reads only through that open file. An exact one only on the console that made it (409 `other_console`, by `console`); an open one from any
   console. Refused too: 422 `bad_backup` (the zip index, `manifest.json` and its CRC, every listed file there with its
   size: `read_index`, `parse_manifest`), 409 `game_running` (any game: one may use another title's saves) or
@@ -1391,7 +1395,8 @@ for a backup.
   not mounted and unchanged since its automatic backup, renamed over `sdimg_<dir>` and the folder synced; on any
   failure the `.maxpack-new` goes and the slot is as it was. savedata.db, `savedata_prospero_meta` and the system's
   spare `sdimg_sce_bu_<dir>` are never touched. At start `saves::init` deletes a `.sdimg_*.maxpack-new` a restore cut
-  short left (the only name ever deleted in a user's savedata). `last` adds `auto`, the automatic backup's name.
+  short left (the only name ever deleted in a user's savedata). `last` adds `auto`, the automatic backup's name, the
+  target `uid`, and `transfer` (the backup came from another user's or save's slot: `is_transfer`).
 - **The Saves tab** (`src/ui.html`, between Install and Settings; L2/R2 step the user): the user and the drive, the
   saves by title id with Exact copy and Open copy (not for a PS4 save or one with no image), the backups made, the job
   bar with Cancel, and a banner with the end of the last backup.

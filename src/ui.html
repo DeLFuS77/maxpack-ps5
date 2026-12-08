@@ -1467,6 +1467,7 @@ button.inst-item { position: relative; }
   <div class="dialog glass" role="dialog" aria-modal="true" aria-labelledby="ctitle">
     <h2 id="ctitle"></h2>
     <p id="ctext"></p>
+    <label class="row" id="cpick" hidden><span class="lbl" id="cpicklbl"></span><select id="csel"></select></label>
     <div class="btns">
       <button id="cno" type="button" data-i18n="cancel">Cancel</button>
       <button id="cyes" class="danger" type="button"></button>
@@ -1830,10 +1831,14 @@ var MSG = {
     savesStage_restore_swap: "Putting the save in place",
     savesErr_no_slot: "That save is not on the console: play the game and save once, then restore.",
     savesErr_save_in_use: "The system is using that save: close the game or restart the console.",
-    savesErr_other_slot: "This backup is of another save or user.",
+    savesErr_other_slot: "An exact copy goes back only to its own save.",
     savesErr_other_console: "An exact copy goes back only to the console that made it.",
     savesErr_bad_backup: "The backup is damaged.",
     savesRestoreDir: "Restore",
+    savesTarget: "Into",
+    savesTransferNote: "It comes from another user or save: it will be this user's.",
+    savesNeedSlot: "Play and save once in this game with this user.",
+    savesErr_other_game: "This backup is of another game.",
     recvCodeHint: "Type it in MaxPack on the PC. New code makes the old one stop working.",
     recvCodeElsewhere: "For safety, the code shows only on the console's own screen: open MaxPack there to see it.",
     recvNew: "New code",
@@ -2268,10 +2273,14 @@ var MSG = {
     savesStage_restore_swap: "Установка сохранения",
     savesErr_no_slot: "Этого сохранения нет на консоли: поиграйте и сохранитесь один раз, затем восстановите.",
     savesErr_save_in_use: "Система использует это сохранение: закройте игру или перезапустите консоль.",
-    savesErr_other_slot: "Эта копия от другого сохранения или пользователя.",
+    savesErr_other_slot: "Точная копия возвращается только в своё сохранение.",
     savesErr_other_console: "Точная копия возвращается только на консоль, которая её сделала.",
     savesErr_bad_backup: "Копия повреждена.",
     savesRestoreDir: "Восстановить",
+    savesTarget: "Куда",
+    savesTransferNote: "Копия от другого пользователя или сохранения: она станет принадлежать этому пользователю.",
+    savesNeedSlot: "Поиграйте и сохранитесь один раз в этой игре под этим пользователем.",
+    savesErr_other_game: "Эта копия от другой игры.",
     recvCodeHint: "Введите его в MaxPack на ПК. «Новый код» отменяет старый.",
     recvCodeElsewhere: "В целях безопасности код показывается только на экране самой консоли: откройте MaxPack там, чтобы его увидеть.",
     recvNew: "Новый код",
@@ -2697,10 +2706,14 @@ var MSG = {
     savesStage_restore_swap: "正在放置存档",
     savesErr_no_slot: "主机上没有该存档：请先玩一次并存档，然后再还原。",
     savesErr_save_in_use: "系统正在使用该存档：请关闭游戏或重启主机。",
-    savesErr_other_slot: "此备份属于其他存档或用户。",
+    savesErr_other_slot: "完整副本只能还原到它自己的存档。",
     savesErr_other_console: "完整副本只能还原到制作它的主机。",
     savesErr_bad_backup: "备份已损坏。",
     savesRestoreDir: "还原",
+    savesTarget: "目标",
+    savesTransferNote: "它来自其他用户或存档：将归此用户所有。",
+    savesNeedSlot: "请用此用户在该游戏中存档一次。",
+    savesErr_other_game: "此备份属于其他游戏。",
     recvCodeHint: "请在电脑上的 MaxPack 中输入。“新配对码”会让旧的失效。",
     recvCodeElsewhere: "为了安全，配对码只显示在主机自己的屏幕上：请在主机上打开 MaxPack 查看。",
     recvNew: "新配对码",
@@ -3135,10 +3148,14 @@ var MSG = {
     savesStage_restore_swap: "Spielstand wird eingesetzt",
     savesErr_no_slot: "Dieser Spielstand ist nicht auf der Konsole: Spiele und speichere einmal, dann stelle wieder her.",
     savesErr_save_in_use: "Das System nutzt diesen Spielstand: Schließe das Spiel oder starte die Konsole neu.",
-    savesErr_other_slot: "Diese Sicherung gehört zu einem anderen Spielstand oder Benutzer.",
+    savesErr_other_slot: "Eine exakte Kopie kehrt nur in ihren eigenen Spielstand zurück.",
     savesErr_other_console: "Eine exakte Kopie kehrt nur auf die Konsole zurück, die sie erstellt hat.",
     savesErr_bad_backup: "Die Sicherung ist beschädigt.",
     savesRestoreDir: "Wiederherstellen",
+    savesTarget: "Ziel",
+    savesTransferNote: "Sie stammt von einem anderen Benutzer oder Spielstand: Sie gehört dann diesem Benutzer.",
+    savesNeedSlot: "Spiele und speichere einmal in diesem Spiel mit diesem Benutzer.",
+    savesErr_other_game: "Diese Sicherung gehört zu einem anderen Spiel.",
     recvCodeHint: "Gib ihn in MaxPack am PC ein. „Neuer Code“ macht den alten ungültig.",
     recvCodeElsewhere: "Aus Sicherheitsgründen erscheint der Code nur auf dem Bildschirm der Konsole selbst: Öffne MaxPack dort, um ihn zu sehen.",
     recvNew: "Neuer Code",
@@ -3505,10 +3522,14 @@ var MSG = {
     savesStage_restore_swap: "Colocando la partida",
     savesErr_no_slot: "Esa partida no está en la consola: juega y guarda una vez, y luego restaura.",
     savesErr_save_in_use: "El sistema está usando esa partida: cierra el juego o reinicia la consola.",
-    savesErr_other_slot: "Esta copia es de otra partida o de otro usuario.",
+    savesErr_other_slot: "Una copia exacta solo vuelve a su propia partida.",
     savesErr_other_console: "Una copia exacta solo vuelve a la consola que la hizo.",
     savesErr_bad_backup: "La copia está dañada.",
     savesRestoreDir: "Restaurar",
+    savesTarget: "Destino",
+    savesTransferNote: "Viene de otro usuario o de otra partida: pasará a ser de este usuario.",
+    savesNeedSlot: "Juega y guarda una vez en este juego con este usuario.",
+    savesErr_other_game: "Esta copia es de otro juego.",
     recvCodeHint: "Escríbelo en MaxPack del PC. «Código nuevo» hace que el anterior deje de valer.",
     recvCodeElsewhere: "Por seguridad, el código solo sale en la pantalla de la propia consola: abre MaxPack allí para verlo.",
     recvNew: "Código nuevo",
@@ -3945,10 +3966,14 @@ var MSG = {
     savesStage_restore_swap: "Mise en place de la sauvegarde",
     savesErr_no_slot: "Cette sauvegarde n'est pas sur la console : jouez et sauvegardez une fois, puis restaurez.",
     savesErr_save_in_use: "Le système utilise cette sauvegarde : fermez le jeu ou redémarrez la console.",
-    savesErr_other_slot: "Cette copie est d'une autre sauvegarde ou d'un autre utilisateur.",
+    savesErr_other_slot: "Une copie exacte ne revient que dans sa propre sauvegarde.",
     savesErr_other_console: "Une copie exacte ne revient que sur la console qui l'a faite.",
     savesErr_bad_backup: "La copie est endommagée.",
     savesRestoreDir: "Restaurer",
+    savesTarget: "Destination",
+    savesTransferNote: "Elle vient d'un autre utilisateur ou d'une autre sauvegarde : elle sera à cet utilisateur.",
+    savesNeedSlot: "Jouez et sauvegardez une fois dans ce jeu avec cet utilisateur.",
+    savesErr_other_game: "Cette copie est d'un autre jeu.",
     recvCodeHint: "Saisissez-le dans MaxPack sur le PC. « Nouveau code » rend l'ancien inutilisable.",
     recvCodeElsewhere: "Par sécurité, le code ne s'affiche que sur l'écran de la console elle-même : ouvrez MaxPack sur la console pour le voir.",
     recvNew: "Nouveau code",
@@ -4376,10 +4401,14 @@ var MSG = {
     savesStage_restore_swap: "セーブを配置中",
     savesErr_no_slot: "そのセーブはコンソールにありません：一度プレイしてセーブしてから復元してください。",
     savesErr_save_in_use: "システムがそのセーブを使用中です：ゲームを終了するかコンソールを再起動してください。",
-    savesErr_other_slot: "このバックアップは別のセーブまたはユーザーのものです。",
+    savesErr_other_slot: "そのままのコピーは自分のセーブにのみ戻せます。",
     savesErr_other_console: "そのままのコピーは、作成したコンソールにのみ戻せます。",
     savesErr_bad_backup: "バックアップが壊れています。",
     savesRestoreDir: "復元",
+    savesTarget: "復元先",
+    savesTransferNote: "別のユーザーまたはセーブのものです：このユーザーのものになります。",
+    savesNeedSlot: "このユーザーでこのゲームを一度プレイしてセーブしてください。",
+    savesErr_other_game: "このバックアップは別のゲームのものです。",
     recvCodeHint: "PC の MaxPack に入力してください。「新しいコード」を押すと古いコードは使えなくなります。",
     recvCodeElsewhere: "安全のため、コードは本体自身の画面にだけ表示されます。本体で MaxPack を開いて確認してください。",
     recvNew: "新しいコード",
@@ -4814,10 +4843,14 @@ var MSG = {
     savesStage_restore_swap: "Colocando o salvamento",
     savesErr_no_slot: "Esse salvamento não está no console: jogue e salve uma vez, depois restaure.",
     savesErr_save_in_use: "O sistema está usando esse salvamento: feche o jogo ou reinicie o console.",
-    savesErr_other_slot: "Esta cópia é de outro salvamento ou usuário.",
+    savesErr_other_slot: "Uma cópia exata só volta para o seu próprio salvamento.",
     savesErr_other_console: "Uma cópia exata só volta para o console que a fez.",
     savesErr_bad_backup: "A cópia está danificada.",
     savesRestoreDir: "Restaurar",
+    savesTarget: "Destino",
+    savesTransferNote: "Vem de outro usuário ou salvamento: passará a ser deste usuário.",
+    savesNeedSlot: "Jogue e salve uma vez neste jogo com este usuário.",
+    savesErr_other_game: "Esta cópia é de outro jogo.",
     recvCodeHint: "Digite-o no MaxPack do PC. “Novo código” faz o anterior deixar de valer.",
     recvCodeElsewhere: "Por segurança, o código só aparece na tela do próprio console: abra o MaxPack lá para vê-lo.",
     recvNew: "Novo código",
@@ -5253,10 +5286,14 @@ var MSG = {
     savesStage_restore_swap: "Collocazione del salvataggio",
     savesErr_no_slot: "Quel salvataggio non è sulla console: gioca e salva una volta, poi ripristina.",
     savesErr_save_in_use: "Il sistema sta usando quel salvataggio: chiudi il gioco o riavvia la console.",
-    savesErr_other_slot: "Questa copia è di un altro salvataggio o utente.",
+    savesErr_other_slot: "Una copia esatta torna solo nel suo salvataggio.",
     savesErr_other_console: "Una copia esatta torna solo sulla console che l'ha fatta.",
     savesErr_bad_backup: "La copia è danneggiata.",
     savesRestoreDir: "Ripristina",
+    savesTarget: "Destinazione",
+    savesTransferNote: "Viene da un altro utente o salvataggio: diventerà di questo utente.",
+    savesNeedSlot: "Gioca e salva una volta in questo gioco con questo utente.",
+    savesErr_other_game: "Questa copia è di un altro gioco.",
     recvCodeHint: "Inseriscilo in MaxPack sul PC. «Nuovo codice» fa smettere di valere quello vecchio.",
     recvCodeElsewhere: "Per sicurezza il codice compare solo sullo schermo della console stessa: apri MaxPack lì per vederlo.",
     recvNew: "Nuovo codice",
@@ -5683,10 +5720,14 @@ var MSG = {
     savesStage_restore_swap: "세이브 배치 중",
     savesErr_no_slot: "그 세이브가 콘솔에 없습니다: 한 번 플레이하고 저장한 뒤 복원하세요.",
     savesErr_save_in_use: "시스템이 그 세이브를 사용 중입니다: 게임을 종료하거나 콘솔을 다시 시작하세요.",
-    savesErr_other_slot: "이 백업은 다른 세이브나 사용자의 것입니다.",
+    savesErr_other_slot: "그대로 복사는 자기 세이브로만 되돌릴 수 있습니다.",
     savesErr_other_console: "그대로 복사는 만든 콘솔에만 되돌릴 수 있습니다.",
     savesErr_bad_backup: "백업이 손상되었습니다.",
     savesRestoreDir: "복원",
+    savesTarget: "대상",
+    savesTransferNote: "다른 사용자나 세이브의 것입니다: 이 사용자의 것이 됩니다.",
+    savesNeedSlot: "이 사용자로 이 게임을 한 번 플레이하고 저장하세요.",
+    savesErr_other_game: "이 백업은 다른 게임의 것입니다.",
     recvCodeHint: "PC의 MaxPack에 입력하세요. “새 코드”를 누르면 이전 코드는 더 이상 쓸 수 없습니다.",
     recvCodeElsewhere: "보안을 위해 코드는 콘솔 자체 화면에만 표시됩니다. 콘솔에서 MaxPack을 열어 확인하세요.",
     recvNew: "새 코드",
@@ -6120,10 +6161,14 @@ var MSG = {
     savesStage_restore_swap: "جارٍ وضع ملف الحفظ",
     savesErr_no_slot: "ملف الحفظ هذا ليس على الجهاز: العب واحفظ مرة ثم استعد.",
     savesErr_save_in_use: "النظام يستخدم ملف الحفظ هذا: أغلق اللعبة أو أعد تشغيل الجهاز.",
-    savesErr_other_slot: "هذه النسخة لملف حفظ أو مستخدم آخر.",
+    savesErr_other_slot: "النسخة المطابقة لا تعود إلا إلى ملف حفظها.",
     savesErr_other_console: "النسخة المطابقة لا تعود إلا إلى الجهاز الذي أنشأها.",
     savesErr_bad_backup: "النسخة تالفة.",
     savesRestoreDir: "استعادة",
+    savesTarget: "الوجهة",
+    savesTransferNote: "هي من مستخدم أو ملف حفظ آخر: ستصبح لهذا المستخدم.",
+    savesNeedSlot: "العب واحفظ مرة في هذه اللعبة بهذا المستخدم.",
+    savesErr_other_game: "هذه النسخة للعبة أخرى.",
     recvCodeHint: "اكتبه في MaxPack على الحاسوب. «رمز جديد» يُبطل الرمز القديم.",
     recvCodeElsewhere: "حفاظًا على الأمان، لا يظهر الرمز إلا على شاشة الجهاز نفسه: افتح MaxPack هناك لتراه.",
     recvNew: "رمز جديد",
@@ -7446,6 +7491,7 @@ function ask(title, message, yes, fn) {
   if (before) before();
   setText($('ctitle'), title);
   setText($('ctext'), message);
+  setHidden($('cpick'), true);
   setText($('cyes'), yes);
   confirmFn = fn;
   confirmOpener = document.activeElement;
@@ -8197,17 +8243,22 @@ function renderSaves() {
     // No download link: the console's browser keeps no files, and a PC's browser cannot send the pairing code
     // (MaxPack on the PC downloads them through /api/saves/file; those on a USB drive can be copied as they are).
     row.appendChild(main);
-    // Restore: only this user's backups (the name carries the user); the console checks the rest.
+    // Restore into a save of the user shown: an exact backup only into its own save (the name carries it); an open
+    // one into any save of that game of this user (it becomes this user's). The console checks the manifest.
     var slot = svSlotOf(b.name);
-    if (slot && slot.uid === svUser && slot.tid.indexOf('CUSA') !== 0 && slot.dir.indexOf('sce_bu_') !== 0) {
+    if (slot && slot.tid.indexOf('CUSA') !== 0 && slot.dir.indexOf('sce_bu_') !== 0 && (slot.kind === 'o' || slot.uid === svUser)) {
+      var targets = slot.kind === 'x' ? [slot.dir] : saves.filter(function (s) {
+        return s.title_id === slot.tid && !s.ps4 && s.size != null && s.dir.indexOf('sce_bu_') !== 0;
+      }).map(function (s) { return s.dir; });
       var rb = el('button', null, t('savesRestore'));
       rb.type = 'button';
-      rb.disabled = !!job || svPending;
-      rb.addEventListener('click', function () {
-        var what = slot.tid + ' ' + slot.dir + ' (' + t(slot.kind === 'x' ? 'savesExact' : 'savesOpen') + ', ' + slot.date + ')';
-        ask(t('savesRestoreTitle'), t('savesRestoreAsk', { save: what }), t('savesRestoreDir'), function () { svRestore(b, slot); });
-      });
+      rb.disabled = !!job || svPending || !targets.length;
+      if (!targets.length) rb.title = t('savesNeedSlot');
+      (function (slot, targets) {
+        rb.addEventListener('click', function () { svAskRestore(b, slot, targets); });
+      })(slot, targets);
       row.appendChild(rb);
+      if (!targets.length) row.appendChild(el('div', 'sv-meta', t('savesNeedSlot')));
     }
     bl.appendChild(row);
   });
@@ -8217,6 +8268,27 @@ function svSlotOf(name) {
   var m = /^([A-Z]{4}\d{5})_(.+)_([0-9a-f]{8})_(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)\d\d_([xo])\.mpsave$/.exec(name || '');
   return m ? { tid: m[1], dir: m[2], uid: m[3], date: m[4] + '-' + m[5] + '-' + m[6] + ' ' + m[7] + ':' + m[8], kind: m[9] } : null;
 }
+// The confirm dialog of a restore, with the save of this user it goes into (by default the one of the same name).
+function svAskRestore(b, slot, targets) {
+  var what = slot.tid + ' (' + t(slot.kind === 'x' ? 'savesExact' : 'savesOpen') + ', ' + slot.date + ')';
+  var uid = svUser, sel = $('csel');
+  var text = function () {
+    var msg = what + ': ' + t('savesRestoreAsk', { save: slot.tid + ' ' + sel.value });
+    return slot.uid !== uid || sel.value !== slot.dir ? msg + ' ' + t('savesTransferNote') : msg;
+  };
+  ask(t('savesRestoreTitle'), '', t('savesRestoreDir'), function () {
+    svRestore(b, { uid: uid, tid: slot.tid, dir: sel.value });
+  });
+  sel.textContent = '';
+  targets.forEach(function (d) { var o = el('option', null, d); o.value = d; sel.appendChild(o); });
+  sel.value = targets.indexOf(slot.dir) >= 0 ? slot.dir : targets[0];
+  sel.disabled = targets.length < 2;
+  sel.onchange = function () { setText($('ctext'), text()); };
+  setText($('cpicklbl'), t('savesTarget'));
+  setText($('ctext'), text());
+  setHidden($('cpick'), false);
+}
+// Restore `b` into the target save `to` ({uid, tid, dir}).
 async function svRestore(b, slot) {
   if (svPending) return;
   svPending = true;

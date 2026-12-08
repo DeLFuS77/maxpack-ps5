@@ -772,16 +772,20 @@ struct Restore {
     kind: Kind,
     slot: PathBuf,
     size: u64,
+    /// The backup goes to another user's or another save's slot than its own.
+    transfer: bool,
 }
 
-/// POST /api/saves/restore `{"drive","name"}`: the backup goes back to its own slot. (status, JSON).
+/// POST /api/saves/restore `{"drive","name","uid","title_id","dir"}`: the backup goes into the target slot `uid`,
+/// `title_id`, `dir` (`logic::check_restore` says which: its own for an exact one, any save of the same game for an
+/// open one, which then becomes the target user's). (status, JSON).
 pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
     let Ok(req) = serde_json::from_slice::<Value>(body) else { return refuse(400, "bad_request", "expected a JSON object") };
     let s = |k: &str| req.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let (drive, name, uid_s, title_id, dir) = (s("drive"), s("name"), s("uid"), s("title_id"), s("dir"));
     let uid = u32::from_str_radix(&uid_s, 16).ok().filter(|_| uid_s.len() == 8);
     let Some(uid) = uid.filter(|_| logic::is_backup_name(&name) && logic::valid_title_id(&title_id) && logic::valid_dir(&dir)) else {
-        return refuse(400, "bad_request", "expected drive, name, and the slot shown: uid, title_id, dir");
+        return refuse(400, "bad_request", "expected drive, name, and the target slot: uid, title_id, dir");
     };
     if dir.starts_with("sce_bu_") {
         return refuse(400, "bad_request", "the system's spare copy is never a target");
@@ -805,18 +809,20 @@ pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
     if logic::is_ps4(&m.title_id) {
         return refuse(400, "ps4_later", "PS4 saves are not restored yet");
     }
-    let slot = image_path(m.uid, &m.title_id, &m.dir_name);
-    let size = match fs::symlink_metadata(&slot) {
-        Ok(x) if x.is_file() => x.len(),
-        _ => return refuse(404, "no_slot", format!("{} is not there: play the game and save once, then restore", slot.display())),
-    };
-    // The slot the page showed (from the file name) must be the manifest's: a renamed file cannot aim elsewhere.
+    // The target is the one the page asked for; the manifest (not the file name) says whether the backup may go there.
     if let Err(r) = logic::check_restore(&m, uid, &title_id, &dir, &console_id()) {
         return refuse(409, r.code(), match r {
             logic::RestoreRefusal::OtherConsole => "an exact backup goes back only to the console that made it".to_string(),
-            logic::RestoreRefusal::OtherSlot => "this backup is of another save".to_string(),
+            logic::RestoreRefusal::OtherSlot => "an exact backup goes back only to its own save".to_string(),
+            logic::RestoreRefusal::OtherGame => format!("this backup is of another game ({})", m.title_id),
         });
     }
+    let slot = image_path(uid, &title_id, &dir);
+    let size = match fs::symlink_metadata(&slot) {
+        Ok(x) if x.is_file() => x.len(),
+        _ => return refuse(404, "no_slot", format!("{} is not there: play the game and save once with that user, then restore", slot.display())),
+    };
+    let transfer = logic::is_transfer(&m, uid, &dir);
     if let Some((code, detail)) = slot_busy(state, &slot) {
         return refuse(409, code, detail);
     }
@@ -832,10 +838,10 @@ pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
         return refuse(409, b.code(), b.detail());
     }
     with(|c| {
-        c.cur = Some(Cur { title_id: m.title_id.clone(), dir: m.dir_name.clone(), kind: "restore", drive: drive.clone(),
+        c.cur = Some(Cur { title_id: title_id.clone(), dir: dir.clone(), kind: "restore", drive: drive.clone(),
             stage: "restore_check", done: 0, total: size, cancel: false })
     });
-    let job = Restore { src, file, entries, uid: m.uid, title_id: m.title_id.clone(), dir: m.dir_name.clone(), kind: m.kind, manifest: m, slot, size };
+    let job = Restore { src, file, entries, uid, title_id, dir, kind: m.kind, manifest: m, slot, size, transfer };
     if let Err(e) = std::thread::Builder::new().name("saves".into()).spawn(move || restore_worker(job)) {
         with(|c| c.cur = None);
         return refuse(500, "io_error", format!("cannot start the restore: {e}"));
@@ -980,7 +986,7 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
 }
 
 fn restore_worker(job: Restore) {
-    log!("saves: restore {} into {} ({})", job.src.display(), job.slot.display(), job.kind.as_str());
+    log!("saves: restore {} into {} ({}{})", job.src.display(), job.slot.display(), job.kind.as_str(), if job.transfer { ", from another user or save" } else { "" });
     let state = STATE.get().cloned();
     let r = match &state {
         Some(st) => restore_run(st, &job),
@@ -1007,6 +1013,8 @@ fn restore_worker(job: Restore) {
         v["title_id"] = json!(job.title_id);
         v["dir"] = json!(job.dir);
         v["kind"] = json!("restore");
+        v["uid"] = json!(format!("{:08x}", job.uid));
+        v["transfer"] = json!(job.transfer);
         s.last = Some(v);
         s.cur = None;
     });

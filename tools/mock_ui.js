@@ -378,7 +378,9 @@ function games() {
 
 // ---- Saves (src/saves.rs): GET /api/saves, POST /api/saves/backup and /cancel, /api/state saves. Title ids only. ----
 let saveJob = null, saveLast = null, saveSeq = 0;
-const saveBackups = [{ name: 'PPSA00001_SAVEDATA00_10000001_20261207-101500_x.mpsave', drive: 'internal', size: 3 * MB, mtime: 1796638500 }];
+const saveBackups = [{ name: 'PPSA00001_SAVEDATA00_10000001_20261207-101500_x.mpsave', drive: 'internal', size: 3 * MB, mtime: 1796638500 },
+  // An open backup made by another user (or brought from another console): it may go into this user's save.
+  { name: 'PPSA00001_SAVEDATA00_2a2b2c2d_20261206-090000_o.mpsave', drive: 'usb0', size: 1 * MB, mtime: 1796547600 }];
 function savesState() {
   if (saveJob && saveJob.kind === 'restore' && Date.now() - saveJob.at > 6000) {
     const auto = 'PPSA00001_' + saveJob.dir + '_10000001_20261207-130000_x.mpsave';
@@ -1102,10 +1104,13 @@ http.createServer((req, res) => {
     }
     if (req.method === 'POST' && p === '/api/saves/restore') {
       const b = JSON.parse(chunks || '{}');
-      const m = /^(PPSA\d{5})_(.+)_10000001_/.exec(b.name || '');
-      if (!m) return json(res, 409, { ok: false, code: 'other_slot', detail: 'this backup is of another save' });
+      // The target is the save the page chose; the backup's own slot is in its name (the console reads its manifest).
+      const m = /^(PPSA\d{5})_(.+)_([0-9a-f]{8})_\d{8}-\d{6}_([xo])\.mpsave$/.exec(b.name || '');
+      if (!m) return json(res, 422, { ok: false, code: 'bad_backup', detail: 'not a backup' });
+      if (m[1] !== b.title_id) return json(res, 409, { ok: false, code: 'other_game', detail: 'this backup is of another game (' + m[1] + ')' });
+      if (m[4] === 'x' && (m[2] !== b.dir || m[3] !== b.uid)) return json(res, 409, { ok: false, code: 'other_slot', detail: 'an exact backup goes back only to its own save' });
       if (saveJob) return json(res, 409, { ok: false, code: 'saves_running', detail: 'a save backup is under way' });
-      saveJob = { title_id: m[1], dir: m[2], kind: 'restore', drive: b.drive, at: Date.now() };
+      saveJob = { title_id: b.title_id, dir: b.dir, kind: 'restore', drive: b.drive, at: Date.now() };
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && p === '/api/saves/cancel') {
