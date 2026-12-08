@@ -1350,6 +1350,12 @@ for a backup.
   new key is left beside it (the key went in) and deletes both when one is (nothing changed); the old key goes back if
   the image cannot take its place. With the same key only the image changes. An open one keeps the slot's own key. The
   two savedata.db are read each on its own (one that cannot be read leaves the other's rows).
+  A PS4 image does not mount with the payload's own credentials on 13.60 (0x80020020, also with the image beside the
+  slot): `mp_saves_mount_key` tries it again with authid 0x4800000000000010 and every capability (as n0llptr's mounter)
+  and puts them back right after; a PS5 one never needs it. The unwrap of either key by `/dev/pfsmgr` leaves the
+  buffer as it was (the key passed is zeros) and the mount works all the same. `GET /api/saves/probe?uid&title_id&dir`
+  shows those codes for copies of a save (in `.work/probe/` and beside the slot as `.*.maxpack-probe`, deleted at
+  once and by `saves::init`); it never mounts or changes the slot.
   Also `backups` (each drive's finished `.mpsave`, newest first), `drives`, and the
   `job`/`last` of `/api/state` `saves`.
 - **A backup** (`POST /api/saves/backup {"uid","title_id","dir","kind","drive"}`): `kind` `encrypted` (the image as it

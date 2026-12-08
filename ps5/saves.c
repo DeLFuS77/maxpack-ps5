@@ -4,7 +4,7 @@
  *
  * The mount sequence (the sealed key at 0x800 unwrapped by /dev/pfsmgr ioctl 0xC0845302, sceFsMountSaveData with the
  * budget "system") follows n0llptr's Playstation-5-Save-Mounter, mounter_payload/main.c (GPL-3.0; THIRD_PARTY_NOTICES).
- * Checked on 13.60 with the payload's own credentials (no authid change needed). */
+ * Checked on 13.60: a PS5 save mounts with the payload's own credentials; a PS4 one needs more (mp_saves_mount_key). */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
