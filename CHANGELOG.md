@@ -5,6 +5,13 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+### Added
+
+- **Saves.** MaxPack lists the saves of each user (PS5 and PS4 games), makes backups of them (an exact one, which only its own save takes back, and one for another user), restores them (it keeps what it writes over as an automatic backup, so a restore can be undone), and takes uploads and gives downloads to MaxPack for the PC, which has the page for all of it.
+- **A save into the same game of another region.** A backup for another user may be restored into a save of another title id of the same console family, when asked on purpose (`other_game`): the same game has another title id in each region. Tried on firmware 13.60: the saves of PPSA07642 restored into PPSA03396, which loaded them. A PS5 save can also be backed up under another title id (`/api/saves/convert`), for a console that has that game; this one has not been tried on a console yet.
+- **Transfer to another console.** The keys of a Data Transfer session, for MaxPack for the PC to pose as a PS5 and send a save to a console with no jailbreak. Tried from a PS5 on 13.60 to a second PS5: the save arrived and the game loaded it.
+- **The games' names, regions and icons in the list of saves**: the name and the region (from its content id) of each installed game, and the icon the system keeps of a save, for a game that is no longer installed.
+
 ### Fixed
 
 - **Starting MaxPack after playing a game installed from a `.pkg` no longer hangs the console.** On firmware 13.60 with kstuff-ng 1.04, opening MaxPack from the payload manager after closing such a game (The Last of Us Part I) froze the console before MaxPack started. The ELF is now half the size (it no longer carries a second copy of itself for the home-screen tile; it finds its own file in the payload manager's folder instead), and that size loads fine after the same game. A MaxPack sent from a PC keeps the tile's previous copy until one is started from a payload folder or updated from the page.
