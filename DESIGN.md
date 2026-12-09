@@ -1431,11 +1431,14 @@ for a backup.
     "drive"}`; PS5 saves only): an exact backup whose image says the new title id, for a console that has the other
     region's game but this one does not. It is the backup job with one more step: the work copy of the image
     (never the slot) is mounted, its `sce_sys/param.sfo` rewritten in place (`maxpack_logic::saves::sfo_set_title_id`:
-    the three ids found through the index, the same size, no other byte), unmounted, mounted again and read back.
+    the three ids found through the index, the same size, no other byte; refused for a file that is not as a console
+    writes it: a `TITLE_ID` that is no title id, one named twice, or one whose room runs into another field), written
+    only as a plain file inside the image (no link followed), unmounted, mounted again and read back.
     The file's name, the manifest's `title_id` and `db_row` say the new id, `converted_from` the old one, and the
     system's own `meta/*.sfo` (which says the old id) is left out. Refused (400): `same_game`, `other_platform` (PS5
-    to PS4 or back), `ps4`, `bad_request`. `last` adds `as_title_id`. MaxPack on the PC sends it to the other console
-    under the new title (its transfer names the folder and the row by the manifest's title). It never restores
+    to PS4 or back, or an id that is not `PPSA`), `ps4`, `bad_request`. `last` adds `as_title_id`. MaxPack on the PC sends it to the other console
+    under the new title (its transfer names the folder and the row by the manifest's title, and sends together
+    only the backups converted from the same game, never with that title's own saves). It never restores
     here (`converted`): its image has the old game's `keystone`, and whether the other region's game takes that is
     not known (not tried on a console yet).
 - **Upload** (MaxPack on the PC, a backup of its own or someone else's): `PUT /api/saves/upload?name=<n>&offset=<o>`
