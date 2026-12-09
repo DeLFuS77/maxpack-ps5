@@ -79,11 +79,12 @@ build() {
     --target ps5/x86_64-ps5-freebsd.json -Z json-target-spec \
     -Z build-std=std,panic_abort -Z build-std-features=panic-unwind "$@"
 }
-# Stage 1 is the copy the tile starts (/data/maxpack/maxpack.elf); stage 2, the ELF you
-# push, embeds it and saves it there (as Dump Forge's self copy).
+# One build: the ELF finds its own file in the loader's folder by this id and saves it as the
+# copy the tile starts (/data/maxpack/maxpack.elf). No second copy is embedded: a 9.5 MB ELF hung
+# elfldr after a fake-PKG game (crates/maxpack-logic/src/self_copy.rs).
+MAXPACK_BUILD_ID="$(date -u +%Y%m%d%H%M%S)-$(od -An -N4 -tx4 /dev/urandom | tr -d ' \n')"
+export MAXPACK_BUILD_ID
 build
-cp "$out/x86_64-ps5-freebsd/release/maxpack-ps5" "$out/maxpack-stage1.elf"
-MAXPACK_SELF_ELF="/work/$out/maxpack-stage1.elf" build --features self-copy
 cp "$out/x86_64-ps5-freebsd/release/maxpack-ps5" "$out/maxpack.elf"
 llvm-readelf -h -d "$out/maxpack.elf" > "$out/maxpack.elf.txt"
 # The engine is inside: maxpack.elf is stripped (Cargo profile strip), so llvm-readelf has no
