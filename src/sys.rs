@@ -60,6 +60,15 @@ pub fn log_line(line: &str) {
     let _ = writeln!(io::stdout().lock(), "{line}");
 }
 
+/// log_line, then fsync maxpack.log: for the lines that tell how far a start or a quit got, so they
+/// survive a console that hangs or reboots right after (the page cache is lost then).
+pub fn log_line_synced(line: &str) {
+    log_line(line);
+    if let Ok(f) = std::fs::OpenOptions::new().append(true).open(LOG_PATH) {
+        let _ = f.sync_all();
+    }
+}
+
 fn cstr(s: &str) -> io::Result<CString> {
     CString::new(s).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in string"))
 }

@@ -552,7 +552,8 @@ fn klog_capture() {
             written = 0;
         }
         if let Some(f) = out.as_mut() {
-            let _ = f.write_all(&buf[..n]);
+            // Synced: the kernel's last words before a hang or a reboot are the point of debug.
+            let _ = f.write_all(&buf[..n]).and_then(|()| f.sync_data());
         }
         written += n;
     }
@@ -1101,6 +1102,8 @@ fn main() {
     }
     let s = config::load();
     sys::LOG_FILE.store(s.log, Ordering::Relaxed);
+    // Synced: after a hang on relaunch, this line says whether this copy ran at all.
+    sys::log_line_synced(&format!("start: pid {}, config read", std::process::id()));
     let listener = match web::take_port() {
         Ok(l) => l,
         Err(web::PortTaken::Building) => {
