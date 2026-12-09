@@ -5,6 +5,10 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+## 1.6.0-beta.1 - 2026-12-09
+
+A pre-release: parts of it have not been tried on a console yet, so it is a beta. Tried on a PS5 on firmware 13.60 with kstuff-ng 1.04: the saves of a game restored into the same game of another region, which loaded them; a save sent to a second PS5 with no jailbreak; the names, regions and icons of the games in the list of saves. Not tried yet: a backup made under another title id, and this version's start after playing a game installed from a `.pkg` (the fix was tried on the build before it was joined with the rest).
+
 ### Added
 
 - **Saves.** MaxPack lists the saves of each user (PS5 and PS4 games), makes backups of them (an exact one, which only its own save takes back, and one for another user), restores them (it keeps what it writes over as an automatic backup, so a restore can be undone), and takes uploads and gives downloads to MaxPack for the PC, which has the page for all of it.
