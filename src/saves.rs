@@ -651,9 +651,16 @@ fn retitle(img: &Path, new: &str) -> Result<(), String> {
     };
     let shut = |m: Mounted| m.finish().map_err(|_| "the converted image could not be unmounted; no backup was made".to_string());
     let m = open()?;
+    // a plain file inside the image, never a link out of it: this is the one write of the job
+    if !fs::symlink_metadata(&sfo).is_ok_and(|x| x.is_file()) || !fs::symlink_metadata(sfo.parent().unwrap_or(&sfo)).is_ok_and(|x| x.is_dir()) {
+        return Err("the save has no plain sce_sys/param.sfo".into());
+    }
     let old = fs::read(&sfo).map_err(|e| format!("the save's param.sfo: {e}"))?;
     let want = logic::sfo_set_title_id(&old, new).ok_or("the save's param.sfo has no title id that can be changed")?;
-    let mut f = fs::OpenOptions::new().write(true).open(&sfo).map_err(|e| format!("the save's param.sfo: {e}"))?;
+    let mut f = {
+        use std::os::unix::fs::OpenOptionsExt;
+        fs::OpenOptions::new().write(true).custom_flags(libc::O_NOFOLLOW).open(&sfo).map_err(|e| format!("the save's param.sfo: {e}"))?
+    };
     f.write_all(&want).and_then(|()| f.sync_all()).map_err(|e| format!("write the save's param.sfo: {e}"))?;
     drop(f);
     shut(m)?;

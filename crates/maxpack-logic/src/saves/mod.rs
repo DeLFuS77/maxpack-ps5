@@ -333,15 +333,18 @@ const SFO_PARAMS_TITLE: [usize; 2] = [0x2c, 0x3c];
 
 /// A save's param.sfo under another title id (a region change): the `TITLE_ID` field and the copies of the old id
 /// inside `PARAMS`, found through the index. The file keeps its size and every other byte. None when it is not a
-/// param.sfo, has no `TITLE_ID` text with room for one, or `new` is not a title id.
+/// param.sfo as a console writes one (one `TITLE_ID` text that is a title id, with room of its own for another: room
+/// that does not run into another field), or `new` is not a title id.
 pub fn sfo_set_title_id(b: &[u8], new: &str) -> Option<Vec<u8>> {
     if !valid_title_id(new) {
         return None;
     }
-    let old = sfo_title_id(&sfo_fields(b)?)?;
+    let old = sfo_title_id(&sfo_fields(b)?).filter(|t| valid_title_id(t))?;
     let u16at = |o: usize| b.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]]));
     let u32at = |o: usize| b.get(o..o + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]));
     let (keys, data, count) = (u32at(8)? as usize, u32at(12)? as usize, u32at(16)? as usize);
+    // where each field's value starts: the room of TITLE_ID must hold none of them
+    let starts = (0..count).map(|i| data.checked_add(u32at(20 + i * 16 + 12)? as usize)).collect::<Option<Vec<usize>>>()?;
     let mut out = b.to_vec();
     let mut done = false;
     for i in 0..count {
@@ -352,7 +355,8 @@ pub fn sfo_set_title_id(b: &[u8], new: &str) -> Option<Vec<u8>> {
         let key = &kbytes[..kbytes.iter().position(|&c| c == 0)?];
         let vstart = data.checked_add(u32at(e + 12)? as usize)?;
         if key == b"TITLE_ID" {
-            if fmt != 0x0204 || max <= new.len() {
+            let end = vstart.checked_add(max)?;
+            if done || fmt != 0x0204 || max <= new.len() || starts.iter().any(|&s| s > vstart && s < end) {
                 return None;
             }
             let room = out.get_mut(vstart..vstart.checked_add(max)?)?;
@@ -390,6 +394,10 @@ pub fn check_convert(title_id: &str, new: &str) -> Result<(), &'static str> {
     }
     if is_ps4(title_id) {
         return Err("ps4");
+    }
+    // a PS5 game is PPSA: any other four letters are not a game whose save this could become
+    if !title_id.starts_with("PPSA") || !new.starts_with("PPSA") {
+        return Err("other_platform");
     }
     Ok(())
 }
@@ -689,8 +697,9 @@ mod tests {
         // no PARAMS, or a short one: only the field
         let bare = save_sfo(&[("PARAMS", 4, &[0; 16], 16), ("TITLE_ID", 0x204, b"CUSA00001\0", 12)]);
         assert_eq!(sfo_title_id(&sfo_fields(&sfo_set_title_id(&bare, "CUSA00002").unwrap()).unwrap()).as_deref(), Some("CUSA00002"));
-        // a longer text before leaves no tail behind
-        let long = save_sfo(&[("TITLE_ID", 0x204, b"PPSA07642XY\0", 12)]);
+        // a text that is no title id is not changed; the whole room is written, the id and nothing after it
+        assert_eq!(sfo_set_title_id(&save_sfo(&[("TITLE_ID", 0x204, b"PPSA07642XY\0", 12)]), "PPSA03396"), None);
+        let long = save_sfo(&[("TITLE_ID", 0x204, b"PPSA07642\0", 12)]);
         let got = sfo_set_title_id(&long, "PPSA03396").unwrap();
         assert_eq!(&got[got.len() - 12..], b"PPSA03396\0\0\0");
         // refused: not a param.sfo, no TITLE_ID, no room for it, a bad id, a cut file
@@ -702,6 +711,15 @@ mod tests {
             assert_eq!(sfo_set_title_id(&long, bad), None, "{bad}");
         }
         assert_eq!(sfo_set_title_id(&long[..long.len() - 4], "PPSA03396"), None);
+        // a file that is not as a console writes it is left alone: a TITLE_ID that is no title id (an empty one would
+        // make every empty place in PARAMS "the old id"), one named twice, or one whose room runs into the next field
+        assert_eq!(sfo_set_title_id(&save_sfo(&[("PARAMS", 4, &params("", ""), 1024), ("TITLE_ID", 0x204, b"\0", 12)]), "PPSA03396"), None);
+        assert_eq!(sfo_set_title_id(&save_sfo(&[("TITLE_ID", 0x204, b"PPSA07642\0", 12), ("TITLE_ID", 0x204, b"PPSA07642\0", 12)]), "PPSA03396"), None);
+        let mut over = save_sfo(&[("TITLE_ID", 0x204, b"PPSA07642\0", 12), ("SUBTITLE", 0x204, b"Profile\0", 128)]);
+        over[20 + 8..20 + 12].copy_from_slice(&40u32.to_le_bytes());
+        assert_eq!(sfo_set_title_id(&over, "PPSA03396"), None);
+        // and its room may end where the next field starts, or with the file
+        assert!(sfo_set_title_id(&save_sfo(&[("TITLE_ID", 0x204, b"PPSA07642\0", 12), ("SUBTITLE", 0x204, b"Profile\0", 128)]), "PPSA03396").is_some());
     }
 
     #[test]
@@ -757,6 +775,9 @@ mod tests {
         assert_eq!(check_convert("PPSA07642", "PPSA07642"), Err("same_game"));
         assert_eq!(check_convert("PPSA07642", "CUSA03396"), Err("other_platform"));
         assert_eq!(check_convert("CUSA00001", "CUSA00002"), Err("ps4"));
+        // a PS5 game is PPSA: nothing else is taken for one
+        assert_eq!(check_convert("PPSA07642", "NPXS20001"), Err("other_platform"));
+        assert_eq!(check_convert("PLAS12345", "PPSA07642"), Err("other_platform"));
         for bad in ["", "PPSA0339", "ppsa03396", "PPSA03396/.."] {
             assert_eq!(check_convert("PPSA07642", bad), Err("bad_request"), "{bad}");
         }
