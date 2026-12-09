@@ -1349,6 +1349,9 @@ for a backup.
   region its content id begins with (`EP` Europe, `UP` America, `JP`, `HP` Asia, `KP` Korea:
   `maxpack_logic::saves::content_region`; a title id does not say it). Read at most every 30 s. A game that is not
   installed has no entry.
+- **A save's icon** (`GET /api/saves/icon?uid=&title_id=&dir=`): the PNG the system keeps of a save beside its images
+  (`savedata_prospero_meta/user/<TITLEID>/<dir>_icon0.png`, `savedata_meta` for a PS4 save), behind the same gate as
+  the list: what the lists show for a game that is no longer installed, which has no icon of its own. 404 for none.
 - **The list** (`GET /api/saves`): the users are the `/user/home/<8 hex>` dirs; each user's saves are savedata.db's rows
   merged with the images `savedata_prospero/<TITLEID>/sdimg_<dir>` (`maxpack_logic::saves::merge`): a row with no
   image is listed with no size (a broken slot, `is_broken`/`fake_broken` → `broken`), an image with no row is `orphan`,

@@ -334,6 +334,19 @@ mod title_tests {
     }
 
     #[test]
+    fn where_the_system_keeps_a_saves_icon() {
+        assert_eq!(save_icon_path("11dcf0c6", "PPSA07642", "SAVEFILE00").as_deref(),
+            Some("/user/home/11dcf0c6/savedata_prospero_meta/user/PPSA07642/SAVEFILE00_icon0.png"));
+        assert_eq!(save_icon_path("11dcf0c6", "CUSA11260", "AUTOSAVE0").as_deref(),
+            Some("/user/home/11dcf0c6/savedata_meta/user/CUSA11260/AUTOSAVE0_icon0.png"));
+        // a user, a game or a save that is none: no path (never one that leaves the folder)
+        for (uid, title, dir) in [("11DCF0C6", "PPSA07642", "A"), ("11dcf0c", "PPSA07642", "A"), ("../../etc", "PPSA07642", "A"),
+            ("11dcf0c6", "PPSA0764", "A"), ("11dcf0c6", "../PPSA07642", "A"), ("11dcf0c6", "PPSA07642", "../A"), ("11dcf0c6", "PPSA07642", "")] {
+            assert_eq!(save_icon_path(uid, title, dir), None, "{uid} {title} {dir}");
+        }
+    }
+
+    #[test]
     fn a_games_region_from_its_content_id() {
         // the two letters a content id begins with say where the game was published
         for (id, want) in [("EP9000-PPSA07642_00-THELASTOFUSPART1", Some("EU")), ("UP9000-PPSA03396_00-THELASTOFUSPART1", Some("US")),
@@ -355,6 +368,17 @@ pub fn sfo_title(fields: &[(String, SfoValue)]) -> Option<String> {
         SfoValue::Text(t) if k == "TITLE" && !t.trim().is_empty() => Some(t.trim().to_owned()),
         _ => None,
     })
+}
+
+/// Where the system keeps the icon of a save, beside its images: `uid` is the user's 8 small hex digits. None when
+/// the user, the game or the save is not one (so the path never leaves that folder).
+pub fn save_icon_path(uid: &str, title_id: &str, dir: &str) -> Option<String> {
+    let user = uid.len() == 8 && uid.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !user || !valid_title_id(title_id) || !valid_dir(dir) {
+        return None;
+    }
+    let meta = if is_ps4(title_id) { "savedata_meta" } else { "savedata_prospero_meta" };
+    Some(format!("/user/home/{uid}/{meta}/user/{title_id}/{dir}_icon0.png"))
 }
 
 /// The content id a param.sfo carries (`CONTENT_ID`, as a PS4 game's has it).

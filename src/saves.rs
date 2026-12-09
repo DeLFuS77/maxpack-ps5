@@ -532,6 +532,21 @@ pub fn file(query: &str) -> Result<(PathBuf, u64, String), (u16, Value)> {
     }
 }
 
+/// The most a save's icon may be: the system's are a few hundred KiB.
+const ICON_MOST: u64 = 4 << 20;
+
+/// `GET /api/saves/icon?uid=&title_id=&dir=`: the icon the system keeps of a save beside its images (a PNG), for a
+/// game the console no longer has installed (an installed one has its own, `/icon/<title id>`). 404 for none.
+pub fn icon(query: &str) -> Result<(PathBuf, u64), (u16, Value)> {
+    let q = |k: &str| maxpack_logic::receive::query_param(query, k).unwrap_or("").to_string();
+    let p = logic::save_icon_path(&q("uid"), &q("title_id"), &q("dir")).map(PathBuf::from)
+        .ok_or_else(|| refuse(400, "bad_request", "expected uid, title_id, dir"))?;
+    match fs::symlink_metadata(&p) {
+        Ok(m) if m.is_file() && m.len() <= ICON_MOST => Ok((p, m.len())),
+        _ => Err(refuse(404, "not_found", "no icon for this save")),
+    }
+}
+
 struct Job {
     uid: u32,
     title_id: String,
