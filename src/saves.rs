@@ -375,16 +375,35 @@ fn refuse(status: u16, code: &str, detail: impl Into<String>) -> (u16, Value) {
 
 /// POST /api/saves/backup `{"uid","title_id","dir","kind","drive"}`: (status, JSON).
 pub fn start(state: &State, body: &[u8]) -> (u16, Value) {
+    begin(state, body, false)
+}
+
+/// POST /api/saves/convert `{"uid","title_id","dir","new_title_id","drive"}`: an exact backup of the save made under
+/// another title id (a region change, for another console; DESIGN.md "Saves", A converted backup). (status, JSON).
+pub fn convert(state: &State, body: &[u8]) -> (u16, Value) {
+    begin(state, body, true)
+}
+
+fn begin(state: &State, body: &[u8], convert: bool) -> (u16, Value) {
     let Ok(req) = serde_json::from_slice::<Value>(body) else { return refuse(400, "bad_request", "expected a JSON object") };
     let s = |k: &str| req.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let (uid_s, title_id, dir, drive) = (s("uid"), s("title_id"), s("dir"), s("drive"));
     let uid = u32::from_str_radix(&uid_s, 16).ok().filter(|_| uid_s.len() == 8);
-    let kind = Kind::parse(&s("kind"));
+    let kind = if convert { Some(Kind::Encrypted) } else { Kind::parse(&s("kind")) };
     let (Some(uid), Some(kind)) = (uid, kind) else {
         return refuse(400, "bad_request", "expected uid (8 hex digits), title_id, dir, kind (encrypted|decrypted), drive");
     };
     if !logic::valid_title_id(&title_id) || !logic::valid_dir(&dir) {
         return refuse(400, "bad_request", "bad title_id or dir");
+    }
+    let as_title = convert.then(|| s("new_title_id"));
+    if let Some(Err(code)) = as_title.as_ref().map(|new| logic::check_convert(&title_id, new)) {
+        return refuse(400, code, match code {
+            "same_game" => "that is the save's own title id",
+            "other_platform" => "a PS5 save stays a PS5 save, and a PS4 one a PS4 one",
+            "ps4" => "a PS4 save is not converted: restore an open backup of it into the other game's save",
+            _ => "expected new_title_id: four letters and five digits",
+        });
     }
     if QUIT.load(Ordering::SeqCst) {
         return refuse(503, "stopping", "MaxPack is quitting");
@@ -424,7 +443,7 @@ pub fn start(state: &State, body: &[u8]) -> (u16, Value) {
         s.cur = Some(Cur { title_id: title_id.clone(), dir: dir.clone(), kind: kind.as_str(), drive: drive.clone(), stage: "copy_image",
             done: 0, total: size, cancel: false })
     });
-    let job = Job { uid, title_id, dir, kind, dest, img, key, size };
+    let job = Job { uid, title_id, dir, kind, dest, img, key, size, as_title };
     if let Err(e) = std::thread::Builder::new().name("saves".into()).spawn(move || worker(job)) {
         with(|s| s.cur = None);
         return refuse(500, "io_error", format!("cannot start the backup: {e}"));
@@ -467,6 +486,8 @@ struct Job {
     /// A PS4 save's key file (`<dir>.bin`), None for a PS5 save.
     key: Option<PathBuf>,
     size: u64,
+    /// A converted backup: the title id the backup's image, name and manifest say instead of the slot's.
+    as_title: Option<String>,
 }
 
 fn cancelled() -> bool {
@@ -618,6 +639,31 @@ fn stamp(p: &Path) -> Option<(u64, i64, i64)> {
     fs::symlink_metadata(p).ok().map(|m| (m.len(), m.mtime(), m.mtime_nsec()))
 }
 
+/// A converted backup's image: the work copy's own `sce_sys/param.sfo` says `new` instead of the slot's title id
+/// (`logic::sfo_set_title_id`), written over the same file (its size, mode and owner stay), then read back from a
+/// fresh mount. Only ever the copy in WORK_JOB: the slot is as it was.
+fn retitle(img: &Path, new: &str) -> Result<(), String> {
+    let _ = fs::create_dir_all("/mnt/pfs");
+    let sfo = Path::new(MNT).join("sce_sys/param.sfo");
+    let open = || match mount(img, None) {
+        0 => Ok(Mounted),
+        r => Err(format!("cannot open the save to convert it (mount 0x{:08x})", r as u32)),
+    };
+    let shut = |m: Mounted| m.finish().map_err(|_| "the converted image could not be unmounted; no backup was made".to_string());
+    let m = open()?;
+    let old = fs::read(&sfo).map_err(|e| format!("the save's param.sfo: {e}"))?;
+    let want = logic::sfo_set_title_id(&old, new).ok_or("the save's param.sfo has no title id that can be changed")?;
+    let mut f = fs::OpenOptions::new().write(true).open(&sfo).map_err(|e| format!("the save's param.sfo: {e}"))?;
+    f.write_all(&want).and_then(|()| f.sync_all()).map_err(|e| format!("write the save's param.sfo: {e}"))?;
+    drop(f);
+    shut(m)?;
+    let m = open()?;
+    if fs::read(&sfo).ok().as_ref() != Some(&want) {
+        return Err("param.sfo reads back wrong from the converted image; no backup was made".into());
+    }
+    shut(m)
+}
+
 fn run(job: &Job) -> Result<(PathBuf, usize), String> {
     let _ = fs::remove_dir_all(WORK_JOB);
     let _work = WorkJob;
@@ -655,7 +701,16 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
     {
         return Err("the save changed while it was copied (is its game running?); try again with the game closed".into());
     }
-    let name = logic::backup_name(&job.title_id, &job.dir, job.uid, now_unix(), job.kind);
+    // A converted backup: the copy's param.sfo changes title id; the name, the manifest and the row follow it.
+    let out_title = job.as_title.as_deref().unwrap_or(&job.title_id);
+    if let Some(new) = &job.as_title {
+        if cancelled() {
+            return Err(STOPPED.into());
+        }
+        progress("mount", copied, total);
+        retitle(&work_img, new)?;
+    }
+    let name = logic::backup_name(out_title, &job.dir, job.uid, now_unix(), job.kind);
     let part = job.dest.join(logic::part_name(&name));
     let fin = job.dest.join(&name);
     let out = File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
@@ -698,23 +753,28 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
         for n in [format!("{}.sfo", job.dir), format!("{}_icon0.png", job.dir), format!("sce_bu_{}.sfo", job.dir),
                   format!("sce_bu_{}_icon0.png", job.dir)] {
             let p = meta.join(&n);
+            // the system's own copy of param.sfo says the slot's title id: a converted backup leaves it out
+            if job.as_title.is_some() && n.ends_with(".sfo") {
+                continue;
+            }
             if fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
                 files.push(add_file(&mut z, &p, &format!("meta/{n}"), &mut done, total)?);
             }
         }
         let m = Manifest {
             kind: job.kind,
-            title_id: job.title_id.clone(),
+            title_id: out_title.to_string(),
             dir_name: job.dir.clone(),
             uid: job.uid,
             account_id: row.as_ref().map(|r| r.account_id),
-            db_row: row.clone(),
+            db_row: row.clone().map(|r| if job.as_title.is_some() { r.with_title(out_title) } else { r }),
             fw: crate::sys::firmware().unwrap_or_default(),
             console: console_id(),
             created: now_unix(),
             maxpack: env!("CARGO_PKG_VERSION").to_string(),
             files,
             skipped,
+            converted_from: job.as_title.as_ref().map(|_| job.title_id.clone()),
         };
         let skipped_n = m.skipped.len();
         let text = serde_json::to_vec_pretty(&logic::manifest_json(&m)).map_err(|e| e.to_string())?;
@@ -741,7 +801,8 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
 }
 
 fn worker(job: Job) {
-    log!("saves: {} backup of {}/{} (user {:08x}) to {}", job.kind.as_str(), job.title_id, job.dir, job.uid, job.dest.display());
+    log!("saves: {} backup of {}/{} (user {:08x}) to {}{}", job.kind.as_str(), job.title_id, job.dir, job.uid, job.dest.display(),
+        job.as_title.as_ref().map(|t| format!(", converted to {t}")).unwrap_or_default());
     let r = run(&job);
     let end = match &r {
         Ok((p, skipped)) => {
@@ -765,6 +826,9 @@ fn worker(job: Job) {
         v["title_id"] = json!(job.title_id);
         v["dir"] = json!(job.dir);
         v["kind"] = json!(job.kind.as_str());
+        if let Some(t) = &job.as_title {
+            v["as_title_id"] = json!(t);
+        }
         s.last = Some(v);
         s.cur = None;
     });
@@ -882,13 +946,15 @@ struct Restore {
     transfer: bool,
 }
 
-/// POST /api/saves/restore `{"drive","name","uid","title_id","dir"}`: the backup goes into the target slot `uid`,
-/// `title_id`, `dir` (`logic::check_restore` says which: its own for an exact one, any save of the same game for an
-/// open one, which then becomes the target user's). (status, JSON).
+/// POST /api/saves/restore `{"drive","name","uid","title_id","dir"[,"other_game":true]}`: the backup goes into the
+/// target slot `uid`, `title_id`, `dir` (`logic::check_restore` says which: its own for an exact one, any save of the
+/// same game for an open one, which then becomes the target user's; with `other_game` an open one also into a save
+/// of another game of the same console family, a region change). (status, JSON).
 pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
     let Ok(req) = serde_json::from_slice::<Value>(body) else { return refuse(400, "bad_request", "expected a JSON object") };
     let s = |k: &str| req.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let (drive, name, uid_s, title_id, dir) = (s("drive"), s("name"), s("uid"), s("title_id"), s("dir"));
+    let other_game = req.get("other_game").and_then(Value::as_bool).unwrap_or(false);
     let uid = u32::from_str_radix(&uid_s, 16).ok().filter(|_| uid_s.len() == 8);
     let Some(uid) = uid.filter(|_| logic::is_backup_name(&name) && logic::valid_title_id(&title_id) && logic::valid_dir(&dir)) else {
         return refuse(400, "bad_request", "expected drive, name, and the target slot: uid, title_id, dir");
@@ -920,11 +986,13 @@ pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
         }
     }
     // The target is the one the page asked for; the manifest (not the file name) says whether the backup may go there.
-    if let Err(r) = logic::check_restore(&m, uid, &title_id, &dir, &console_id()) {
+    if let Err(r) = logic::check_restore(&m, uid, &title_id, &dir, &console_id(), other_game) {
         return refuse(409, r.code(), match r {
             logic::RestoreRefusal::OtherConsole => "an exact backup goes back only to the console that made it".to_string(),
             logic::RestoreRefusal::OtherSlot => "an exact backup goes back only to its own save".to_string(),
             logic::RestoreRefusal::OtherGame => format!("this backup is of another game ({})", m.title_id),
+            logic::RestoreRefusal::Converted => format!("this backup was converted from {} for another console: send it there; here, \
+                restore an open backup into the other game's save", m.converted_from.as_deref().unwrap_or("another title")),
         });
     }
     let slot = image_path(uid, &title_id, &dir);
@@ -936,7 +1004,7 @@ pub fn restore(state: &State, body: &[u8]) -> (u16, Value) {
     if key.as_ref().is_some_and(|k| !fs::symlink_metadata(k).is_ok_and(|x| x.is_file())) {
         return refuse(404, "no_slot", format!("{}: the PS4 save has no key beside its image", slot.display()));
     }
-    let transfer = logic::is_transfer(&m, uid, &dir, &console_id());
+    let transfer = logic::is_transfer(&m, uid, &title_id, &dir, &console_id());
     // An open backup's files must fit in the target slot's image (its own size, as the game made it): refused here,
     // before the automatic backup, rather than failing half way inside the work copy.
     let files: u64 = m.files.iter().filter(|f| f.0.starts_with("files/") && !f.0.starts_with("files/sce_sys/")).map(|f| f.1).sum();
@@ -1068,7 +1136,7 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
     // 1. The slot as it is now, as an exact backup that MaxPack never deletes.
     progress("auto_backup", 0, job.size);
     let auto = Job { uid: job.uid, title_id: job.title_id.clone(), dir: job.dir.clone(), kind: Kind::Encrypted,
-        dest: PathBuf::from(AUTO), img: job.slot.clone(), key: job.key.clone(), size: job.size };
+        dest: PathBuf::from(AUTO), img: job.slot.clone(), key: job.key.clone(), size: job.size, as_title: None };
     let (auto_path, _) = run(&auto).map_err(|e| if e == STOPPED { e } else { format!("the automatic backup failed, nothing was restored: {e}") })?;
     let auto_name = auto_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // 2. The new image, apart.
@@ -1176,7 +1244,9 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
 }
 
 fn restore_worker(job: Restore) {
-    log!("saves: restore {} into {} ({}{})", job.src.display(), job.slot.display(), job.kind.as_str(), if job.transfer { ", from another user or save" } else { "" });
+    log!("saves: restore {} into {} ({}{}{})", job.src.display(), job.slot.display(), job.kind.as_str(),
+        if job.transfer { ", from another user or save" } else { "" },
+        if job.manifest.title_id != job.title_id { format!(", from another game: {}", job.manifest.title_id) } else { String::new() });
     let state = STATE.get().cloned();
     let r = match &state {
         Some(st) => restore_run(st, &job),

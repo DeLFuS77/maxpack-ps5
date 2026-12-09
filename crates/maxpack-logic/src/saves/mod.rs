@@ -121,6 +121,15 @@ pub struct DbRow {
     pub system_blocks: i64,
 }
 
+impl DbRow {
+    /// The row as a converted backup describes it: the same save under another title id.
+    pub fn with_title(mut self, title_id: &str) -> DbRow {
+        self.title_id = title_id.to_string();
+        self.game_title_id = title_id.to_string();
+        self
+    }
+}
+
 /// An image file found in a user's `savedata_prospero/<title>/`: the name after `sdimg_`, its size and mtime.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Image {
@@ -235,6 +244,9 @@ pub struct Manifest {
     pub files: Vec<FileMeta>,
     /// Paths inside the save left out (not a safe zip name, or unreadable), with why.
     pub skipped: Vec<String>,
+    /// The title id the save had on the console, when the backup was made under another one (`title_id`): a save
+    /// converted for another region's game.
+    pub converted_from: Option<String>,
 }
 
 pub fn manifest_json(m: &Manifest) -> Value {
@@ -252,6 +264,7 @@ pub fn manifest_json(m: &Manifest) -> Value {
         "maxpack": m.maxpack,
         "files": m.files,
         "skipped": m.skipped,
+        "converted_from": m.converted_from,
     })
 }
 
@@ -306,6 +319,81 @@ pub fn sfo_account_id(fields: &[(String, SfoValue)]) -> Option<u64> {
     })
 }
 
+/// The title id a param.sfo carries (`TITLE_ID`).
+pub fn sfo_title_id(fields: &[(String, SfoValue)]) -> Option<String> {
+    fields.iter().find_map(|(k, v)| match v {
+        SfoValue::Text(t) if k == "TITLE_ID" => Some(t.clone()),
+        _ => None,
+    })
+}
+
+/// Where a save's `PARAMS` keeps the title id again, twice, each in 16 bytes (Apollo Save Tool's `sfo_params_ids_t`:
+/// `title_id_1`, `title_id_2`; the same on a PS5 save).
+const SFO_PARAMS_TITLE: [usize; 2] = [0x2c, 0x3c];
+
+/// A save's param.sfo under another title id (a region change): the `TITLE_ID` field and the copies of the old id
+/// inside `PARAMS`, found through the index. The file keeps its size and every other byte. None when it is not a
+/// param.sfo, has no `TITLE_ID` text with room for one, or `new` is not a title id.
+pub fn sfo_set_title_id(b: &[u8], new: &str) -> Option<Vec<u8>> {
+    if !valid_title_id(new) {
+        return None;
+    }
+    let old = sfo_title_id(&sfo_fields(b)?)?;
+    let u16at = |o: usize| b.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]]));
+    let u32at = |o: usize| b.get(o..o + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+    let (keys, data, count) = (u32at(8)? as usize, u32at(12)? as usize, u32at(16)? as usize);
+    let mut out = b.to_vec();
+    let mut done = false;
+    for i in 0..count {
+        let e = 20 + i * 16;
+        let (fmt, len, max) = (u16at(e + 2)?, u32at(e + 4)? as usize, u32at(e + 8)? as usize);
+        let kstart = keys.checked_add(usize::from(u16at(e)?))?;
+        let kbytes = b.get(kstart..)?;
+        let key = &kbytes[..kbytes.iter().position(|&c| c == 0)?];
+        let vstart = data.checked_add(u32at(e + 12)? as usize)?;
+        if key == b"TITLE_ID" {
+            if fmt != 0x0204 || max <= new.len() {
+                return None;
+            }
+            let room = out.get_mut(vstart..vstart.checked_add(max)?)?;
+            room.fill(0);
+            room[..new.len()].copy_from_slice(new.as_bytes());
+            out[e + 4..e + 8].copy_from_slice(&(new.len() as u32 + 1).to_le_bytes());
+            done = true;
+        } else if key == b"PARAMS" && fmt == 0x0004 {
+            for at in SFO_PARAMS_TITLE.into_iter().filter(|at| at + 16 <= len) {
+                let field = out.get_mut(vstart.checked_add(at)?..vstart.checked_add(at + 16)?)?;
+                // only a copy of the save's own id: anything else there is not ours to change
+                if field.split(|&c| c == 0).next() == Some(old.as_bytes()) {
+                    field.fill(0);
+                    field[..new.len()].copy_from_slice(new.as_bytes());
+                }
+            }
+        }
+    }
+    done.then_some(out)
+}
+
+/// Whether a save of `title_id` may be backed up as one of `new` (a converted backup, for another region's game on
+/// another console): another id of the same console family; the code says why not. A PS4 save is not converted (the
+/// transfer to another console carries PS5 saves): it changes game through an open backup restored into the other
+/// game's save.
+pub fn check_convert(title_id: &str, new: &str) -> Result<(), &'static str> {
+    if !valid_title_id(new) || !valid_title_id(title_id) {
+        return Err("bad_request");
+    }
+    if new == title_id {
+        return Err("same_game");
+    }
+    if is_ps4(new) != is_ps4(title_id) {
+        return Err("other_platform");
+    }
+    if is_ps4(title_id) {
+        return Err("ps4");
+    }
+    Ok(())
+}
+
 /// What a restore needs from a backup's `manifest.json`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReadManifest {
@@ -318,6 +406,8 @@ pub struct ReadManifest {
     pub files: Vec<(String, u64, u32, String)>,
     /// What the backup left out (a restore of an open backup that left files out is refused).
     pub skipped: Vec<String>,
+    /// The title id the save had when the backup was made under another one (a converted backup).
+    pub converted_from: Option<String>,
 }
 
 /// Reads a `manifest.json` of format 1.
@@ -345,7 +435,12 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<ReadManifest, String> {
         files.push((path, size, mode, sha));
     }
     let skipped = v["skipped"].as_array().map(|a| a.iter().map(|x| x.as_str().unwrap_or("?").to_string()).collect()).unwrap_or_default();
-    Ok(ReadManifest { kind, title_id, dir_name, uid, console, files, skipped })
+    let converted_from = match &v["converted_from"] {
+        Value::Null => None,
+        Value::String(t) if valid_title_id(t) => Some(t.clone()),
+        _ => return Err("manifest.json: bad converted_from".into()),
+    };
+    Ok(ReadManifest { kind, title_id, dir_name, uid, console, files, skipped, converted_from })
 }
 
 /// Why a backup does not go back to the slot asked for.
@@ -357,6 +452,8 @@ pub enum RestoreRefusal {
     OtherConsole,
     /// A backup of another game.
     OtherGame,
+    /// An exact backup made under another title id (a converted one): it is for another console.
+    Converted,
 }
 
 impl RestoreRefusal {
@@ -365,19 +462,26 @@ impl RestoreRefusal {
             RestoreRefusal::OtherSlot => "other_slot",
             RestoreRefusal::OtherConsole => "other_console",
             RestoreRefusal::OtherGame => "other_game",
+            RestoreRefusal::Converted => "converted",
         }
     }
 }
 
-/// Whether a backup may go into the target slot (`uid`, `title_id`, `dir`). Always the same game. An exact backup
-/// only to its own slot, on the console that made it. An open one to any save of that game of any user: its files go
-/// into the target slot's own image, which keeps its `param.sfo` (account and user) and `keystone`, so the save
-/// becomes the target user's. That is how a save is moved to another user or account.
-pub fn check_restore(m: &ReadManifest, uid: u32, title_id: &str, dir: &str, this_console: &str) -> Result<(), RestoreRefusal> {
-    if m.title_id != title_id {
+/// Whether a backup may go into the target slot (`uid`, `title_id`, `dir`). The same game, unless `other_game` asks
+/// for another one's save (a region change: the same game under another title id, which only the user can tell) and
+/// the backup is an open one of the same console family (PS5 or PS4). An exact backup only to its own slot, on the
+/// console that made it, and never a converted one (its image says another title than the slot it came from). An
+/// open one to any save of that game of any user: its files go into the target slot's own image, which keeps its
+/// `param.sfo` (account, user and title id) and `keystone`, so the save becomes the target user's, or the target
+/// game's. That is how a save is moved to another user, account or region.
+pub fn check_restore(m: &ReadManifest, uid: u32, title_id: &str, dir: &str, this_console: &str, other_game: bool) -> Result<(), RestoreRefusal> {
+    if m.title_id != title_id && !(other_game && m.kind == Kind::Decrypted && is_ps4(&m.title_id) == is_ps4(title_id)) {
         return Err(RestoreRefusal::OtherGame);
     }
     if m.kind == Kind::Encrypted {
+        if m.converted_from.is_some() {
+            return Err(RestoreRefusal::Converted);
+        }
         if m.uid != uid || m.dir_name != dir {
             return Err(RestoreRefusal::OtherSlot);
         }
@@ -388,10 +492,10 @@ pub fn check_restore(m: &ReadManifest, uid: u32, title_id: &str, dir: &str, this
     Ok(())
 }
 
-/// The backup goes into another user's or another save's slot than the one it was made from, or comes from another
-/// console (whose users and accounts are others even with the same uid).
-pub fn is_transfer(m: &ReadManifest, uid: u32, dir: &str, this_console: &str) -> bool {
-    m.uid != uid || m.dir_name != dir || m.console != this_console
+/// The backup goes into another user's, another save's or another game's slot than the one it was made from, or comes
+/// from another console (whose users and accounts are others even with the same uid).
+pub fn is_transfer(m: &ReadManifest, uid: u32, title_id: &str, dir: &str, this_console: &str) -> bool {
+    m.uid != uid || m.title_id != title_id || m.dir_name != dir || m.console != this_console
 }
 
 /// A backup's file name says what is inside: `<title_id>_<dir>_<uid>_<date>_<x|o>.mpsave` as its manifest has them
@@ -475,6 +579,7 @@ mod tests {
             maxpack: "1.5.0".into(),
             files: vec![FileMeta { path: "files/memory.dat".into(), size: 5, mode: 0o775, uid: 0, gid: 0, sha256: "ab".repeat(32) }],
             skipped: vec![],
+            converted_from: None,
         }
     }
 
@@ -495,11 +600,11 @@ mod tests {
     fn restore_checks() {
         let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
         let exact = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap();
-        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "c0ffee"), Ok(()));
-        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other"), Err(RestoreRefusal::OtherConsole));
-        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other"), Ok(()));
+        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "c0ffee", false), Ok(()));
+        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other", false), Err(RestoreRefusal::OtherConsole));
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other", false), Ok(()));
         for (uid, d) in [(1, "sce_sdmemory"), (0x11dc_f0c6, "x")] {
-            assert_eq!(check_restore(&exact, uid, "PPSA01325", d, "c0ffee"), Err(RestoreRefusal::OtherSlot));
+            assert_eq!(check_restore(&exact, uid, "PPSA01325", d, "c0ffee", false), Err(RestoreRefusal::OtherSlot));
         }
     }
 
@@ -508,23 +613,165 @@ mod tests {
         let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
         let exact = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap();
         // An open backup: any user, any save of the same game, any console.
-        assert_eq!(check_restore(&open, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee"), Ok(()));
-        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "SAVEDATA01", "other"), Ok(()));
+        assert_eq!(check_restore(&open, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee", false), Ok(()));
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "SAVEDATA01", "other", false), Ok(()));
         // Never another game, open or exact.
-        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherGame));
-        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherGame));
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee", false), Err(RestoreRefusal::OtherGame));
+        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee", false), Err(RestoreRefusal::OtherGame));
         // An exact one never to another user.
-        assert_eq!(check_restore(&exact, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherSlot));
+        assert_eq!(check_restore(&exact, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee", false), Err(RestoreRefusal::OtherSlot));
         assert_eq!(RestoreRefusal::OtherGame.code(), "other_game");
+    }
+
+    /// A param.sfo as a save's: the fields in order, each (key, format, value, room).
+    fn save_sfo(fields: &[(&str, u16, &[u8], u32)]) -> Vec<u8> {
+        let (mut index, mut keys, mut data) = (Vec::new(), Vec::new(), Vec::new());
+        for (k, fmt, v, max) in fields {
+            index.extend((keys.len() as u16).to_le_bytes());
+            index.extend(fmt.to_le_bytes());
+            index.extend((v.len() as u32).to_le_bytes());
+            index.extend(max.to_le_bytes());
+            index.extend((data.len() as u32).to_le_bytes());
+            keys.extend(k.as_bytes());
+            keys.push(0);
+            data.extend(*v);
+            data.resize(data.len() + *max as usize - v.len(), 0);
+        }
+        while keys.len() % 4 != 0 {
+            keys.push(0);
+        }
+        let key_at = 20 + index.len();
+        let mut out = b"\0PSF\x01\x01\0\0".to_vec();
+        out.extend((key_at as u32).to_le_bytes());
+        out.extend(((key_at + keys.len()) as u32).to_le_bytes());
+        out.extend((fields.len() as u32).to_le_bytes());
+        out.extend(index);
+        out.extend(keys);
+        out.extend(data);
+        out
+    }
+
+    /// The PARAMS of a save: the title id twice (0x2C and 0x3C), as a console writes it.
+    fn params(a: &str, b: &str) -> Vec<u8> {
+        let mut p = vec![0x5a; 1024];
+        for (at, t) in [(0x2c, a), (0x3c, b)] {
+            p[at..at + 16].fill(0);
+            p[at..at + t.len()].copy_from_slice(t.as_bytes());
+        }
+        p
+    }
+
+    #[test]
+    fn sfo_title_id_is_rewritten_everywhere() {
+        let old = save_sfo(&[("ACCOUNT_ID", 4, &[1, 2, 3, 4, 5, 6, 7, 8], 8), ("PARAMS", 4, &params("PPSA07642", "PPSA07642"), 1024),
+            ("SAVEDATA_DIRECTORY", 0x204, b"SAVEFILE0P\0", 32), ("TITLE_ID", 0x204, b"PPSA07642\0", 12)]);
+        let new = sfo_set_title_id(&old, "PPSA03396").unwrap();
+        assert_eq!(new.len(), old.len());
+        let f = sfo_fields(&new).unwrap();
+        assert_eq!(sfo_title_id(&f).as_deref(), Some("PPSA03396"));
+        assert_eq!(sfo_account_id(&f), Some(0x0807_0605_0403_0201));
+        assert_eq!(f[2], ("SAVEDATA_DIRECTORY".to_string(), SfoValue::Text("SAVEFILE0P".into())));
+        assert_eq!(f[1].1, SfoValue::Bytes(params("PPSA03396", "PPSA03396")));
+        // nothing else changes: the same bytes but the three ids
+        let diff = old.iter().zip(&new).filter(|(a, b)| a != b).count();
+        assert_eq!(diff, 3 * 4, "07642 → 03396 differs in four digits, three times");
+        assert!(!new.windows(9).any(|w| w == b"PPSA07642"));
+        // and back again gives the first file
+        assert_eq!(sfo_set_title_id(&new, "PPSA07642").unwrap(), old);
+    }
+
+    #[test]
+    fn sfo_title_id_edges() {
+        // a PARAMS copy that is not the save's title stays (only what names the old id is changed)
+        let odd = save_sfo(&[("PARAMS", 4, &params("PPSA07642", "CUSA00001"), 1024), ("TITLE_ID", 0x204, b"PPSA07642\0", 12)]);
+        let f = sfo_fields(&sfo_set_title_id(&odd, "PPSA03396").unwrap()).unwrap();
+        assert_eq!(f[0].1, SfoValue::Bytes(params("PPSA03396", "CUSA00001")));
+        // no PARAMS, or a short one: only the field
+        let bare = save_sfo(&[("PARAMS", 4, &[0; 16], 16), ("TITLE_ID", 0x204, b"CUSA00001\0", 12)]);
+        assert_eq!(sfo_title_id(&sfo_fields(&sfo_set_title_id(&bare, "CUSA00002").unwrap()).unwrap()).as_deref(), Some("CUSA00002"));
+        // a longer text before leaves no tail behind
+        let long = save_sfo(&[("TITLE_ID", 0x204, b"PPSA07642XY\0", 12)]);
+        let got = sfo_set_title_id(&long, "PPSA03396").unwrap();
+        assert_eq!(&got[got.len() - 12..], b"PPSA03396\0\0\0");
+        // refused: not a param.sfo, no TITLE_ID, no room for it, a bad id, a cut file
+        assert_eq!(sfo_set_title_id(b"nope", "PPSA03396"), None);
+        assert_eq!(sfo_set_title_id(&save_sfo(&[("ACCOUNT_ID", 4, &[0; 8], 8)]), "PPSA03396"), None);
+        assert_eq!(sfo_set_title_id(&save_sfo(&[("TITLE_ID", 0x204, b"PPSA0\0", 8)]), "PPSA03396"), None);
+        assert_eq!(sfo_set_title_id(&save_sfo(&[("TITLE_ID", 4, b"PPSA07642\0", 12)]), "PPSA03396"), None);
+        for bad in ["", "ppsa03396", "PPSA0339", "PPSA033967", "../../etc"] {
+            assert_eq!(sfo_set_title_id(&long, bad), None, "{bad}");
+        }
+        assert_eq!(sfo_set_title_id(&long[..long.len() - 4], "PPSA03396"), None);
+    }
+
+    #[test]
+    fn restore_into_another_game() {
+        let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
+        let exact = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap();
+        // only when asked for, only an open backup, only the same console family
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee", false), Err(RestoreRefusal::OtherGame));
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee", true), Ok(()));
+        assert_eq!(check_restore(&open, 0x1000_0001, "PPSA01326", "SAVEDATA01", "other", true), Ok(()));
+        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee", true), Err(RestoreRefusal::OtherGame));
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "CUSA01326", "sce_sdmemory", "c0ffee", true), Err(RestoreRefusal::OtherGame));
+        // asking for it changes nothing for the same game
+        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "c0ffee", true), Ok(()));
+        assert_eq!(check_restore(&exact, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee", true), Err(RestoreRefusal::OtherSlot));
+        let mut ps4 = sample(Kind::Decrypted);
+        ps4.title_id = "CUSA00001".into();
+        let ps4 = parse_manifest(&serde_json::to_vec(&manifest_json(&ps4)).unwrap()).unwrap();
+        assert_eq!(check_restore(&ps4, 0x11dc_f0c6, "CUSA00002", "sce_sdmemory", "c0ffee", true), Ok(()));
+        assert_eq!(check_restore(&ps4, 0x11dc_f0c6, "PPSA00002", "sce_sdmemory", "c0ffee", true), Err(RestoreRefusal::OtherGame));
+        // another game's slot is always "from another save"
+        assert!(is_transfer(&open, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee"));
+    }
+
+    #[test]
+    fn a_converted_backup() {
+        let mut m = sample(Kind::Encrypted);
+        m.title_id = "PPSA03396".into();
+        m.converted_from = Some("PPSA07642".into());
+        let v = manifest_json(&m);
+        assert_eq!(v["converted_from"], json!("PPSA07642"));
+        let read = parse_manifest(&serde_json::to_vec(&v).unwrap()).unwrap();
+        assert_eq!(read.converted_from.as_deref(), Some("PPSA07642"));
+        assert!(name_matches("PPSA03396_sce_sdmemory_11dcf0c6_20120116-220000_x.mpsave", &read));
+        // it is for another console: never into a save of this one, its own name's or the old one's
+        for t in ["PPSA03396", "PPSA07642"] {
+            for other in [false, true] {
+                assert_eq!(check_restore(&read, 0x11dc_f0c6, t, "sce_sdmemory", "c0ffee", other).unwrap_err().code(),
+                    if t == "PPSA03396" { "converted" } else { "other_game" }, "{t} {other}");
+            }
+        }
+        // a plain backup says nothing, and a bad id is no manifest
+        assert_eq!(manifest_json(&sample(Kind::Encrypted))["converted_from"], Value::Null);
+        assert_eq!(parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap().converted_from, None);
+        let mut bad = v.clone();
+        bad["converted_from"] = json!("../x");
+        assert!(parse_manifest(&serde_json::to_vec(&bad).unwrap()).is_err());
+    }
+
+    #[test]
+    fn convert_checks() {
+        assert_eq!(check_convert("PPSA07642", "PPSA03396"), Ok(()));
+        assert_eq!(check_convert("PPSA07642", "PPSA07642"), Err("same_game"));
+        assert_eq!(check_convert("PPSA07642", "CUSA03396"), Err("other_platform"));
+        assert_eq!(check_convert("CUSA00001", "CUSA00002"), Err("ps4"));
+        for bad in ["", "PPSA0339", "ppsa03396", "PPSA03396/.."] {
+            assert_eq!(check_convert("PPSA07642", bad), Err("bad_request"), "{bad}");
+        }
+        let row = DbRow { title_id: "PPSA07642".into(), game_title_id: "PPSA07642".into(), dir_name: "SAVEFILE0P".into(), blocks: 116, ..Default::default() };
+        let got = row.clone().with_title("PPSA03396");
+        assert_eq!((got.title_id.as_str(), got.game_title_id.as_str(), got.dir_name.as_str(), got.blocks), ("PPSA03396", "PPSA03396", "SAVEFILE0P", 116));
     }
 
     #[test]
     fn is_transfer_cases() {
         let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
-        assert!(!is_transfer(&open, 0x11dc_f0c6, "sce_sdmemory", "c0ffee"));
-        assert!(is_transfer(&open, 0x1000_0001, "sce_sdmemory", "c0ffee"));
-        assert!(is_transfer(&open, 0x11dc_f0c6, "SAVEDATA01", "c0ffee"));
-        assert!(is_transfer(&open, 0x11dc_f0c6, "sce_sdmemory", "other"));
+        assert!(!is_transfer(&open, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "c0ffee"));
+        assert!(is_transfer(&open, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee"));
+        assert!(is_transfer(&open, 0x11dc_f0c6, "PPSA01325", "SAVEDATA01", "c0ffee"));
+        assert!(is_transfer(&open, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other"));
     }
 
     #[test]
@@ -626,6 +873,7 @@ mod tests {
             maxpack: "1.5.0".into(),
             files: vec![],
             skipped: vec![],
+            converted_from: None,
         };
         let v = manifest_json(&m);
         for k in ["format", "kind", "title_id", "dir_name", "uid", "account_id", "db_row", "files", "created", "maxpack"] {

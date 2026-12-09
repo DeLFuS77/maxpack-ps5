@@ -560,6 +560,7 @@ fn saves_route(state: &State, head: &str, method: &str, path: &str, query: &str,
     match (method, path) {
         ("GET", "/api/saves") => json_reply(crate::saves::list()),
         ("POST", "/api/saves/backup") => json_reply(crate::saves::start(state, body)),
+        ("POST", "/api/saves/convert") => json_reply(crate::saves::convert(state, body)),
         ("POST", "/api/saves/cancel") => json_reply(crate::saves::cancel()),
         ("POST", "/api/saves/restore") => json_reply(crate::saves::restore(state, body)),
         ("POST", "/api/saves/upload/finish") => json_reply(crate::saves::upload_finish(body)),
