@@ -1343,6 +1343,12 @@ authid change needed on 13.60). savedata.db (`/system_data/savedata_prospero/<ui
 system keeps open) is read from a copy (with its `-wal` and `-shm`), opened read-only (`mp_saves_db_rows`). The list's
 copies go to `.work/list/` and a backup's to `.work/job/` (emptied by a guard on every way out), so a list never waits
 for a backup.
+- **The games' names** (`games` in the list, by title id: `{"name", "region"}`, each when known): a save's own titles
+  are the save's ("Saved data"), not its game's, so the list also says what the console shows for an installed game:
+  the name of `/user/appmeta/<TITLEID>/param.json` (a PS5 game) or of its `param.sfo` (`TITLE`, a PS4 one), and the
+  region its content id begins with (`EP` Europe, `UP` America, `JP`, `HP` Asia, `KP` Korea:
+  `maxpack_logic::saves::content_region`; a title id does not say it). Read at most every 30 s. A game that is not
+  installed has no entry.
 - **The list** (`GET /api/saves`): the users are the `/user/home/<8 hex>` dirs; each user's saves are savedata.db's rows
   merged with the images `savedata_prospero/<TITLEID>/sdimg_<dir>` (`maxpack_logic::saves::merge`): a row with no
   image is listed with no size (a broken slot, `is_broken`/`fake_broken` → `broken`), an image with no row is `orphan`,

@@ -347,18 +347,72 @@ fn backups() -> Vec<Value> {
     v
 }
 
+/// How long the games' names are kept before they are read again (a game installed or removed meanwhile).
+const TITLES_KEPT: Duration = Duration::from_secs(30);
+
+/// The game `id` as the console shows an installed one, `{"name", "region"}` (each when known): from a PS5 game's
+/// param.json or a PS4 game's param.sfo under /user/appmeta/<title id>; the region is its content id's
+/// (logic::content_region). None for a game that is not installed: a save says its own titles, not its game's.
+fn game_title(id: &str) -> Option<Value> {
+    if !crate::scan::valid_tid(id) {
+        return None;
+    }
+    let dir = Path::new("/user/appmeta").join(id);
+    let (mut name, mut content) = (None, None);
+    if let Ok(b) = fs::read(dir.join("param.json")) {
+        name = crate::scan::parse_param(&b).ok().map(|(_, name, _)| name).filter(|name| !name.trim().is_empty() && name != id);
+        content = serde_json::from_slice::<Value>(&b).ok().and_then(|v| v["contentId"].as_str().map(str::to_owned));
+    } else if let Some(fields) = fs::read(dir.join("param.sfo")).ok().and_then(|b| logic::sfo_fields(&b)) {
+        name = logic::sfo_title(&fields);
+        content = logic::sfo_content_id(&fields);
+    }
+    let region = content.as_deref().and_then(logic::content_region);
+    if name.is_none() && region.is_none() {
+        return None;
+    }
+    let mut v = serde_json::Map::new();
+    if let Some(name) = name {
+        v.insert("name".into(), json!(name));
+    }
+    if let Some(region) = region {
+        v.insert("region".into(), json!(region));
+    }
+    Some(Value::Object(v))
+}
+
+/// The games of these title ids, by title id (those the console has), read at most every TITLES_KEPT.
+fn game_titles(ids: &std::collections::BTreeSet<String>) -> Value {
+    type Kept = (std::time::Instant, std::collections::HashMap<String, Option<Value>>);
+    static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
+    let mut kept = KEPT.get_or_init(|| Mutex::new((std::time::Instant::now(), Default::default()))).lock().unwrap_or_else(|e| e.into_inner());
+    if kept.0.elapsed() > TITLES_KEPT {
+        *kept = (std::time::Instant::now(), Default::default());
+    }
+    let mut out = serde_json::Map::new();
+    for id in ids {
+        let name = kept.1.entry(id.clone()).or_insert_with(|| game_title(id));
+        if let Some(game) = name {
+            out.insert(id.clone(), game.clone());
+        }
+    }
+    Value::Object(out)
+}
+
 /// GET /api/saves.
 pub fn list() -> (u16, Value) {
     let _w = LIST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut out = Vec::new();
     let mut errors = Vec::new();
+    let mut ids = std::collections::BTreeSet::new();
     for uid in users() {
         let (rows, errs) = db_rows_each(uid, WORK_LIST);
         for e in errs {
             log!("saves: {e}");
             errors.push(e);
         }
-        out.push(json!({"uid": format!("{uid:08x}"), "saves": logic::merge(&rows, &images(uid))}));
+        let saves = logic::merge(&rows, &images(uid));
+        ids.extend(saves.iter().map(|s| s.title_id.clone()));
+        out.push(json!({"uid": format!("{uid:08x}"), "saves": saves}));
     }
     let drives: Vec<Value> = drives().into_iter().map(|(id, _)| json!(id)).collect();
     let mut v = json();
@@ -366,6 +420,8 @@ pub fn list() -> (u16, Value) {
     v["backups"] = json!(backups());
     v["drives"] = json!(drives);
     v["errors"] = json!(errors);
+    // the games' names and regions, for the lists that group the saves by game
+    v["games"] = game_titles(&ids);
     (200, v)
 }
 

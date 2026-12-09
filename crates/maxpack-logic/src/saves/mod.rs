@@ -319,6 +319,70 @@ pub fn sfo_account_id(fields: &[(String, SfoValue)]) -> Option<u64> {
     })
 }
 
+#[cfg(test)]
+mod title_tests {
+    use super::*;
+
+    #[test]
+    fn a_games_name_from_its_param_sfo() {
+        let text = |k: &str, v: &str| (k.to_owned(), SfoValue::Text(v.to_owned()));
+        assert_eq!(sfo_title(&[text("TITLE_ID", "CUSA11260"), text("TITLE", "A Game")]), Some("A Game".to_owned()));
+        // no name, a blank one, or a field of another kind: none
+        assert_eq!(sfo_title(&[text("TITLE_ID", "CUSA11260")]), None);
+        assert_eq!(sfo_title(&[text("TITLE", "  ")]), None);
+        assert_eq!(sfo_title(&[("TITLE".to_owned(), SfoValue::Int(3))]), None);
+    }
+
+    #[test]
+    fn a_games_region_from_its_content_id() {
+        // the two letters a content id begins with say where the game was published
+        for (id, want) in [("EP9000-PPSA07642_00-THELASTOFUSPART1", Some("EU")), ("UP9000-PPSA03396_00-THELASTOFUSPART1", Some("US")),
+            ("JP0082-CUSA11260_00-0000000000000000", Some("JP")), ("HP0102-PPSA01417_00-0000000000000000", Some("Asia")),
+            ("KP0700-PPSA01417_00-0000000000000000", Some("KR")),
+            // another publisher code, or what is no content id: none
+            ("IV0002-NPXS40093_00-0000000000000000", None), ("EP9000", None), ("", None), ("EPX000_PPSA07642", None), ("ep9000-PPSA07642_00-X", None)] {
+            assert_eq!(content_region(id), want, "{id}");
+        }
+        let text = |k: &str, v: &str| (k.to_owned(), SfoValue::Text(v.to_owned()));
+        assert_eq!(sfo_content_id(&[text("CONTENT_ID", "EP9000-CUSA11260_00-X")]), Some("EP9000-CUSA11260_00-X".to_owned()));
+        assert_eq!(sfo_content_id(&[text("TITLE", "A Game")]), None);
+    }
+}
+
+/// The game's name a param.sfo carries (`TITLE`, as a PS4 game's has it); None for none or a blank one.
+pub fn sfo_title(fields: &[(String, SfoValue)]) -> Option<String> {
+    fields.iter().find_map(|(k, v)| match v {
+        SfoValue::Text(t) if k == "TITLE" && !t.trim().is_empty() => Some(t.trim().to_owned()),
+        _ => None,
+    })
+}
+
+/// The content id a param.sfo carries (`CONTENT_ID`, as a PS4 game's has it).
+pub fn sfo_content_id(fields: &[(String, SfoValue)]) -> Option<String> {
+    fields.iter().find_map(|(k, v)| match v {
+        SfoValue::Text(t) if k == "CONTENT_ID" => Some(t.clone()),
+        _ => None,
+    })
+}
+
+/// Where a game was published, by the two letters its content id begins with (`EP9000-PPSA07642_00-...`: Europe):
+/// "EU", "US", "JP", "Asia" or "KR". None for another code or for what is no content id. A title id does not say it:
+/// the same game has another title id in each region, and a PS5 one is PPSA everywhere.
+pub fn content_region(content_id: &str) -> Option<&'static str> {
+    let b = content_id.as_bytes();
+    if b.len() < 7 || b[6] != b'-' || !b[2..6].iter().all(u8::is_ascii_alphanumeric) {
+        return None;
+    }
+    match &b[..2] {
+        b"EP" => Some("EU"),
+        b"UP" => Some("US"),
+        b"JP" => Some("JP"),
+        b"HP" => Some("Asia"),
+        b"KP" => Some("KR"),
+        _ => None,
+    }
+}
+
 /// The title id a param.sfo carries (`TITLE_ID`).
 pub fn sfo_title_id(fields: &[(String, SfoValue)]) -> Option<String> {
     fields.iter().find_map(|(k, v)| match v {
