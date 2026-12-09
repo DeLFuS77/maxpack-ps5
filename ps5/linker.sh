@@ -22,7 +22,7 @@ for lib in "${engine_libs[@]}"; do engine+=("$eng/lib$lib.a"); done
 # rustc passes -nodefaultlibs, so the SDK's native imports are named here. The link map lets
 # build.sh check that the engine is in maxpack.elf, which is stripped.
 exec "$PS5_PAYLOAD_SDK/bin/prospero-clang" "${args[@]}" \
-  "$obj/freebsd11.o" "$obj/syscalls.o" "$obj/entry.o" "$obj/compat.o" "$obj/usb.o" "$obj/appdb.o" "$obj/saves.o" "$obj/sqlite3.o" \
+  "$obj/freebsd11.o" "$obj/syscalls.o" "$obj/entry.o" "$obj/compat.o" "$obj/usb.o" "$obj/appdb.o" "$obj/saves.o" "$obj/transfer.o" "$obj/sqlite3.o" \
   "$obj/installer.o" "$obj/verify.o" "$obj/image.o" "${engine[@]}" "${wraps[@]}" \
   -Wl,--wrap=main -Wl,--wrap=fcntl -Wl,--wrap=cpuset_getaffinity -Wl,--error-limit=0 \
   -Wl,-Map=/work/target/ps5/maxpack.map \

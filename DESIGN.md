@@ -1240,9 +1240,15 @@ minute):
   version the ELF reports.
 
 ## Self copy and start on open (as Dump Forge)
-`ps5/build.sh` builds twice: stage 1, then stage 2 (`--features self-copy`, env `MAXPACK_SELF_ELF`) embedding
-stage 1. The pushed stage 2 saves stage 1 to `/data/maxpack/maxpack.elf` at start when the bytes differ
-(temp + fsync + rename; the last pushed wins). The tile opens the AppCache'd page; on the console's own browser
+`ps5/build.sh` builds once, with env `MAXPACK_BUILD_ID` (UTC time and 4 random bytes). The ELF keeps a marker
+(`MAXPACK-BUILD-ID <id>` and a NUL, `maxpack_logic::self_copy`); at start it looks in the loaders' folders
+(`/data/pldmgr/payloads/local/*/`, `.../repo/*/`, `/data/etaHEN/payloads/`, `/data/payloads/`) for a `.elf` of at most
+32 MiB holding the same marker, and copies it to `/data/maxpack/maxpack.elf` when the bytes differ (temp + fsync +
+rename; the last started build wins). An ELF sent over the network is not found there: the copy stays as it was,
+and the self-update writes the downloaded ELF there itself. Until 1.5.0 the build ran twice and the pushed ELF
+embedded the first (9.5 MB in all); on 13.60 with kstuff-ng 1.04, after a fake-PKG game was closed (The Last of Us
+Part I), loading that ELF hung the console every time, before MaxPack's first line, while the 4.8 MB ELF and small
+payloads loaded fine. The tile opens the AppCache'd page; on the console's own browser
 (127.0.0.1:8095) a failed `/api/state` makes it ask elfldr once per page load:
 `GET http://127.0.0.1:9021/data/maxpack/maxpack.elf?args=serve&pipe=0&n=<nonce>`, then it keeps polling.
 - Requests are capped at 16 KiB: head too large 431, head + Content-Length too large (or overflowing) 413,
@@ -1337,6 +1343,15 @@ authid change needed on 13.60). savedata.db (`/system_data/savedata_prospero/<ui
 system keeps open) is read from a copy (with its `-wal` and `-shm`), opened read-only (`mp_saves_db_rows`). The list's
 copies go to `.work/list/` and a backup's to `.work/job/` (emptied by a guard on every way out), so a list never waits
 for a backup.
+- **The games' names** (`games` in the list, by title id: `{"name", "region"}`, each when known): a save's own titles
+  are the save's ("Saved data"), not its game's, so the list also says what the console shows for an installed game:
+  the name of `/user/appmeta/<TITLEID>/param.json` (a PS5 game) or of its `param.sfo` (`TITLE`, a PS4 one), and the
+  region its content id begins with (`EP` Europe, `UP` America, `JP`, `HP` Asia, `KP` Korea:
+  `maxpack_logic::saves::content_region`; a title id does not say it). Read at most every 30 s. A game that is not
+  installed has no entry.
+- **A save's icon** (`GET /api/saves/icon?uid=&title_id=&dir=`): the PNG the system keeps of a save beside its images
+  (`savedata_prospero_meta/user/<TITLEID>/<dir>_icon0.png`, `savedata_meta` for a PS4 save), behind the same gate as
+  the list: what the lists show for a game that is no longer installed, which has no icon of its own. 404 for none.
 - **The list** (`GET /api/saves`): the users are the `/user/home/<8 hex>` dirs; each user's saves are savedata.db's rows
   merged with the images `savedata_prospero/<TITLEID>/sdimg_<dir>` (`maxpack_logic::saves::merge`): a row with no
   image is listed with no size (a broken slot, `is_broken`/`fake_broken` → `broken`), an image with no row is `orphan`,
@@ -1379,13 +1394,15 @@ for a backup.
   `skipped`), `meta/<dir>.sfo`, `meta/<dir>_icon0.png` and their `sce_bu_` twins when the system has them, and last
   `manifest.json`: `format` 1, `kind`, `title_id`, `dir_name`, `uid`, `account_id` (16 hex digits, from the row),
   `db_row`, `fw`, `console` (16 random bytes made once in `/data/maxpack/console-id`, never a serial), `created`,
-  `maxpack`, `files` `[{path, size, mode, uid, gid, sha256}]`, `skipped`.
+  `maxpack`, `files` `[{path, size, mode, uid, gid, sha256}]`, `skipped`, and `converted_from` (null but in a
+  converted backup, below).
 - **Download** (`GET /api/saves/file?drive=&name=`): a finished backup's name only (`is_backup_name`), streamed with
   `Content-Length` and `Content-Disposition` (`Reply.file`), for MaxPack on the PC (it sends the pairing code). The page
   has no download link: the console's browser keeps no files and a PC's browser cannot send the code.
 - **Restore** (`POST /api/saves/restore {"drive","name","uid","title_id","dir"}`; `drive` may also be `auto`;
   `uid`, `title_id`, `dir` are the target slot the page chose; `check_restore` on the manifest, not the file name):
-  always the same game (409 `other_game`); an exact backup only to its own slot (409 `other_slot`); an open one to
+  the same game (409 `other_game`) unless the request says `"other_game": true` (a region change, below); an exact
+  backup only to its own slot (409 `other_slot`), never a converted one (409 `converted`); an open one to
   any save of that game of any user. The target is never a `sce_bu_` spare and must exist (404 `no_slot`: play and
   save once with that user; no slot or savedata.db row is ever made). **Moving a save to another user or account
   (re-signing)** is this: an open backup's files go into the target slot's own image, whose `sce_sys/param.sfo`
@@ -1414,6 +1431,31 @@ for a backup.
   spare `sdimg_sce_bu_<dir>` are never touched. At start `saves::init` deletes a `.sdimg_*.maxpack-new` a restore cut
   short left (the only name ever deleted in a user's savedata). `last` adds `auto`, the automatic backup's name, the
   target `uid`, and `transfer` (the backup came from another user's or save's slot: `is_transfer`).
+- **Another region's game (a change of title id)**: the same game sold in another region has another title id
+  (`PPSA`/`CUSA` and five digits), and its saves are another game's to the system. Nothing in a save's seal depends
+  on the title id (the sealed key is the console's and the account's); the id is in the save's `sce_sys/param.sfo`
+  (`TITLE_ID`, and twice inside `PARAMS`, at 0x2C and 0x3C: Apollo Save Tool's `title_id_1`/`title_id_2`), in the
+  folder the image is in and in its savedata.db row. A game may still refuse a save of another region when it keeps
+  the region inside its own files. Two ways, neither of which makes a slot or writes savedata.db:
+  - **Into a save of the other game on this console** (PS5 and PS4): a restore with `"other_game": true` takes an
+    open backup into a save of another title of the same console family (`check_restore`). The target's own image
+    keeps its `param.sfo` (its title id), its `keystone` (the game's own), its folder and its row, so the files become
+    that game's save; everything else is the restore above (the automatic backup first, the slot must exist: play
+    the other game and save once). Without the flag it is `other_game` as ever, so nothing changes game by mistake.
+  - **A converted backup, for another console** (`POST /api/saves/convert {"uid","title_id","dir","new_title_id",
+    "drive"}`; PS5 saves only): an exact backup whose image says the new title id, for a console that has the other
+    region's game but this one does not. It is the backup job with one more step: the work copy of the image
+    (never the slot) is mounted, its `sce_sys/param.sfo` rewritten in place (`maxpack_logic::saves::sfo_set_title_id`:
+    the three ids found through the index, the same size, no other byte; refused for a file that is not as a console
+    writes it: a `TITLE_ID` that is no title id, one named twice, or one whose room runs into another field), written
+    only as a plain file inside the image (no link followed), unmounted, mounted again and read back.
+    The file's name, the manifest's `title_id` and `db_row` say the new id, `converted_from` the old one, and the
+    system's own `meta/*.sfo` (which says the old id) is left out. Refused (400): `same_game`, `other_platform` (PS5
+    to PS4 or back, or an id that is not `PPSA`), `ps4`, `bad_request`. `last` adds `as_title_id`. MaxPack on the PC sends it to the other console
+    under the new title (its transfer names the folder and the row by the manifest's title, and sends together
+    only the backups converted from the same game, never with that title's own saves). It never restores
+    here (`converted`): its image has the old game's `keystone`, and whether the other region's game takes that is
+    not known (not tried on a console yet).
 - **Upload** (MaxPack on the PC, a backup of its own or someone else's): `PUT /api/saves/upload?name=<n>&offset=<o>`
   streams its body (at most `UPLOAD_PIECE`, 64 MiB; `web.rs::streams`, as `/api/receive/data`) into
   `/data/maxpack/saves/<n>.part` at `offset`, which is 0 (start again) or the size so far (409 `bad_offset`,
@@ -1536,6 +1578,26 @@ full verify by `maxpack.sums`, a mount and a restart of the payload keep it), an
 result keeps the SHA-256 that was sent, not the one found; a file copied again (another size or mtime) is a new file
 that no longer has it and falls back to `maxpack.sums`. It is not shown in `/api/state`. `/api/state` `games[].verified`
 is set for an image game too (looked up by the image file).
+
+## Transfer to another console (`src/transfer.rs`, `ps5/transfer.c`, `maxpack_logic::transfer`)
+A save (one backed up or edited here, cheats and all) can be sent to a retail PS5 without a jailbreak, over the retail
+console's own "Data Transfer" feature (Settings > System > System Software > Data Transfer). The MaxPack PC app poses
+as the source console and sends the saves; this jailbroken console only helps over the network, so no save ever leaves
+without passing through the owner's own hardware. The protocol was learned from earthonion's GarlicTransfer
+(garlic-worker, GPL-3.0): MaxPack's code is its own, written from the interoperability facts (ports, buffer layouts,
+ioctl numbers), with no code copied. Nothing is linked from it, so it is not in `THIRD_PARTY_NOTICES`; it is credited
+here and in the source.
+
+It is built in stages. **Stage 1 (here): the session keys.** Each TCP channel of Data Transfer opens with a 64-byte
+exchange (16 random bytes per side) and is keyed with a pair the console's `/dev/ncdt` device derives; a PC cannot
+derive it alone. `POST /api/transfer/derive?in=<64 hex>` (the two 16-byte handshake values, client then server) runs
+`ioctl 0xC04C4E03` on `/dev/ncdt` (`mp_transfer_derive`) with the credentials of `SceShellCore` (the process Sony's own
+Data Transfer runs as: `mp_transfer_shellcore_pid` finds it with `sysctl KERN_PROC`, and its authid, caps and attrs are
+borrowed and put back right after). The 40-byte result (key1 16, key2 16, nonce1 4, nonce2 4) comes back as hex, with a
+diagnosis (the pid, the device fd, the ioctl's result and errno, the status word). `GET /api/transfer/shellcore` returns
+just the pid. Both share `saves_route`'s gate (the console's own browser, or the PC behind the receive switch, pairing
+code and lockout): a save is personal and never open to the network. Later stages add exporting a save to the portable
+transfer format and the PC side that poses as the source console.
 
 ## Receive from the PC (`src/receive.rs`, `maxpack_logic::receive`)
 MaxPack on the PC sends a `.p5z` or an image (`.exfat`, `.ffpkg`, `.ffpfs`, `.ffpfsc`) with `maxpack send <game.p5z|game.exfat|game.ffpkg|game.ffpfs|game.ffpfsc> <ps5-ip> --code <6 digits> [--drive <id>]`.
@@ -1913,7 +1975,7 @@ an extra one, changes a `{placeholder}` or keeps the English text.
 ## Build and check
 - Fast check on the host, no Docker: `cargo check --workspace --locked --target x86_64-unknown-freebsd`, with
   0 errors and 0 warnings (CI sets `RUSTFLAGS=-Dwarnings`).
-- Payload: `ps5/build.sh` (Docker, two stages: stage 1 is the saved copy, stage 2 embeds it) ->
+- Payload: `ps5/build.sh` (Docker, one build; the self copy is found by its marker, above) ->
   `target/ps5/maxpack.elf`. A link error like `undefined symbol: X@FBSD_1.0` means the PS5 libc lacks that
   versioned symbol: add an adapter in `ps5/compat.c` (see `statfs`, `getmntinfo`).
 - The payload crate builds only for the PS5/FreeBSD target, so it has no `cargo test`. Pure logic goes in

@@ -228,12 +228,21 @@ pub enum PortTaken {
 /// retrying for 5 s. Err: the port stays taken, so this copy must not run.
 pub fn take_port() -> Result<TcpListener, PortTaken> {
     if let Ok(l) = TcpListener::bind(("0.0.0.0", PORT)) {
+        crate::sys::log_line_synced(&format!("start: port {PORT} was free"));
         return Ok(l);
     }
+    crate::sys::log_line_synced(&format!("start: port {PORT} taken; asking the running copy to quit"));
     let mut building = false;
-    for _ in 0..20 {
-        // Asked again each try: the older copy refuses while a scan pass (a build) runs.
-        if let Ok(mut s) = TcpStream::connect(("127.0.0.1", PORT)) {
+    let local = std::net::SocketAddr::from(([127, 0, 0, 1], PORT));
+    for i in 0..20 {
+        // Asked again each try: the older copy refuses while a scan pass (a build) runs. A bounded
+        // connect: an older copy that no longer accepts must not hold this start forever.
+        let conn = TcpStream::connect_timeout(&local, Duration::from_secs(1));
+        if i == 0 {
+            crate::sys::log_line_synced(&format!("start: connect to the running copy: {}",
+                conn.as_ref().map(|_| "ok".to_string()).unwrap_or_else(|e| e.to_string())));
+        }
+        if let Ok(mut s) = conn {
             // Its answer (Connection: close) says why it stays. It answers at once: a short wait.
             let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
             if s.write_all(b"POST /api/quit HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n").is_ok() {
@@ -244,9 +253,11 @@ pub fn take_port() -> Result<TcpListener, PortTaken> {
         }
         std::thread::sleep(Duration::from_millis(250));
         if let Ok(l) = TcpListener::bind(("0.0.0.0", PORT)) {
+            crate::sys::log_line_synced(&format!("start: port {PORT} handed over after {} tries", i + 1));
             return Ok(l);
         }
     }
+    crate::sys::log_line_synced(&format!("start: port {PORT} still taken after 20 tries (building: {building})"));
     Err(if building { PortTaken::Building } else { PortTaken::Busy })
 }
 
@@ -560,14 +571,23 @@ fn saves_route(state: &State, head: &str, method: &str, path: &str, query: &str,
     match (method, path) {
         ("GET", "/api/saves") => json_reply(crate::saves::list()),
         ("POST", "/api/saves/backup") => json_reply(crate::saves::start(state, body)),
+        ("POST", "/api/saves/convert") => json_reply(crate::saves::convert(state, body)),
         ("POST", "/api/saves/cancel") => json_reply(crate::saves::cancel()),
         ("POST", "/api/saves/restore") => json_reply(crate::saves::restore(state, body)),
         ("POST", "/api/saves/upload/finish") => json_reply(crate::saves::upload_finish(body)),
         ("GET", "/api/saves/probe") => json_reply(crate::saves::probe(query)),
+        ("GET", "/api/saves/icon") => match crate::saves::icon(query).and_then(|(p, _)| std::fs::read(&p)
+            .map_err(|e| (404, serde_json::json!({"ok": false, "code": "not_found", "detail": e.to_string()})))) {
+            Ok(png) => reply(200, "image/png", png),
+            Err(r) => json_reply(r),
+        },
         ("GET", "/api/saves/file") => match crate::saves::file(query) {
             Ok((p, len, name)) => Reply { file: Some((p, len, name)), ..reply(200, "application/zip", "") },
             Err(r) => json_reply(r),
         },
+        // Transfer to another console (src/transfer.rs; DESIGN.md "Transfer to another console"): same gate as a save.
+        ("POST", "/api/transfer/derive") => json_reply(crate::transfer::derive(query)),
+        ("GET", "/api/transfer/shellcore") => json_reply(crate::transfer::shellcore()),
         _ => json_reply((404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"}))),
     }
 }
@@ -609,7 +629,7 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
         // The PC's routes to send a .p5z here (also in installer-only mode: they mount nothing).
         (_, p) if p.starts_with("/api/receive/") => receive_route(state, head, method, path, query, body, peer),
         // Save backups (src/saves.rs; also in installer-only mode: they mount only a copy of a save).
-        (_, p) if p == "/api/saves" || p.starts_with("/api/saves/") => saves_route(state, head, method, path, query, body, loopback, peer),
+        (_, p) if p == "/api/saves" || p.starts_with("/api/saves/") || p.starts_with("/api/transfer/") => saves_route(state, head, method, path, query, body, loopback, peer),
         // Install's "Copy the .p5z" (src/copy.rs; also in installer-only mode: a copy mounts nothing).
         ("POST", "/api/copy/start") => {
             let (status, v) = crate::copy::start(state, body);
@@ -684,7 +704,7 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
                 std::mem::forget(work);
             }
             let toast = user && state.settings.lock().unwrap().notify;
-            log!("{}", if user { "shut down from the web UI" } else { "quit requested by a newer copy" });
+            crate::sys::log_line_synced(if user { "shut down from the web UI" } else { "quit requested by a newer copy" });
             std::thread::spawn(move || {
                 if toast {
                     sys::notify(crate::i18n::stopped(crate::i18n::lang()));
