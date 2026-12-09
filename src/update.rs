@@ -123,5 +123,10 @@ fn download_and_send(o: &Offer, paused: &dyn Fn() -> bool, installer_idle: &dyn 
     let _ = s.set_write_timeout(Some(Duration::from_secs(30)));
     s.write_all(&elf)
         .and_then(|()| s.shutdown(Shutdown::Write))
-        .map_err(|e| Fail::Send(format!("{} bytes to {addr}: {e}", elf.len())))
+        .map_err(|e| Fail::Send(format!("{} bytes to {addr}: {e}", elf.len())))?;
+    // The new copy was sent over the network, so it cannot find its own file: the tile's copy is written here.
+    if let Err(e) = crate::write_self_copy(&elf) {
+        log!("update: save {}: {e}", crate::SELF_COPY);
+    }
+    Ok(())
 }

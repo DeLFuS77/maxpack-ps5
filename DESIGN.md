@@ -1240,9 +1240,15 @@ minute):
   version the ELF reports.
 
 ## Self copy and start on open (as Dump Forge)
-`ps5/build.sh` builds twice: stage 1, then stage 2 (`--features self-copy`, env `MAXPACK_SELF_ELF`) embedding
-stage 1. The pushed stage 2 saves stage 1 to `/data/maxpack/maxpack.elf` at start when the bytes differ
-(temp + fsync + rename; the last pushed wins). The tile opens the AppCache'd page; on the console's own browser
+`ps5/build.sh` builds once, with env `MAXPACK_BUILD_ID` (UTC time and 4 random bytes). The ELF keeps a marker
+(`MAXPACK-BUILD-ID <id>` and a NUL, `maxpack_logic::self_copy`); at start it looks in the loaders' folders
+(`/data/pldmgr/payloads/local/*/`, `.../repo/*/`, `/data/etaHEN/payloads/`, `/data/payloads/`) for a `.elf` of at most
+32 MiB holding the same marker, and copies it to `/data/maxpack/maxpack.elf` when the bytes differ (temp + fsync +
+rename; the last started build wins). An ELF sent over the network is not found there: the copy stays as it was,
+and the self-update writes the downloaded ELF there itself. Until 1.5.0 the build ran twice and the pushed ELF
+embedded the first (9.5 MB in all); on 13.60 with kstuff-ng 1.04, after a fake-PKG game was closed (The Last of Us
+Part I), loading that ELF hung the console every time, before MaxPack's first line, while the 4.8 MB ELF and small
+payloads loaded fine. The tile opens the AppCache'd page; on the console's own browser
 (127.0.0.1:8095) a failed `/api/state` makes it ask elfldr once per page load:
 `GET http://127.0.0.1:9021/data/maxpack/maxpack.elf?args=serve&pipe=0&n=<nonce>`, then it keeps polling.
 - Requests are capped at 16 KiB: head too large 431, head + Content-Length too large (or overflowing) 413,
@@ -1960,7 +1966,7 @@ an extra one, changes a `{placeholder}` or keeps the English text.
 ## Build and check
 - Fast check on the host, no Docker: `cargo check --workspace --locked --target x86_64-unknown-freebsd`, with
   0 errors and 0 warnings (CI sets `RUSTFLAGS=-Dwarnings`).
-- Payload: `ps5/build.sh` (Docker, two stages: stage 1 is the saved copy, stage 2 embeds it) ->
+- Payload: `ps5/build.sh` (Docker, one build; the self copy is found by its marker, above) ->
   `target/ps5/maxpack.elf`. A link error like `undefined symbol: X@FBSD_1.0` means the PS5 libc lacks that
   versioned symbol: add an adapter in `ps5/compat.c` (see `statfs`, `getmntinfo`).
 - The payload crate builds only for the PS5/FreeBSD target, so it has no `cargo test`. Pure logic goes in
