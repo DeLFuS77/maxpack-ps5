@@ -25,6 +25,7 @@ pub mod recommended;
 pub mod report;
 pub mod roots;
 pub mod sandbox;
+pub mod self_copy;
 pub mod saves;
 pub mod sha256;
 pub mod sony;

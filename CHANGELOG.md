@@ -5,6 +5,11 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- **Starting MaxPack after playing a game installed from a `.pkg` no longer hangs the console.** On firmware 13.60 with kstuff-ng 1.04, opening MaxPack from the payload manager after closing such a game (The Last of Us Part I) froze the console before MaxPack started. The ELF is now half the size (it no longer carries a second copy of itself for the home-screen tile; it finds its own file in the payload manager's folder instead), and that size loads fine after the same game. A MaxPack sent from a PC keeps the tile's previous copy until one is started from a payload folder or updated from the page.
+- The lines that say how far a start got, and the kernel log of the Debug setting, are written to the drive at once, so they survive a console that hangs or restarts right after.
+
 ## 1.5.0 - 2026-12-07
 
 Tried on a console (firmware 13.60): the new page, a `.p5z` moved from an M.2 drive to the internal SSD, and a `.pkg` that MaxPack had registered, installed over it from Package Installer onto an M.2 drive: MaxPack stepped aside and took back its mount, and the installed game started. Not tried on a console yet: installing several games from the queue, Cancel, a copy that keeps its original or goes to a USB drive, and an install that starts while MaxPack is still preparing the same game.

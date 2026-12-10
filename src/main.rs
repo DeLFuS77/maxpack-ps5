@@ -554,7 +554,8 @@ fn klog_capture() {
             written = 0;
         }
         if let Some(f) = out.as_mut() {
-            let _ = f.write_all(&buf[..n]);
+            // Synced: the kernel's last words before a hang or a reboot are the point of debug.
+            let _ = f.write_all(&buf[..n]).and_then(|()| f.sync_data());
         }
         written += n;
     }
@@ -562,25 +563,91 @@ fn klog_capture() {
 
 /// The ELF the tile's page asks elfldr to start (ui.html `ELF`), as Dump Forge saves itself.
 pub const SELF_COPY: &str = "/data/maxpack/maxpack.elf";
-/// Stage 1 of ps5/build.sh, embedded only in the pushed (stage 2) ELF; the saved copy has none.
-#[cfg(feature = "self-copy")]
-const SELF_ELF: &[u8] = include_bytes!(env!("MAXPACK_SELF_ELF"));
-#[cfg(not(feature = "self-copy"))]
-const SELF_ELF: &[u8] = &[];
+/// This build's id (ps5/build.sh exports MAXPACK_BUILD_ID; "dev" for any other build).
+const BUILD_ID: &str = match option_env!("MAXPACK_BUILD_ID") {
+    Some(s) => s,
+    None => "dev",
+};
+/// maxpack_logic::self_copy's marker, kept in the ELF: a payload file holding it is this build.
+static BUILD_MARK: [u8; 64] = build_mark();
 
-/// Saves SELF_ELF to SELF_COPY unless it is there already: temp file, fsync, rename.
-/// ponytail: the last pushed ELF wins, no version order (Dump Forge keeps the newer one).
-fn save_self_copy() {
-    if SELF_ELF.is_empty() || std::fs::read(SELF_COPY).is_ok_and(|b| b == SELF_ELF) {
-        return;
+const fn build_mark() -> [u8; 64] {
+    let (p, id) = (maxpack_logic::self_copy::MARKER_PREFIX, BUILD_ID.as_bytes());
+    assert!(p.len() + id.len() < 64, "MAXPACK_BUILD_ID too long");
+    let mut out = [0u8; 64];
+    let mut i = 0;
+    while i < p.len() {
+        out[i] = p[i];
+        i += 1;
     }
+    let mut j = 0;
+    while j < id.len() {
+        out[i + j] = id[j];
+        j += 1;
+    }
+    out
+}
+
+/// Where payload loaders keep their ELFs: ps5-payload-manager has one folder per payload, the others the files.
+const PAYLOAD_DIRS: &[&str] = &["/data/pldmgr/payloads/local", "/data/pldmgr/payloads/repo", "/data/etaHEN/payloads", "/data/payloads"];
+
+/// This build's ELF in a loader's folder, found by its marker (maxpack_logic::self_copy).
+fn find_own_elf() -> Option<(PathBuf, Vec<u8>)> {
+    use maxpack_logic::self_copy::{candidate, contains, marker};
+    let needle = marker(BUILD_ID);
+    // Read here, so the linker keeps BUILD_MARK (its bytes hold `needle`).
+    if !contains(std::hint::black_box(&BUILD_MARK), &needle) {
+        log!("self copy: the build mark is not this build's ({BUILD_ID})");
+        return None;
+    }
+    for root in PAYLOAD_DIRS {
+        let Ok(entries) = std::fs::read_dir(root) else { continue };
+        for e in entries.flatten() {
+            let p = e.path();
+            let files: Vec<PathBuf> = if p.is_dir() {
+                std::fs::read_dir(&p).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default()
+            } else {
+                vec![p]
+            };
+            for f in files {
+                let (Some(name), Ok(m)) = (f.file_name().and_then(|n| n.to_str()), std::fs::metadata(&f)) else { continue };
+                if !m.is_file() || !candidate(name, m.len()) {
+                    continue;
+                }
+                if let Ok(b) = std::fs::read(&f) {
+                    if contains(&b, &needle) {
+                        return Some((f, b));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Writes `elf` to SELF_COPY: temp file, fsync, rename.
+pub(crate) fn write_self_copy(elf: &[u8]) -> std::io::Result<()> {
     let tmp = format!("{SELF_COPY}.tmp");
-    let r = std::fs::File::create(&tmp)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, SELF_ELF).and_then(|()| f.sync_all()))
-        .and_then(|()| std::fs::rename(&tmp, SELF_COPY));
-    match r {
-        Ok(()) => log!("saved {SELF_COPY} ({} bytes): the tile starts it", SELF_ELF.len()),
-        Err(e) => log!("save {SELF_COPY}: {e}"),
+    std::fs::File::create(&tmp)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, elf).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&tmp, SELF_COPY))
+}
+
+/// Copies this build's ELF from a loader's folder to SELF_COPY when the bytes differ. One ELF is built (no
+/// second copy embedded: a 9.5 MB ELF hung elfldr after a fake-PKG game, maxpack_logic::self_copy).
+/// ponytail: the last started build found wins, no version order; one sent over the network is not found
+/// (the self-update writes its own, update::download_and_send).
+fn save_self_copy() {
+    use maxpack_logic::self_copy::{plan, Plan};
+    let found = find_own_elf();
+    let current = std::fs::read(SELF_COPY).ok();
+    match (plan(found.as_ref().map(|(_, b)| b.as_slice()), current.as_deref()), found) {
+        (Plan::Write, Some((from, elf))) => match write_self_copy(&elf) {
+            Ok(()) => log!("saved {SELF_COPY} from {} ({} bytes): the tile starts it", from.display(), elf.len()),
+            Err(e) => log!("save {SELF_COPY}: {e}"),
+        },
+        (Plan::NotFound, _) => log!("self copy: build {BUILD_ID} is in no payload folder; {SELF_COPY} stays as it is"),
+        _ => {}
     }
 }
 
@@ -1103,6 +1170,8 @@ fn main() {
     }
     let s = config::load();
     sys::LOG_FILE.store(s.log, Ordering::Relaxed);
+    // Synced: after a hang on relaunch, this line says whether this copy ran at all.
+    sys::log_line_synced(&format!("start: pid {}, config read", std::process::id()));
     let listener = match web::take_port() {
         Ok(l) => l,
         Err(web::PortTaken::Building) => {
