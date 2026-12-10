@@ -560,6 +560,15 @@ main > section:not([hidden]) { -webkit-animation: view-in 0.35s ease-out; animat
 .ch-sw { flex: none; min-width: 9rem; }
 .ch-sw[aria-pressed="true"] { background: var(--ok); color: #06140f; }
 .ch-credit { font-size: 0.8rem; color: var(--muted); margin: 0.4rem 0.2rem 1.2rem; }
+.fd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0 1rem 0.9rem; }
+.fd-row input[type=text] { width: 7rem; }
+.fd-row input.fd-name { width: 12rem; }
+.fd-link { background: none; border: none; padding: 0 1rem 0.9rem; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.fd-track { flex: 1 1 12rem; height: 0.7rem; border-radius: 0.35rem; background: var(--line); overflow: hidden; }
+.fd-fill { height: 100%; width: 0; background: var(--accent); }
+.fd-place { border-top: 1px solid var(--line); }
+.fd-adv { padding: 0 1rem 0.9rem; font-size: 0.85rem; color: var(--muted); }
+.fd-adv code { font-size: 0.85rem; }
 .inst h3, .images h3 { margin: 1.8rem 0 0.8rem; font-size: 1.05rem; font-weight: 700; color: var(--fg); }
 .inst-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 1.8rem 0 0.8rem; }
 .inst-bar h3 { margin: 0; }
@@ -1258,6 +1267,37 @@ button.inst-item { position: relative; }
       <button type="button" id="ch-fetch" data-i18n="cheatsFetch">Download cheats</button>
       <button type="button" id="ch-refresh" data-i18n="cheatsRefresh">Refresh</button>
     </div>
+    <!-- The value finder (src/finder.rs): GET /api/cheats/finder says the step; the page asks for a number or how it
+         changed, shows the places once few are left, and hides addresses under Advanced options. -->
+    <div class="card2 sv-list" id="fd">
+      <div class="sv-item"><div class="sv-main">
+        <div class="sv-name" data-i18n="fdTitle">Find a number in the game</div>
+        <div class="sv-meta" id="fd-say"></div>
+      </div></div>
+      <div class="fd-row" id="fd-busy" hidden>
+        <div class="fd-track"><div class="fd-fill" id="fd-fill"></div></div>
+        <span id="fd-pct"></span>
+        <button type="button" id="fd-cancel" data-i18n="fdCancel">Cancel</button>
+      </div>
+      <div class="fd-row" id="fd-ask" hidden>
+        <input type="text" id="fd-num" inputmode="decimal" autocomplete="off" aria-labelledby="fd-say">
+        <button type="button" id="fd-go" data-i18n="fdSearch">Search</button>
+      </div>
+      <div class="fd-row" id="fd-rel" hidden>
+        <button type="button" data-step="down" data-i18n="fdDown">It went down</button>
+        <button type="button" data-step="up" data-i18n="fdUp">It went up</button>
+        <button type="button" data-step="same" data-i18n="fdSame">It's the same</button>
+      </div>
+      <button type="button" class="fd-link" id="fd-nonum" data-i18n="fdNoNumber" hidden>I don't see it as a number</button>
+      <div id="fd-places"></div>
+      <div class="fd-row" id="fd-end" hidden>
+        <button type="button" id="fd-reset" data-i18n="fdReset">Start again</button>
+      </div>
+      <details class="fd-adv" id="fd-adv" hidden>
+        <summary data-i18n="fdAdvanced">Advanced options</summary>
+        <div id="fd-advlist"></div>
+      </details>
+    </div>
     <div id="ch-files"></div>
     <h3 class="sv-h" id="ch-others-h" data-i18n="cheatsOthers" hidden>Cheat files for other games or versions</h3>
     <div class="card2 sv-list" id="ch-others" hidden></div>
@@ -1847,6 +1887,44 @@ var MSG = {
     cheatsErr_bad_code: "Cheats are private: open this page on the console.",
     cheatsErr_other: "Something went wrong: {detail}",
     cheatsErr_net: "MaxPack did not answer.",
+    fdTitle: "Find a number in the game",
+    fdStart: "Type the number you see on screen now, for example your bullets.",
+    fdSearch: "Search",
+    fdNoNumber: "I don't see it as a number (a health bar)",
+    fdNoGame: "Start a game to search in it.",
+    fdBusy: "Searching the game… This can take a while. Don't close the game.",
+    fdCancel: "Cancel",
+    fdSnap: "Done. Go back to the game, make it change (take a hit, say), then say what happened. If you see the number, type it.",
+    fdMany: "{n} places hold it. Go back to the game, make it change (fire once, say) and type the new number.",
+    fdNext: "Continue",
+    fdDown: "It went down",
+    fdUp: "It went up",
+    fdSame: "It's the same",
+    fdFew: "{n} places left. Make it change once more to narrow it down, or try them below.",
+    fdFound: "Found it",
+    fdNone: "No place is left. The game may keep that number another way: start again.",
+    fdOption: "Option {i} · now {v}",
+    fdSet: "Set",
+    fdFreeze: "Freeze",
+    fdUnfreeze: "Unfreeze",
+    fdFrozen: "Frozen: the game keeps this number until you unfreeze it or close the game.",
+    fdSave: "Save as cheat",
+    fdName: "Cheat name",
+    fdDefaultName: "My cheat",
+    fdSaved: "Saved as a cheat: it is in the list below.",
+    fdMoves: "This number moves every time the game starts: you can set it now, but not save it.",
+    fdReset: "Start again",
+    fdAdvanced: "Advanced options",
+    fdErr_too_many: "Too many places hold that number. Make it change first and search for the new one, or use a less common number.",
+    fdErr_too_big: "The game uses too much memory to copy. Search with a number instead.",
+    fdErr_busy: "A search is already running.",
+    fdErr_no_search: "Start a search first.",
+    fdErr_not_stable: "This number moves every time the game starts: you can set it now, but not save it.",
+    fdErr_bad_value: "That number does not fit in this place.",
+    fdErr_write_failed: "The game did not take the number.",
+    fdErr_no_memory: "The game's memory could not be read.",
+    fdErr_cancelled: "Search cancelled.",
+    fdTypeNumber: "Type a number first.",
     savesTitle: "Saved games",
     savesHint: "Make a backup of a save (it goes back as it is, to this console and this user) or a copy for another user (its files: to give it to another user or console, or to edit it).",
     savesUser: "User",
@@ -2324,6 +2402,44 @@ var MSG = {
     cheatsErr_bad_code: "Читы закрыты: откройте эту страницу на консоли.",
     cheatsErr_other: "Что-то пошло не так: {detail}",
     cheatsErr_net: "MaxPack не ответил.",
+    fdTitle: "Найти число в игре",
+    fdStart: "Введите число, которое сейчас видите на экране, например количество патронов.",
+    fdSearch: "Искать",
+    fdNoNumber: "Я не вижу его как число (полоса здоровья)",
+    fdNoGame: "Запустите игру, чтобы искать в ней.",
+    fdBusy: "Ищем в игре… Это может занять время. Не закрывайте игру.",
+    fdCancel: "Отмена",
+    fdSnap: "Готово. Вернитесь в игру, сделайте так, чтобы значение изменилось (например, получите удар), и скажите, что произошло. Если видите число, введите его.",
+    fdMany: "Это число есть в {n} местах. Вернитесь в игру, измените его (например, выстрелите один раз) и введите новое число.",
+    fdNext: "Дальше",
+    fdDown: "Уменьшилось",
+    fdUp: "Увеличилось",
+    fdSame: "Не изменилось",
+    fdFew: "Осталось мест: {n}. Измените значение ещё раз, чтобы сузить поиск, или попробуйте их ниже.",
+    fdFound: "Нашли",
+    fdNone: "Мест не осталось. Возможно, игра хранит это число иначе: начните заново.",
+    fdOption: "Вариант {i} · сейчас {v}",
+    fdSet: "Задать",
+    fdFreeze: "Заморозить",
+    fdUnfreeze: "Разморозить",
+    fdFrozen: "Заморожено: игра держит это число, пока вы его не разморозите или не закроете игру.",
+    fdSave: "Сохранить как чит",
+    fdName: "Название чита",
+    fdDefaultName: "Мой чит",
+    fdSaved: "Сохранено как чит: он в списке ниже.",
+    fdMoves: "Это число меняет место при каждом запуске игры: его можно задать сейчас, но не сохранить.",
+    fdReset: "Начать заново",
+    fdAdvanced: "Дополнительно",
+    fdErr_too_many: "Это число есть в слишком многих местах. Сначала измените его и ищите новое, или возьмите менее частое число.",
+    fdErr_too_big: "Игра использует слишком много памяти, чтобы её скопировать. Ищите по числу.",
+    fdErr_busy: "Поиск уже идёт.",
+    fdErr_no_search: "Сначала начните поиск.",
+    fdErr_not_stable: "Это число меняет место при каждом запуске игры: его можно задать сейчас, но не сохранить.",
+    fdErr_bad_value: "Это число не помещается в это место.",
+    fdErr_write_failed: "Игра не приняла число.",
+    fdErr_no_memory: "Не удалось прочитать память игры.",
+    fdErr_cancelled: "Поиск отменён.",
+    fdTypeNumber: "Сначала введите число.",
     savesTitle: "Сохранённые игры",
     savesHint: "Сделайте резервную копию сохранения (возвращается как есть на эту консоль и этому пользователю) или копию для другого пользователя (его файлы: для другого пользователя, другой консоли или для редактирования).",
     savesUser: "Пользователь",
@@ -2792,6 +2908,44 @@ var MSG = {
     cheatsErr_bad_code: "金手指为私有功能：请在主机上打开此页面。",
     cheatsErr_other: "出错了：{detail}",
     cheatsErr_net: "MaxPack 没有响应。",
+    fdTitle: "在游戏中查找数值",
+    fdStart: "输入你现在在屏幕上看到的数字，例如子弹数。",
+    fdSearch: "搜索",
+    fdNoNumber: "我看不到它是数字（比如血条）",
+    fdNoGame: "请先启动游戏再搜索。",
+    fdBusy: "正在游戏中搜索… 可能需要一些时间。请不要关闭游戏。",
+    fdCancel: "取消",
+    fdSnap: "完成。回到游戏，让它发生变化（例如挨一下打），然后告诉我们发生了什么。如果能看到数字，就输入它。",
+    fdMany: "有 {n} 处保存着这个数字。回到游戏，让它变化（例如开一枪），然后输入新的数字。",
+    fdNext: "继续",
+    fdDown: "变少了",
+    fdUp: "变多了",
+    fdSame: "没变",
+    fdFew: "还剩 {n} 处。再让它变化一次来缩小范围，或试试下面的。",
+    fdFound: "找到了",
+    fdNone: "一处也不剩了。游戏可能以别的方式保存这个数字：请重新开始。",
+    fdOption: "选项 {i} · 现在是 {v}",
+    fdSet: "设置",
+    fdFreeze: "冻结",
+    fdUnfreeze: "解冻",
+    fdFrozen: "已冻结：在你解冻或关闭游戏之前，游戏会一直保持这个数字。",
+    fdSave: "保存为金手指",
+    fdName: "金手指名称",
+    fdDefaultName: "我的金手指",
+    fdSaved: "已保存为金手指：它在下面的列表中。",
+    fdMoves: "这个数字每次启动游戏都会换位置：现在可以设置，但不能保存。",
+    fdReset: "重新开始",
+    fdAdvanced: "高级选项",
+    fdErr_too_many: "保存这个数字的地方太多。请先让它变化再搜索新数字，或使用不太常见的数字。",
+    fdErr_too_big: "游戏使用的内存太多，无法复制。请用数字搜索。",
+    fdErr_busy: "已经有一个搜索在进行。",
+    fdErr_no_search: "请先开始搜索。",
+    fdErr_not_stable: "这个数字每次启动游戏都会换位置：现在可以设置，但不能保存。",
+    fdErr_bad_value: "这个数字放不进这个位置。",
+    fdErr_write_failed: "游戏没有接受这个数字。",
+    fdErr_no_memory: "无法读取游戏的内存。",
+    fdErr_cancelled: "搜索已取消。",
+    fdTypeNumber: "请先输入数字。",
     savesTitle: "已保存的游戏",
     savesHint: "为存档制作备份（原样还原到此主机和此用户），或制作给其他用户的副本（其中的文件：用于给其他用户或主机，或用于编辑）。",
     savesUser: "用户",
@@ -3269,6 +3423,44 @@ var MSG = {
     cheatsErr_bad_code: "Cheats sind privat: öffne diese Seite auf der Konsole.",
     cheatsErr_other: "Etwas ist schiefgelaufen: {detail}",
     cheatsErr_net: "MaxPack hat nicht geantwortet.",
+    fdTitle: "Eine Zahl im Spiel finden",
+    fdStart: "Gib die Zahl ein, die du jetzt auf dem Bildschirm siehst, zum Beispiel deine Munition.",
+    fdSearch: "Suchen",
+    fdNoNumber: "Ich sehe es nicht als Zahl (eine Lebensleiste)",
+    fdNoGame: "Starte ein Spiel, um darin zu suchen.",
+    fdBusy: "Das Spiel wird durchsucht… Das kann etwas dauern. Schließe das Spiel nicht.",
+    fdCancel: "Abbrechen",
+    fdSnap: "Fertig. Geh zurück ins Spiel, lass den Wert sich ändern (etwa durch einen Treffer) und sag, was passiert ist. Wenn du die Zahl siehst, gib sie ein.",
+    fdMany: "{n} Stellen enthalten sie. Geh zurück ins Spiel, lass sie sich ändern (etwa einmal schießen) und gib die neue Zahl ein.",
+    fdNext: "Weiter",
+    fdDown: "Weniger geworden",
+    fdUp: "Mehr geworden",
+    fdSame: "Gleich geblieben",
+    fdFew: "Noch {n} Stellen. Lass sie sich noch einmal ändern, um einzugrenzen, oder probiere die unten.",
+    fdFound: "Gefunden",
+    fdNone: "Keine Stelle mehr übrig. Das Spiel speichert die Zahl vielleicht anders: fang neu an.",
+    fdOption: "Option {i} · jetzt {v}",
+    fdSet: "Setzen",
+    fdFreeze: "Einfrieren",
+    fdUnfreeze: "Freigeben",
+    fdFrozen: "Eingefroren: Das Spiel behält diese Zahl, bis du sie freigibst oder das Spiel schließt.",
+    fdSave: "Als Cheat speichern",
+    fdName: "Name des Cheats",
+    fdDefaultName: "Mein Cheat",
+    fdSaved: "Als Cheat gespeichert: Er steht in der Liste unten.",
+    fdMoves: "Diese Zahl liegt bei jedem Spielstart woanders: Du kannst sie jetzt setzen, aber nicht speichern.",
+    fdReset: "Neu anfangen",
+    fdAdvanced: "Erweiterte Optionen",
+    fdErr_too_many: "Zu viele Stellen enthalten diese Zahl. Lass sie sich zuerst ändern und suche die neue, oder nimm eine seltenere Zahl.",
+    fdErr_too_big: "Das Spiel belegt zu viel Speicher zum Kopieren. Suche stattdessen mit einer Zahl.",
+    fdErr_busy: "Es läuft schon eine Suche.",
+    fdErr_no_search: "Starte zuerst eine Suche.",
+    fdErr_not_stable: "Diese Zahl liegt bei jedem Spielstart woanders: Du kannst sie jetzt setzen, aber nicht speichern.",
+    fdErr_bad_value: "Diese Zahl passt nicht an diese Stelle.",
+    fdErr_write_failed: "Das Spiel hat die Zahl nicht übernommen.",
+    fdErr_no_memory: "Der Speicher des Spiels konnte nicht gelesen werden.",
+    fdErr_cancelled: "Suche abgebrochen.",
+    fdTypeNumber: "Gib zuerst eine Zahl ein.",
     savesTitle: "Gespeicherte Spiele",
     savesHint: "Erstelle eine Sicherung eines Spielstands (sie kehrt unverändert auf diese Konsole und zu diesem Benutzer zurück) oder eine Kopie für einen anderen Benutzer (seine Dateien: für einen anderen Benutzer, eine andere Konsole oder zum Bearbeiten).",
     savesUser: "Benutzer",
@@ -3678,6 +3870,44 @@ var MSG = {
     cheatsErr_bad_code: "Los trucos son privados: abre esta página en la consola.",
     cheatsErr_other: "Algo ha fallado: {detail}",
     cheatsErr_net: "MaxPack no ha respondido.",
+    fdTitle: "Buscar un número del juego",
+    fdStart: "Escribe el número que ves ahora en pantalla, por ejemplo tus balas.",
+    fdSearch: "Buscar",
+    fdNoNumber: "No lo veo como número (una barra de vida)",
+    fdNoGame: "Abre un juego para buscar en él.",
+    fdBusy: "Buscando en el juego… Puede tardar un poco. No cierres el juego.",
+    fdCancel: "Cancelar",
+    fdSnap: "Hecho. Vuelve al juego, haz que cambie (que te den un golpe, por ejemplo) y di qué ha pasado. Si ves el número, escríbelo.",
+    fdMany: "Hay {n} sitios con ese número. Vuelve al juego, haz que cambie (dispara una vez, por ejemplo) y escribe el número nuevo.",
+    fdNext: "Seguir",
+    fdDown: "Ha bajado",
+    fdUp: "Ha subido",
+    fdSame: "Igual",
+    fdFew: "Quedan {n} sitios. Haz que cambie una vez más para afinar, o prueba los de abajo.",
+    fdFound: "Lo hemos encontrado",
+    fdNone: "No queda ningún sitio. Puede que el juego guarde ese número de otra forma: empieza de nuevo.",
+    fdOption: "Opción {i} · ahora vale {v}",
+    fdSet: "Poner",
+    fdFreeze: "Congelar",
+    fdUnfreeze: "Descongelar",
+    fdFrozen: "Congelado: el juego mantiene este número hasta que lo descongeles o cierres el juego.",
+    fdSave: "Guardar como truco",
+    fdName: "Nombre del truco",
+    fdDefaultName: "Mi truco",
+    fdSaved: "Guardado como truco: está en la lista de abajo.",
+    fdMoves: "Este número cambia de sitio cada vez que abres el juego: puedes ponerlo ahora, pero no guardarlo.",
+    fdReset: "Empezar de nuevo",
+    fdAdvanced: "Opciones avanzadas",
+    fdErr_too_many: "Hay demasiados sitios con ese número. Haz que cambie primero y busca el nuevo, o usa un número menos común.",
+    fdErr_too_big: "El juego usa demasiada memoria para copiarla. Busca con un número.",
+    fdErr_busy: "Ya hay una búsqueda en marcha.",
+    fdErr_no_search: "Empieza una búsqueda primero.",
+    fdErr_not_stable: "Este número cambia de sitio cada vez que abres el juego: puedes ponerlo ahora, pero no guardarlo.",
+    fdErr_bad_value: "Ese número no cabe en este sitio.",
+    fdErr_write_failed: "El juego no ha aceptado el número.",
+    fdErr_no_memory: "No se ha podido leer la memoria del juego.",
+    fdErr_cancelled: "Búsqueda cancelada.",
+    fdTypeNumber: "Escribe un número primero.",
     savesTitle: "Partidas guardadas",
     savesHint: "Haz una copia de seguridad de una partida (vuelve tal cual a esta consola y a este usuario) o una copia para otro usuario (sus archivos: para dársela a otro usuario u otra consola, o para editarla).",
     savesUser: "Usuario",
@@ -4157,6 +4387,44 @@ var MSG = {
     cheatsErr_bad_code: "Les triches sont privées : ouvrez cette page sur la console.",
     cheatsErr_other: "Un problème est survenu : {detail}",
     cheatsErr_net: "MaxPack n'a pas répondu.",
+    fdTitle: "Trouver un nombre dans le jeu",
+    fdStart: "Tape le nombre que tu vois à l'écran, par exemple tes balles.",
+    fdSearch: "Chercher",
+    fdNoNumber: "Je ne le vois pas comme un nombre (une barre de vie)",
+    fdNoGame: "Lance un jeu pour y chercher.",
+    fdBusy: "Recherche dans le jeu… Cela peut prendre un moment. Ne ferme pas le jeu.",
+    fdCancel: "Annuler",
+    fdSnap: "C'est fait. Retourne dans le jeu, fais-le changer (prends un coup, par exemple), puis dis ce qui s'est passé. Si tu vois le nombre, tape-le.",
+    fdMany: "{n} endroits le contiennent. Retourne dans le jeu, fais-le changer (tire une fois, par exemple) et tape le nouveau nombre.",
+    fdNext: "Continuer",
+    fdDown: "Il a baissé",
+    fdUp: "Il a augmenté",
+    fdSame: "Il n'a pas changé",
+    fdFew: "Il reste {n} endroits. Fais-le changer encore une fois pour affiner, ou essaie ceux ci-dessous.",
+    fdFound: "Trouvé",
+    fdNone: "Il ne reste aucun endroit. Le jeu garde peut-être ce nombre autrement : recommence.",
+    fdOption: "Option {i} · vaut {v}",
+    fdSet: "Mettre",
+    fdFreeze: "Figer",
+    fdUnfreeze: "Libérer",
+    fdFrozen: "Figé : le jeu garde ce nombre jusqu'à ce que tu le libères ou fermes le jeu.",
+    fdSave: "Enregistrer comme triche",
+    fdName: "Nom de la triche",
+    fdDefaultName: "Ma triche",
+    fdSaved: "Enregistré comme triche : elle est dans la liste ci-dessous.",
+    fdMoves: "Ce nombre change de place à chaque lancement du jeu : tu peux le mettre maintenant, mais pas l'enregistrer.",
+    fdReset: "Recommencer",
+    fdAdvanced: "Options avancées",
+    fdErr_too_many: "Trop d'endroits contiennent ce nombre. Fais-le changer d'abord et cherche le nouveau, ou prends un nombre moins courant.",
+    fdErr_too_big: "Le jeu utilise trop de mémoire pour la copier. Cherche plutôt avec un nombre.",
+    fdErr_busy: "Une recherche est déjà en cours.",
+    fdErr_no_search: "Commence d'abord une recherche.",
+    fdErr_not_stable: "Ce nombre change de place à chaque lancement du jeu : tu peux le mettre maintenant, mais pas l'enregistrer.",
+    fdErr_bad_value: "Ce nombre ne tient pas à cet endroit.",
+    fdErr_write_failed: "Le jeu n'a pas pris le nombre.",
+    fdErr_no_memory: "Impossible de lire la mémoire du jeu.",
+    fdErr_cancelled: "Recherche annulée.",
+    fdTypeNumber: "Tape d'abord un nombre.",
     savesTitle: "Parties sauvegardées",
     savesHint: "Faites une copie de sécurité d'une sauvegarde (elle revient telle quelle sur cette console et cet utilisateur) ou une copie pour un autre utilisateur (ses fichiers : pour la donner à un autre utilisateur ou une autre console, ou pour la modifier).",
     savesUser: "Utilisateur",
@@ -4627,6 +4895,44 @@ var MSG = {
     cheatsErr_bad_code: "チートは非公開です: このページはコンソールで開いてください。",
     cheatsErr_other: "問題が発生しました: {detail}",
     cheatsErr_net: "MaxPack から応答がありません。",
+    fdTitle: "ゲーム内の数値を探す",
+    fdStart: "いま画面に見えている数値を入力してください（例：弾の数）。",
+    fdSearch: "検索",
+    fdNoNumber: "数値として表示されていない（体力ゲージなど）",
+    fdNoGame: "検索するにはゲームを起動してください。",
+    fdBusy: "ゲーム内を検索中… 少し時間がかかります。ゲームを閉じないでください。",
+    fdCancel: "キャンセル",
+    fdSnap: "完了。ゲームに戻って値を変化させ（ダメージを受けるなど）、何が起きたかを選んでください。数値が見えるなら入力してください。",
+    fdMany: "{n} か所に見つかりました。ゲームに戻って変化させ（1発撃つなど）、新しい数値を入力してください。",
+    fdNext: "続ける",
+    fdDown: "減った",
+    fdUp: "増えた",
+    fdSame: "同じ",
+    fdFew: "残り {n} か所。もう一度変化させて絞り込むか、下の候補を試してください。",
+    fdFound: "見つかりました",
+    fdNone: "候補が残っていません。ゲームが別の形で保存している可能性があります。最初からやり直してください。",
+    fdOption: "候補 {i} · 現在 {v}",
+    fdSet: "設定",
+    fdFreeze: "固定",
+    fdUnfreeze: "固定解除",
+    fdFrozen: "固定中：解除するかゲームを閉じるまで、この数値が保たれます。",
+    fdSave: "チートとして保存",
+    fdName: "チート名",
+    fdDefaultName: "マイチート",
+    fdSaved: "チートとして保存しました。下のリストにあります。",
+    fdMoves: "この数値はゲームを起動するたびに場所が変わります。いま設定はできますが、保存はできません。",
+    fdReset: "最初から",
+    fdAdvanced: "詳細オプション",
+    fdErr_too_many: "その数値の場所が多すぎます。先に変化させて新しい数値を検索するか、珍しい数値を使ってください。",
+    fdErr_too_big: "ゲームのメモリが大きすぎてコピーできません。数値で検索してください。",
+    fdErr_busy: "すでに検索中です。",
+    fdErr_no_search: "先に検索を始めてください。",
+    fdErr_not_stable: "この数値はゲームを起動するたびに場所が変わります。いま設定はできますが、保存はできません。",
+    fdErr_bad_value: "その数値はこの場所に収まりません。",
+    fdErr_write_failed: "ゲームが数値を受け付けませんでした。",
+    fdErr_no_memory: "ゲームのメモリを読めませんでした。",
+    fdErr_cancelled: "検索をキャンセルしました。",
+    fdTypeNumber: "先に数値を入力してください。",
     savesTitle: "セーブデータ",
     savesHint: "セーブのバックアップ（このコンソールとこのユーザーにそのまま戻ります）、または他のユーザー用コピー（中のファイル：別のユーザーやコンソールに渡す、または編集する）を作成します。",
     savesUser: "ユーザー",
@@ -5104,6 +5410,44 @@ var MSG = {
     cheatsErr_bad_code: "As trapaças são privadas: abra esta página no console.",
     cheatsErr_other: "Algo deu errado: {detail}",
     cheatsErr_net: "O MaxPack não respondeu.",
+    fdTitle: "Encontrar um número no jogo",
+    fdStart: "Digite o número que você vê agora na tela, por exemplo suas balas.",
+    fdSearch: "Buscar",
+    fdNoNumber: "Não vejo como número (uma barra de vida)",
+    fdNoGame: "Abra um jogo para buscar nele.",
+    fdBusy: "Buscando no jogo… Pode demorar um pouco. Não feche o jogo.",
+    fdCancel: "Cancelar",
+    fdSnap: "Pronto. Volte ao jogo, faça mudar (leve um golpe, por exemplo) e diga o que aconteceu. Se vir o número, digite-o.",
+    fdMany: "{n} lugares têm esse número. Volte ao jogo, faça-o mudar (atire uma vez, por exemplo) e digite o número novo.",
+    fdNext: "Continuar",
+    fdDown: "Diminuiu",
+    fdUp: "Aumentou",
+    fdSame: "Igual",
+    fdFew: "Restam {n} lugares. Faça mudar mais uma vez para afinar, ou teste os de baixo.",
+    fdFound: "Encontrado",
+    fdNone: "Não sobrou nenhum lugar. O jogo pode guardar esse número de outro jeito: comece de novo.",
+    fdOption: "Opção {i} · agora {v}",
+    fdSet: "Definir",
+    fdFreeze: "Congelar",
+    fdUnfreeze: "Descongelar",
+    fdFrozen: "Congelado: o jogo mantém este número até você descongelar ou fechar o jogo.",
+    fdSave: "Salvar como trapaça",
+    fdName: "Nome da trapaça",
+    fdDefaultName: "Minha trapaça",
+    fdSaved: "Salvo como trapaça: está na lista abaixo.",
+    fdMoves: "Este número muda de lugar toda vez que o jogo abre: dá para definir agora, mas não salvar.",
+    fdReset: "Começar de novo",
+    fdAdvanced: "Opções avançadas",
+    fdErr_too_many: "Lugares demais têm esse número. Faça mudar primeiro e busque o novo, ou use um número menos comum.",
+    fdErr_too_big: "O jogo usa memória demais para copiar. Busque com um número.",
+    fdErr_busy: "Já há uma busca em andamento.",
+    fdErr_no_search: "Comece uma busca primeiro.",
+    fdErr_not_stable: "Este número muda de lugar toda vez que o jogo abre: dá para definir agora, mas não salvar.",
+    fdErr_bad_value: "Esse número não cabe neste lugar.",
+    fdErr_write_failed: "O jogo não aceitou o número.",
+    fdErr_no_memory: "Não foi possível ler a memória do jogo.",
+    fdErr_cancelled: "Busca cancelada.",
+    fdTypeNumber: "Digite um número primeiro.",
     savesTitle: "Jogos salvos",
     savesHint: "Faça uma cópia de segurança de um salvamento (volta tal como está para este console e este usuário) ou uma cópia para outro usuário (seus arquivos: para dá-lo a outro usuário ou console, ou para editá-lo).",
     savesUser: "Usuário",
@@ -5582,6 +5926,44 @@ var MSG = {
     cheatsErr_bad_code: "I trucchi sono privati: apri questa pagina sulla console.",
     cheatsErr_other: "Qualcosa è andato storto: {detail}",
     cheatsErr_net: "MaxPack non ha risposto.",
+    fdTitle: "Trova un numero nel gioco",
+    fdStart: "Scrivi il numero che vedi ora sullo schermo, per esempio i tuoi proiettili.",
+    fdSearch: "Cerca",
+    fdNoNumber: "Non lo vedo come numero (una barra della vita)",
+    fdNoGame: "Avvia un gioco per cercare al suo interno.",
+    fdBusy: "Ricerca nel gioco… Può volerci un po'. Non chiudere il gioco.",
+    fdCancel: "Annulla",
+    fdSnap: "Fatto. Torna al gioco, fallo cambiare (prendi un colpo, per esempio) e di' cosa è successo. Se vedi il numero, scrivilo.",
+    fdMany: "{n} posti contengono questo numero. Torna al gioco, fallo cambiare (spara una volta, per esempio) e scrivi il nuovo numero.",
+    fdNext: "Continua",
+    fdDown: "È sceso",
+    fdUp: "È salito",
+    fdSame: "Uguale",
+    fdFew: "Restano {n} posti. Fallo cambiare ancora una volta per restringere, o prova quelli qui sotto.",
+    fdFound: "Trovato",
+    fdNone: "Non è rimasto nessun posto. Il gioco forse conserva quel numero in un altro modo: ricomincia.",
+    fdOption: "Opzione {i} · ora {v}",
+    fdSet: "Imposta",
+    fdFreeze: "Blocca",
+    fdUnfreeze: "Sblocca",
+    fdFrozen: "Bloccato: il gioco mantiene questo numero finché non lo sblocchi o chiudi il gioco.",
+    fdSave: "Salva come trucco",
+    fdName: "Nome del trucco",
+    fdDefaultName: "Il mio trucco",
+    fdSaved: "Salvato come trucco: è nell'elenco qui sotto.",
+    fdMoves: "Questo numero cambia posto ogni volta che avvii il gioco: puoi impostarlo ora, ma non salvarlo.",
+    fdReset: "Ricomincia",
+    fdAdvanced: "Opzioni avanzate",
+    fdErr_too_many: "Troppi posti contengono quel numero. Fallo cambiare prima e cerca il nuovo, oppure usa un numero meno comune.",
+    fdErr_too_big: "Il gioco usa troppa memoria per copiarla. Cerca con un numero.",
+    fdErr_busy: "C'è già una ricerca in corso.",
+    fdErr_no_search: "Avvia prima una ricerca.",
+    fdErr_not_stable: "Questo numero cambia posto ogni volta che avvii il gioco: puoi impostarlo ora, ma non salvarlo.",
+    fdErr_bad_value: "Quel numero non entra in questo posto.",
+    fdErr_write_failed: "Il gioco non ha accettato il numero.",
+    fdErr_no_memory: "Impossibile leggere la memoria del gioco.",
+    fdErr_cancelled: "Ricerca annullata.",
+    fdTypeNumber: "Scrivi prima un numero.",
     savesTitle: "Partite salvate",
     savesHint: "Fai una copia di sicurezza di un salvataggio (torna così com'è su questa console e questo utente) o una copia per un altro utente (i suoi file: per darlo a un altro utente o console, o per modificarlo).",
     savesUser: "Utente",
@@ -6051,6 +6433,44 @@ var MSG = {
     cheatsErr_bad_code: "치트는 비공개입니다. 이 페이지를 콘솔에서 여세요.",
     cheatsErr_other: "문제가 생겼습니다: {detail}",
     cheatsErr_net: "MaxPack이 응답하지 않았습니다.",
+    fdTitle: "게임 속 숫자 찾기",
+    fdStart: "지금 화면에 보이는 숫자를 입력하세요. 예: 총알 수.",
+    fdSearch: "검색",
+    fdNoNumber: "숫자로 보이지 않아요 (체력 바 등)",
+    fdNoGame: "검색하려면 게임을 시작하세요.",
+    fdBusy: "게임에서 찾는 중… 시간이 조금 걸릴 수 있습니다. 게임을 닫지 마세요.",
+    fdCancel: "취소",
+    fdSnap: "완료. 게임으로 돌아가 값이 바뀌게 한 뒤(예: 한 대 맞기) 어떻게 됐는지 알려 주세요. 숫자가 보이면 입력하세요.",
+    fdMany: "{n}곳에 이 숫자가 있습니다. 게임으로 돌아가 바뀌게 하고(예: 한 발 쏘기) 새 숫자를 입력하세요.",
+    fdNext: "계속",
+    fdDown: "줄었어요",
+    fdUp: "늘었어요",
+    fdSame: "그대로예요",
+    fdFew: "{n}곳이 남았습니다. 한 번 더 바뀌게 해서 좁히거나 아래 후보를 시험해 보세요.",
+    fdFound: "찾았습니다",
+    fdNone: "남은 곳이 없습니다. 게임이 그 숫자를 다른 방식으로 저장할 수 있습니다. 처음부터 다시 하세요.",
+    fdOption: "후보 {i} · 지금 {v}",
+    fdSet: "설정",
+    fdFreeze: "고정",
+    fdUnfreeze: "고정 해제",
+    fdFrozen: "고정됨: 해제하거나 게임을 닫을 때까지 이 숫자가 유지됩니다.",
+    fdSave: "치트로 저장",
+    fdName: "치트 이름",
+    fdDefaultName: "내 치트",
+    fdSaved: "치트로 저장했습니다. 아래 목록에 있습니다.",
+    fdMoves: "이 숫자는 게임을 시작할 때마다 위치가 바뀝니다. 지금 설정은 되지만 저장은 안 됩니다.",
+    fdReset: "처음부터",
+    fdAdvanced: "고급 옵션",
+    fdErr_too_many: "그 숫자가 있는 곳이 너무 많습니다. 먼저 바뀌게 한 뒤 새 숫자를 찾거나 덜 흔한 숫자를 쓰세요.",
+    fdErr_too_big: "게임이 쓰는 메모리가 너무 커서 복사할 수 없습니다. 숫자로 검색하세요.",
+    fdErr_busy: "이미 검색이 진행 중입니다.",
+    fdErr_no_search: "먼저 검색을 시작하세요.",
+    fdErr_not_stable: "이 숫자는 게임을 시작할 때마다 위치가 바뀝니다. 지금 설정은 되지만 저장은 안 됩니다.",
+    fdErr_bad_value: "그 숫자는 이 위치에 들어가지 않습니다.",
+    fdErr_write_failed: "게임이 숫자를 받아들이지 않았습니다.",
+    fdErr_no_memory: "게임 메모리를 읽을 수 없습니다.",
+    fdErr_cancelled: "검색을 취소했습니다.",
+    fdTypeNumber: "먼저 숫자를 입력하세요.",
     savesTitle: "저장된 게임",
     savesHint: "세이브의 백업(이 콘솔과 이 사용자에게 그대로 되돌림) 또는 다른 사용자용 복사(안의 파일: 다른 사용자나 콘솔에 주거나 편집용)를 만듭니다.",
     savesUser: "사용자",
@@ -6527,6 +6947,44 @@ var MSG = {
     cheatsErr_bad_code: "الغش خاص: افتح هذه الصفحة على الجهاز.",
     cheatsErr_other: "حدث خطأ: {detail}",
     cheatsErr_net: "لم يستجب MaxPack.",
+    fdTitle: "ابحث عن رقم في اللعبة",
+    fdStart: "اكتب الرقم الذي تراه الآن على الشاشة، مثل عدد الرصاصات.",
+    fdSearch: "بحث",
+    fdNoNumber: "لا أراه كرقم (شريط صحة)",
+    fdNoGame: "شغّل لعبة لتبحث فيها.",
+    fdBusy: "جارٍ البحث في اللعبة… قد يستغرق ذلك بعض الوقت. لا تغلق اللعبة.",
+    fdCancel: "إلغاء",
+    fdSnap: "تم. عُد إلى اللعبة واجعل القيمة تتغير (تلقَّ ضربة مثلًا)، ثم قل ما حدث. إن رأيت الرقم فاكتبه.",
+    fdMany: "يوجد هذا الرقم في {n} موضعًا. عُد إلى اللعبة واجعله يتغير (أطلق مرة واحدة مثلًا) واكتب الرقم الجديد.",
+    fdNext: "متابعة",
+    fdDown: "نقص",
+    fdUp: "زاد",
+    fdSame: "لم يتغير",
+    fdFew: "بقي {n} موضعًا. اجعله يتغير مرة أخرى لتضييق البحث، أو جرّب المواضع أدناه.",
+    fdFound: "وجدناه",
+    fdNone: "لم يبقَ أي موضع. ربما تحفظ اللعبة هذا الرقم بطريقة أخرى: ابدأ من جديد.",
+    fdOption: "الخيار {i} · الآن {v}",
+    fdSet: "تعيين",
+    fdFreeze: "تجميد",
+    fdUnfreeze: "إلغاء التجميد",
+    fdFrozen: "مُجمَّد: تُبقي اللعبة هذا الرقم حتى تلغي التجميد أو تغلق اللعبة.",
+    fdSave: "حفظ كغش",
+    fdName: "اسم الغش",
+    fdDefaultName: "غشّي",
+    fdSaved: "حُفظ كغش: إنه في القائمة أدناه.",
+    fdMoves: "هذا الرقم يغيّر موضعه في كل مرة تبدأ فيها اللعبة: يمكنك تعيينه الآن، لكن لا يمكنك حفظه.",
+    fdReset: "البدء من جديد",
+    fdAdvanced: "خيارات متقدمة",
+    fdErr_too_many: "يوجد هذا الرقم في مواضع كثيرة جدًا. اجعله يتغير أولًا وابحث عن الجديد، أو استخدم رقمًا أقل شيوعًا.",
+    fdErr_too_big: "تستخدم اللعبة ذاكرة أكبر من أن تُنسخ. ابحث برقم بدلًا من ذلك.",
+    fdErr_busy: "هناك بحث جارٍ بالفعل.",
+    fdErr_no_search: "ابدأ بحثًا أولًا.",
+    fdErr_not_stable: "هذا الرقم يغيّر موضعه في كل مرة تبدأ فيها اللعبة: يمكنك تعيينه الآن، لكن لا يمكنك حفظه.",
+    fdErr_bad_value: "هذا الرقم لا يناسب هذا الموضع.",
+    fdErr_write_failed: "لم تقبل اللعبة الرقم.",
+    fdErr_no_memory: "تعذّرت قراءة ذاكرة اللعبة.",
+    fdErr_cancelled: "أُلغي البحث.",
+    fdTypeNumber: "اكتب رقمًا أولًا.",
     savesTitle: "الألعاب المحفوظة",
     savesHint: "أنشئ نسخة احتياطية من ملف حفظ (تعود كما هي إلى هذا الجهاز وهذا المستخدم) أو نسخة لمستخدم آخر (ملفاته: لإعطائه لمستخدم أو جهاز آخر، أو لتعديله).",
     savesUser: "المستخدم",
@@ -8519,7 +8977,7 @@ function setView(v) {
   instView(v === 'install');
   if (v !== 'install') closeOver(true);
   if (v === 'saves') loadSaves();
-  if (v === 'cheats') loadCheats();
+  if (v === 'cheats') { loadCheats(); fdLoad(); }
   fitInstall();
   logOpen = v === 'settings' && section === 'log';
   fitLog();
@@ -9649,6 +10107,7 @@ function renderCheats() {
   rest.forEach(function (f) { others.appendChild(chCard(f)); });
   setHidden($('ch-others-h'), !rest.length);
   setHidden(others, !rest.length);
+  fdRender();
 }
 async function chDo(url, body, done) {
   if (chPending) return;
@@ -9671,6 +10130,143 @@ function chAskDelete(file) {
   });
 }
 $('ch-refresh').onclick = function () { chShow(true, null); loadCheats(); };
+// ---- The value finder (src/finder.rs): GET /api/cheats/finder, polled while a step runs. ----
+var fd = null, fdTimer = 0, fdPending = false;
+function fdErr(j) {
+  var code = j && (j.code || j.error);
+  if (MSG.en['fdErr_' + code]) return t('fdErr_' + code);
+  return chErr(j);
+}
+function fdNumber(s) {
+  var v = Number(String(s || '').trim().replace(',', '.'));
+  return String(s || '').trim() !== '' && isFinite(v) ? v : null;
+}
+function fdFmt(v) {
+  if (v == null) return '?';
+  return Math.abs(v - Math.round(v)) < 1e-6 ? String(Math.round(v)) : String(Math.round(v * 1000) / 1000);
+}
+async function fdLoad() {
+  clearTimeout(fdTimer);
+  try {
+    var r = await chCall('/api/cheats/finder');
+    if (r.j && r.j.ok) fd = r.j;
+  } catch (e) { /* the next load tells */ }
+  fdRender();
+  if (fd && fd.busy && !$('cheats').hidden) fdTimer = setTimeout(fdLoad, 700);
+}
+async function fdDo(url, body, done) {
+  if (fdPending) return;
+  fdPending = true;
+  try {
+    var r = await chCall(url, body);
+    if (r.ok) { if (done) done(r.j); }
+    else chShow(false, function () { return fdErr(r.j); });
+  } catch (e) { chShow(false, function () { return t('cheatsErr_net'); }); }
+  fdPending = false;
+  await fdLoad();
+}
+function fdPlace(p, i) {
+  var box = el('div', 'fd-place'), head = el('div', 'sv-item'), main = el('div', 'sv-main');
+  main.appendChild(el('div', 'sv-name', t('fdOption', { i: i + 1, v: fdFmt(p.value) })));
+  var frozen = (fd.frozen || []).some(function (z) { return z.addr === p.addr; });
+  if (frozen) main.appendChild(el('div', 'sv-meta', t('fdFrozen')));
+  if (!p.stable) main.appendChild(el('div', 'sv-meta', t('fdMoves')));
+  head.appendChild(main);
+  box.appendChild(head);
+  var row = el('div', 'fd-row'), num = el('input');
+  num.type = 'text';
+  num.inputMode = 'decimal';
+  num.value = p.value == null ? '' : fdFmt(p.value);
+  num.setAttribute('aria-label', t('fdOption', { i: i + 1, v: fdFmt(p.value) }));
+  row.appendChild(num);
+  function val() {
+    var v = fdNumber(num.value);
+    if (v == null) chShow(false, function () { return t('fdTypeNumber'); });
+    return v;
+  }
+  var set = el('button', null, t('fdSet'));
+  set.type = 'button';
+  set.addEventListener('click', function () {
+    var v = val();
+    if (v != null) fdDo('/api/cheats/finder/set', { addr: p.addr, value: v, freeze: false }, function () { chShow(true, null); });
+  });
+  row.appendChild(set);
+  var fr = el('button', null, t(frozen ? 'fdUnfreeze' : 'fdFreeze'));
+  fr.type = 'button';
+  fr.setAttribute('aria-pressed', String(frozen));
+  fr.addEventListener('click', function () {
+    if (frozen) { fdDo('/api/cheats/finder/unfreeze', { addr: p.addr }); return; }
+    var v = val();
+    if (v != null) fdDo('/api/cheats/finder/set', { addr: p.addr, value: v, freeze: true }, function () { chShow(true, null); });
+  });
+  row.appendChild(fr);
+  box.appendChild(row);
+  if (p.stable) {
+    var srow = el('div', 'fd-row'), name = el('input', 'fd-name');
+    name.type = 'text';
+    name.placeholder = t('fdDefaultName');
+    name.setAttribute('aria-label', t('fdName'));
+    srow.appendChild(name);
+    var save = el('button', null, t('fdSave'));
+    save.type = 'button';
+    save.addEventListener('click', function () {
+      var v = val();
+      if (v == null) return;
+      fdDo('/api/cheats/finder/save', { addr: p.addr, value: v, name: name.value.trim() || t('fdDefaultName') }, function () {
+        chShow(true, function () { return t('fdSaved'); });
+        loadCheats();
+      });
+    });
+    srow.appendChild(save);
+    box.appendChild(srow);
+  }
+  return box;
+}
+function fdRender() {
+  var game = chData && chData.game, s = fd || {}, stage = s.stage || 'empty', n = s.count || 0;
+  var places = Array.isArray(s.places) ? s.places : null;
+  var ask = false, rel = false, nonum = false, end = false, say;
+  if (!game && !s.busy) say = t('fdNoGame');
+  else if (s.busy) say = t('fdBusy');
+  else if (stage === 'snapshot') { say = t('fdSnap'); ask = rel = end = true; }
+  else if (stage === 'list' && n === 0) { say = t('fdNone'); end = true; }
+  else if (stage === 'list' && places) { say = n === 1 ? t('fdFound') : t('fdFew', { n: n.toLocaleString(lang) }); ask = rel = n > 1; end = true; }
+  else if (stage === 'list') { say = t('fdMany', { n: n.toLocaleString(lang) }); ask = rel = end = true; }
+  else { say = t('fdStart'); ask = nonum = true; }
+  setText($('fd-say'), say);
+  setHidden($('fd-busy'), !s.busy);
+  var pct = s.total ? Math.min(100, Math.floor(100 * (s.done || 0) / s.total)) : 0;
+  $('fd-fill').style.width = pct + '%';
+  setText($('fd-pct'), s.busy ? pct + ' %' : '');
+  setHidden($('fd-ask'), !ask);
+  setText($('fd-go'), t(stage === 'empty' ? 'fdSearch' : 'fdNext'));
+  setHidden($('fd-rel'), !rel);
+  setHidden($('fd-nonum'), !nonum);
+  setHidden($('fd-end'), !end);
+  var box = $('fd-places'), adv = $('fd-advlist');
+  box.textContent = '';
+  adv.textContent = '';
+  (places || []).forEach(function (p, i) {
+    box.appendChild(fdPlace(p, i));
+    adv.appendChild(el('div', null, t('fdOption', { i: i + 1, v: fdFmt(p.value) }) + ' · ' + p.addr + ' · ' + p.kind));
+  });
+  setHidden($('fd-adv'), !(places && places.length));
+}
+$('fd-go').onclick = function () {
+  var v = fdNumber($('fd-num').value);
+  if (v == null) { chShow(false, function () { return t('fdTypeNumber'); }); return; }
+  chShow(true, null);
+  $('fd-num').value = '';
+  if (fd && fd.stage !== 'empty') fdDo('/api/cheats/finder/step', { step: 'is', value: v });
+  else fdDo('/api/cheats/finder/start', { value: v });
+};
+$('fd-num').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('fd-go').click(); });
+$('fd-nonum').onclick = function () { chShow(true, null); fdDo('/api/cheats/finder/start', { value: null }); };
+Array.prototype.forEach.call($('fd-rel').querySelectorAll('button'), function (b) {
+  b.onclick = function () { chShow(true, null); fdDo('/api/cheats/finder/step', { step: b.getAttribute('data-step') }); };
+});
+$('fd-cancel').onclick = function () { fdDo('/api/cheats/finder/cancel', {}); };
+$('fd-reset').onclick = function () { chShow(true, null); fdDo('/api/cheats/finder/reset', {}); };
 $('ch-fetch').onclick = function () {
   chShow(true, function () { return t('cheatsFetching'); });
   chDo('/api/cheats/fetch', {}, function (j) {

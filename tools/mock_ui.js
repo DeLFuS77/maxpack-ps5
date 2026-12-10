@@ -410,6 +410,16 @@ const cheats = {
     { file: 'PPSA09999_02.002.000.json', matches: false, name: 'Another Game', credits: [] },
   ],
 };
+// The value finder (src/finder.rs): a step "runs" for 2 s; 6 → 5 leaves 3 places, one of them in the game's image.
+const finder = { stage: 'empty', count: 0, steps: 0, busy: false, until: 0, next: null, frozen: [], places: null };
+function finderState() {
+  if (finder.busy && Date.now() >= finder.until) { finder.busy = false; Object.assign(finder, finder.next); finder.steps++; }
+  const done = finder.busy ? Math.round(100 * (1 - (finder.until - Date.now()) / 2000)) : 0;
+  const shown = finder.stage === 'list' && !finder.busy && finder.count <= 50;
+  return { ok: true, game: { title_id: 'PPSA01234', version: '01.000.000' }, stage: finder.stage, count: finder.count, steps: finder.steps,
+    busy: finder.busy, done, total: finder.busy ? 100 : 0, error: null, frozen: finder.frozen, places: shown ? finder.places : null };
+}
+function finderRun(next) { finder.busy = true; finder.until = Date.now() + 2000; finder.next = next; }
 function cheatsList() {
   return { ok: true, game: { title_id: 'PPSA01234', version: '01.000.000', pid: 96 }, dir: '/data/maxpack/cheats', files: cheats.files };
 }
@@ -1137,6 +1147,39 @@ http.createServer((req, res) => {
     if (p === '/api/cheats' || p.startsWith('/api/cheats/')) {
       const b = req.method === 'POST' ? JSON.parse(chunks || '{}') : {};
       if (req.method === 'GET' && p === '/api/cheats') return json(res, 200, cheatsList());
+      if (req.method === 'GET' && p === '/api/cheats/finder') return json(res, 200, finderState());
+      if (req.method === 'POST' && p.startsWith('/api/cheats/finder/')) {
+        const what = p.slice('/api/cheats/finder/'.length);
+        if (finder.busy && what !== 'cancel') return json(res, 409, { ok: false, code: 'busy', detail: 'a search step is running' });
+        if (what === 'start') {
+          finderRun(b.value == null ? { stage: 'snapshot', count: 0 } : { stage: 'list', count: 12345, places: null });
+          return json(res, 202, { ok: true });
+        }
+        if (what === 'step') {
+          const places = [{ addr: '0x2b4f1c40', kind: 'i16', value: 5, stable: true }, { addr: '0x9a00c3e8', kind: 'i32', value: 5, stable: false },
+            { addr: '0x9a00c3e8', kind: 'i16', value: 5, stable: false }];
+          finderRun(finder.count > 100 || finder.stage === 'snapshot' ? { stage: 'list', count: 3, places } : { stage: 'list', count: 1, places: places.slice(0, 1) });
+          return json(res, 202, { ok: true });
+        }
+        if (what === 'cancel') { finder.busy = false; return json(res, 200, { ok: true }); }
+        if (what === 'reset') { Object.assign(finder, { stage: 'empty', count: 0, steps: 0, frozen: [], places: null }); return json(res, 200, { ok: true }); }
+        if (what === 'set') {
+          const pl = (finder.places || []).find(x => x.addr === b.addr);
+          if (!pl) return json(res, 404, { ok: false, code: 'not_listed', detail: 'that place is not in the list' });
+          pl.value = b.value;
+          if (b.freeze) { finder.frozen = finder.frozen.filter(z => z.addr !== b.addr); finder.frozen.push({ addr: b.addr, kind: pl.kind, value: b.value }); }
+          return json(res, 200, { ok: true });
+        }
+        if (what === 'unfreeze') { finder.frozen = b.addr ? finder.frozen.filter(z => z.addr !== b.addr) : []; return json(res, 200, { ok: true }); }
+        if (what === 'save') {
+          const pl = (finder.places || []).find(x => x.addr === b.addr);
+          if (!pl || !pl.stable) return json(res, 409, { ok: false, code: 'not_stable', detail: 'moves' });
+          cheats.files.push({ file: 'PPSA01234_01.000.000_finder.json', matches: true, name: 'PPSA01234', credits: ["Found with MaxPack's value finder"],
+            mods: [{ name: b.name, hint: null, on: false }] });
+          return json(res, 200, { ok: true, file: 'PPSA01234_01.000.000_finder.json' });
+        }
+        return json(res, 404, { ok: false, code: 'not_found', detail: 'no such route' });
+      }
       if (req.method === 'POST' && p === '/api/cheats/toggle') {
         const f = cheats.files.find(x => x.file === b.file), m = f && f.mods && f.mods[b.mod];
         if (!m) return json(res, 404, { ok: false, code: 'no_mod', detail: 'no such cheat in the file' });
