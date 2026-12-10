@@ -1454,6 +1454,16 @@ is bundled. A file fits the game running now when its title id and its version (
   file, the value finder's included, downloaded in the other format for other cheat tools. `.shn` cannot hold an
   `expected` other than `off` nor more than one credit; those are left out. `.mc4` is not written: it is encrypted
   with a key MaxPack does not carry.
+- **Value finder and pointer chains** (`src/finder.rs`, `maxpack_logic::{finder, pointers}`): a number found in the
+  game's heap moves at every load. `POST /api/cheats/finder/chains {addr}` looks, one pass over the game's writable
+  memory per level (at most 4), for 8-byte pointers landing at most 4 KiB before the place, then before those, and
+  keeps the paths that start inside the game's image (`eboot.bin`): at most 5000 chains, shortest first, kept in
+  /data/maxpack/finder/chains.json for the title and version. After the game loads again,
+  `POST .../chains/check {value}` keeps those that still lead to that number; `POST .../chains/save {name, value}`
+  writes the first one left as a cheat of MaxPack's own (`"type": "pointer"`, `"pointer": {offset, offsets, kind,
+  value}`) in `<TID>_<version>_finder.json`. Switched on from the Cheats tab, such a cheat is followed and written
+  every 100 ms while the game runs (a chain leading nowhere for a moment, a load screen, is tried again); it is not
+  exported to `.shn`, and other tools do not read it.
 - **Memory** (`ps5/cheats.c`): the game is never attached or stopped. An address is turned into a physical one by
   walking the game's page tables (after the SDK's `kernel_proc_getpaddr`) and copied through the kernel's direct map,
   so page protection plays no part. Not `kernel_proc_copyin`: it tries mdbg first, whose writes report success without

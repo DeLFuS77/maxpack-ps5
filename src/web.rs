@@ -617,6 +617,9 @@ fn cheats_route(state: &State, head: &str, method: &str, path: &str, query: &str
         ("POST", "/api/cheats/finder/set") => crate::finder::set(body),
         ("POST", "/api/cheats/finder/unfreeze") => crate::finder::unfreeze(body),
         ("POST", "/api/cheats/finder/save") => crate::finder::save(body),
+        ("POST", "/api/cheats/finder/chains") => crate::finder::find_chains(body),
+        ("POST", "/api/cheats/finder/chains/check") => crate::finder::check_chains(body),
+        ("POST", "/api/cheats/finder/chains/save") => crate::finder::save_chain(body),
         _ => (404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"})),
     };
     reply(code, "application/json", v.to_string())

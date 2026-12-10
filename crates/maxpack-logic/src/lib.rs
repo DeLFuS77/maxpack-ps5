@@ -8,6 +8,7 @@ pub mod dups;
 pub mod exclude;
 pub mod fakelib;
 pub mod finder;
+pub mod pointers;
 pub mod fresh;
 pub mod http;
 pub mod image_mount;

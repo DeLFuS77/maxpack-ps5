@@ -131,7 +131,11 @@ pub fn list() -> (u16, Value) {
                         .mods
                         .iter()
                         .map(|m| {
-                            let on = (base != 0).then(|| logic::state(m, &current(g.pid, m, base))).flatten();
+                            let on = if m.pointer.is_some() {
+                                Some(crate::finder::chain_is_on(&name, &m.name, g.pid))
+                            } else {
+                                (base != 0).then(|| logic::state(m, &current(g.pid, m, base))).flatten()
+                            };
                             json!({"name": m.name, "hint": m.hint, "on": on})
                         })
                         .collect();
@@ -223,6 +227,15 @@ pub fn toggle(body: &[u8]) -> (u16, Value) {
     let (base, _) = base_of(g.pid, &f.process);
     if base == 0 {
         return refuse(500, "no_base", format!("{} not found in the game", f.process));
+    }
+    if let Some(p) = &m.pointer {
+        return match crate::finder::chain_switch(name, &m.name, g.pid, base, p, on) {
+            Ok(()) => {
+                log!("[cheats] {} {} {:?} (chain) {}", g.tid, g.version, m.name, if on { "on" } else { "off" });
+                (200, json!({"ok": true, "done": "written", "on": on}))
+            }
+            Err(r) => r,
+        };
     }
     let writes = match logic::plan(m, base, on, &current(g.pid, m, base)) {
         Verdict::Already => return (200, json!({"ok": true, "done": "already", "on": on})),

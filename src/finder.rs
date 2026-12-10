@@ -7,6 +7,7 @@
 //! /data/maxpack/finder (a list of hits, and a snapshot of memory when the starting number is not known).
 use crate::cheats::{refuse, running_game, Game};
 use maxpack_logic::finder::{self as logic, Hit, Kind, Step, RECORD};
+use maxpack_logic::pointers;
 use serde_json::{json, Value};
 use std::ffi::c_int;
 use std::fs::{self, File};
@@ -527,8 +528,12 @@ pub fn state() -> (u16, Value) {
         "error": f.error.as_ref().map(|e| json!({"code": e.0, "detail": e.1})),
         "frozen": frozen,
         "places": Value::Null,
+        "chains": Value::Null,
     });
     drop(f);
+    if let Ok(g) = running_game() {
+        v["chains"] = chains_state(&g.tid, &g.version);
+    }
     if let Some(pid) = shown {
         v["places"] = Value::Array(candidates(pid));
     }
@@ -656,4 +661,290 @@ pub fn save(body: &[u8]) -> (u16, Value) {
     }
     log!("finder: saved {name:?} ({} at offset 0x{offset:x}) in {file}", h.kind.name());
     (200, json!({"ok": true, "file": file}))
+}
+
+// ---- Pointer chains (maxpack_logic::pointers): a place that moves becomes a path from the game's image. ----
+
+/// How far before a place (or a pointer of the level below) a pointer may land.
+const MAX_OFF: u64 = 0x1000;
+/// Levels of pointers looked for (the longest chain).
+const MAX_DEPTH: usize = 4;
+/// At most this many links per level, and this many chains kept.
+const MAX_LINKS: usize = 1_000_000;
+const MAX_CHAINS: usize = 5_000;
+/// The chains of the game and the place they lead to, kept across loads and restarts of the game (not of MaxPack).
+const CHAINS: &str = "/data/maxpack/finder/chains.json";
+
+struct Chains {
+    /// Title id and version the chains are for.
+    game: Option<(String, String)>,
+    kind: Kind,
+    list: Vec<pointers::Chain>,
+    /// How many checks after a load they have passed.
+    checks: u32,
+}
+
+static CHAINS_NOW: Mutex<Chains> = Mutex::new(Chains { game: None, kind: Kind::I32, list: Vec::new(), checks: 0 });
+
+fn chains_now() -> MutexGuard<'static, Chains> {
+    CHAINS_NOW.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn keep_chains(c: &Chains) {
+    let v = json!({
+        "game": c.game.as_ref().map(|g| json!([g.0, g.1])),
+        "kind": c.kind.name(),
+        "checks": c.checks,
+        "chains": c.list.iter().map(|ch| pointers::chain_mod("", ch, c.kind.name(), 0.0)["pointer"].clone()).collect::<Vec<_>>(),
+    });
+    let _ = fs::create_dir_all(DIR);
+    let _ = fs::write(CHAINS, v.to_string());
+}
+
+/// The chains kept on disk for this game, if those in memory are not (MaxPack was started again).
+fn load_chains(tid: &str, version: &str) {
+    let mut c = chains_now();
+    if c.game.as_ref().is_some_and(|g| (g.0.as_str(), g.1.as_str()) == (tid, version)) {
+        return;
+    }
+    let Some(v) = fs::read(CHAINS).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return };
+    if v["game"] != json!([tid, version]) {
+        return;
+    }
+    let kind = logic::KINDS.iter().copied().find(|k| Some(k.name()) == v["kind"].as_str()).unwrap_or(Kind::I32);
+    let list = v["chains"].as_array().map(|a| a.iter().filter_map(|p| pointers::parse_chain_mod(&json!({"pointer": p}))).map(|p| p.chain).collect()).unwrap_or_default();
+    *c = Chains { game: Some((tid.into(), version.into())), kind, list, checks: v["checks"].as_u64().unwrap_or(0) as u32 };
+}
+
+/// A 64-bit pointer in the game at `addr`, or None.
+fn read_u64(pid: libc::pid_t, addr: u64) -> Option<u64> {
+    let mut b = [0u8; 8];
+    // SAFETY: `b` is writable for 8 bytes.
+    (unsafe { mp_proc_read(pid, addr, b.as_mut_ptr(), 8) } == 0).then(|| u64::from_le_bytes(b))
+}
+
+/// The number of kind `kind` at `addr` in the game now.
+fn value_at(pid: libc::pid_t, addr: u64, kind: Kind) -> Option<f64> {
+    let mut b = [0u8; 4];
+    // SAFETY: `b` is writable for the kind's size (at most 4).
+    (unsafe { mp_proc_read(pid, addr, b.as_mut_ptr(), kind.size()) } == 0).then(|| kind.value(&b)).flatten()
+}
+
+/// Every chain from the game's image to `place`: one pass over the game's writable memory per level.
+fn scan_chains(pid: libc::pid_t, place: u64) -> Result<Vec<pointers::Chain>, (String, String)> {
+    let runs = runs(pid).ok_or(("no_memory".to_string(), "the game's memory could not be listed".to_string()))?;
+    let (Some(image_len), base) = image(pid) else {
+        return Err(("no_image".into(), "the game's image could not be found".into()));
+    };
+    let per_level: u64 = runs.iter().map(|r| r.len).sum();
+    finder().total = per_level * MAX_DEPTH as u64;
+    let (mut buf, mut done) = (vec![0u8; CHUNK], 0u64);
+    let mut levels = Vec::new();
+    let mut targets = vec![place];
+    for _ in 0..MAX_DEPTH {
+        let mut links = Vec::new();
+        'runs: for r in &runs {
+            let mut off = 0;
+            while off < r.len {
+                cancelled()?;
+                let n = ((r.len - off) as usize).min(CHUNK);
+                if phys(r.paddr + off, &mut buf[..n]) && !pointers::scan_chunk(&buf[..n], r.vaddr + off, &targets, MAX_OFF, &mut links, MAX_LINKS) {
+                    log!("finder: chains: more than {MAX_LINKS} pointers at one level, the rest skipped");
+                    break 'runs;
+                }
+                off += n as u64;
+                done += n as u64;
+                progress(done);
+            }
+        }
+        pointers::sort_level(&mut links);
+        targets = pointers::next_targets(&links);
+        // Pointers inside the image end their chains: they are not followed further.
+        targets.retain(|&t| !(t >= base && t - base < image_len));
+        levels.push(links);
+        if targets.is_empty() {
+            break;
+        }
+    }
+    Ok(pointers::chains(&levels, place, base, image_len, MAX_CHAINS))
+}
+
+/// POST /api/cheats/finder/chains {addr}: look for the chains from the game's image to a place of the list.
+pub fn find_chains(body: &[u8]) -> (u16, Value) {
+    let req: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let Some(addr) = parse_addr(&req["addr"]) else { return refuse(400, "bad_request", "expected JSON {addr}") };
+    let Some(h) = listed(addr) else { return refuse(404, "not_listed", "that place is not in the list") };
+    let (mut f, g) = match begin() {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    f.busy = true;
+    f.done = 0;
+    f.total = 0;
+    f.error = None;
+    drop(f);
+    let (pid, tid, version) = (g.pid, g.tid.clone(), g.version.clone());
+    log!("finder: {tid} {version}: chains to 0x{addr:x} ({})", h.kind.name());
+    CANCEL.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let r = scan_chains(pid, addr);
+        if let Ok(list) = &r {
+            log!("finder: {} chains to 0x{addr:x}", list.len());
+            let mut c = chains_now();
+            *c = Chains { game: Some((tid, version)), kind: h.kind, list: list.clone(), checks: 0 };
+            keep_chains(&c);
+        }
+        let mut f = finder();
+        f.busy = false;
+        f.error = match r {
+            Ok(l) if l.is_empty() => Some(("no_chains".into(), "no chain from the game's image reaches this place".into())),
+            Ok(_) => None,
+            Err(e) => {
+                log!("finder: chains: {}: {}", e.0, e.1);
+                Some(e)
+            }
+        };
+    });
+    (202, json!({"ok": true}))
+}
+
+/// POST /api/cheats/finder/chains/check {value}: after the game loaded again, keep the chains that lead to a place
+/// holding `value` (the number the user sees now).
+pub fn check_chains(body: &[u8]) -> (u16, Value) {
+    let req: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let Some(value) = number(&req["value"]) else { return refuse(400, "bad_request", "expected JSON {value}") };
+    let g = match running_game() {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    load_chains(&g.tid, &g.version);
+    let (base, _) = crate::cheats::base_of(g.pid, "eboot.bin");
+    let mut c = chains_now();
+    if c.game.as_ref() != Some(&(g.tid.clone(), g.version.clone())) || c.list.is_empty() {
+        return refuse(409, "no_chains", "look for the chains of a place first");
+    }
+    let (kind, pid) = (c.kind, g.pid);
+    let kept = pointers::keep(&c.list, base, |a| read_u64(pid, a), |p| value_at(pid, p, kind) == Some(value));
+    log!("finder: {} chains check ({value}): {} of {} kept", g.tid, kept.len(), c.list.len());
+    if kept.is_empty() {
+        // None left: the chains are kept as they were, so a wrong number typed can be typed again.
+        return refuse(409, "no_chain_left", "no chain leads to that number now");
+    }
+    c.list = kept;
+    c.checks += 1;
+    keep_chains(&c);
+    (200, json!({"ok": true, "count": c.list.len(), "checks": c.checks}))
+}
+
+/// The chains part of GET /api/cheats/finder: how many there are for the game running and how many checks they passed.
+pub fn chains_state(tid: &str, version: &str) -> Value {
+    load_chains(tid, version);
+    let c = chains_now();
+    match &c.game {
+        Some(g) if (g.0.as_str(), g.1.as_str()) == (tid, version) => json!({"count": c.list.len(), "checks": c.checks, "kind": c.kind.name()}),
+        _ => Value::Null,
+    }
+}
+
+/// POST /api/cheats/finder/chains/save {name, value}: the best chain left becomes a cheat of MaxPack's own (it writes
+/// `value` through the chain while it is on), in `<TID>_<version>_finder.json`.
+pub fn save_chain(body: &[u8]) -> (u16, Value) {
+    let req: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let Some(value) = number(&req["value"]) else { return refuse(400, "bad_request", "expected JSON {name, value}") };
+    let name = req["name"].as_str().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 80).unwrap_or("My cheat");
+    let g = match running_game() {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    load_chains(&g.tid, &g.version);
+    let c = chains_now();
+    let Some(chain) = c.list.first().filter(|_| c.game.as_ref() == Some(&(g.tid.clone(), g.version.clone()))) else {
+        return refuse(409, "no_chains", "look for the chains of a place first");
+    };
+    if c.kind.encode(value).is_none() {
+        return refuse(422, "bad_value", format!("{value} does not fit a {}", c.kind.name()));
+    }
+    let file = format!("{}_{}_finder.json", g.tid, g.version);
+    let path = std::path::Path::new(crate::cheats::DIR).join(&file);
+    let mut doc = match fs::read_to_string(&path) {
+        Ok(t) => match serde_json::from_str::<Value>(&t) {
+            Ok(v) if v["mods"].is_array() => v,
+            _ => return refuse(409, "bad_file", format!("{file} is not a cheat file")),
+        },
+        Err(_) => json!({"name": g.tid, "id": g.tid, "version": g.version, "process": "eboot.bin", "credits": ["Found with MaxPack's value finder"], "mods": []}),
+    };
+    if let Some(mods) = doc["mods"].as_array_mut() {
+        mods.push(pointers::chain_mod(name, chain, c.kind.name(), value));
+    }
+    let text = serde_json::to_string_pretty(&doc).unwrap_or_default();
+    if let Err(e) = crate::cheats::keep(&file, text.as_bytes()) {
+        return refuse(500, "io", e.to_string());
+    }
+    log!("finder: saved chain cheat {name:?} (eboot+0x{:x} {:x?}) in {file}", chain.base_off, chain.offsets);
+    (200, json!({"ok": true, "file": file}))
+}
+
+// ---- Chain cheats switched on from the Cheats tab: written again and again while the game runs. ----
+
+struct ChainOn {
+    /// Cheat file and cheat name: what the switch shows as on.
+    key: (String, String),
+    pid: libc::pid_t,
+    base: u64,
+    chain: pointers::Chain,
+    bytes: Vec<u8>,
+}
+
+static CHAINS_ON: Mutex<(Vec<ChainOn>, bool)> = Mutex::new((Vec::new(), false));
+
+fn chains_on() -> MutexGuard<'static, (Vec<ChainOn>, bool)> {
+    CHAINS_ON.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether the chain cheat `name` of `file` is on for the game `pid`.
+pub fn chain_is_on(file: &str, name: &str, pid: libc::pid_t) -> bool {
+    chains_on().0.iter().any(|c| c.key.0 == file && c.key.1 == name && c.pid == pid)
+}
+
+/// Switches a chain cheat on (written every FREEZE_EVERY while the game runs) or off. Err when its value does not fit
+/// its kind, or the chain leads nowhere now.
+pub fn chain_switch(file: &str, name: &str, pid: libc::pid_t, base: u64, p: &pointers::PointerCheat, on: bool) -> Result<(), (u16, Value)> {
+    let mut all = chains_on();
+    all.0.retain(|c| !(c.key.0 == file && c.key.1 == name));
+    if !on {
+        return Ok(());
+    }
+    let kind = logic::KINDS.iter().copied().find(|k| k.name() == p.kind).unwrap_or(Kind::I32);
+    let bytes = kind.encode(p.value).ok_or_else(|| refuse(422, "bad_value", format!("{} does not fit a {}", p.value, p.kind)))?;
+    let place = pointers::resolve(&p.chain, base, |a| read_u64(pid, a)).ok_or_else(|| refuse(409, "chain_broken", "the chain leads nowhere now (load a game first)"))?;
+    if !write(pid, place, &bytes) {
+        return Err(refuse(500, "write_failed", format!("0x{place:x} could not be written")));
+    }
+    all.0.push(ChainOn { key: (file.into(), name.into()), pid, base, chain: p.chain.clone(), bytes });
+    if !all.1 {
+        all.1 = true;
+        std::thread::spawn(chain_writer);
+    }
+    Ok(())
+}
+
+/// Follows each chain that is on and writes its value, while its game runs; a chain that leads nowhere for a moment
+/// (a load screen) is tried again next time.
+fn chain_writer() {
+    loop {
+        std::thread::sleep(FREEZE_EVERY);
+        let pid_now = running_game().ok().map(|g| g.pid);
+        let mut all = chains_on();
+        all.0.retain(|c| Some(c.pid) == pid_now);
+        if all.0.is_empty() {
+            all.1 = false;
+            return;
+        }
+        for c in &all.0 {
+            if let Some(place) = pointers::resolve(&c.chain, c.base, |a| read_u64(c.pid, a)) {
+                // SAFETY: `c.bytes` is valid for its length.
+                unsafe { mp_proc_write(c.pid, place, c.bytes.as_ptr(), c.bytes.len()) };
+            }
+        }
+    }
 }

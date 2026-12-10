@@ -24,6 +24,8 @@ pub struct Mod {
     /// The file's `hint`, else its `description`, else empty.
     pub hint: String,
     pub patches: Vec<Patch>,
+    /// A chain cheat of MaxPack's own (`crate::pointers`): no patches, a value written through a pointer chain.
+    pub pointer: Option<crate::pointers::PointerCheat>,
 }
 
 /// A parsed cheat file.
@@ -100,6 +102,11 @@ pub fn parse_json(src: &str) -> Result<CheatFile, String> {
     };
     let mut mods = Vec::new();
     for m in v.get("mods").and_then(Value::as_array).ok_or("no mods")? {
+        if m.get("pointer").is_some() {
+            let p = crate::pointers::parse_chain_mod(m).ok_or_else(|| format!("mod {:?}: a bad pointer chain", text(m, "name")))?;
+            mods.push(Mod { name: text(m, "name"), hint: text(m, "hint"), patches: Vec::new(), pointer: Some(p) });
+            continue;
+        }
         let mut patches = Vec::new();
         for p in m.get("memory").and_then(Value::as_array).ok_or("a mod without memory")? {
             patches.push(patch_of(p)?);
@@ -111,7 +118,7 @@ pub fn parse_json(src: &str) -> Result<CheatFile, String> {
             h if h.is_empty() => text(m, "description"),
             h => h,
         };
-        mods.push(Mod { name: text(m, "name"), hint, patches });
+        mods.push(Mod { name: text(m, "name"), hint, patches, pointer: None });
     }
     let process = match text(&v, "process") {
         p if p.is_empty() => "eboot.bin".to_string(),
@@ -268,7 +275,7 @@ pub fn parse_shn(bytes: &[u8]) -> Result<CheatFile, String> {
             patches.push(Patch { offset, on, expected: off.clone(), off, absolute });
         }
         if !patches.is_empty() {
-            mods.push(Mod { name: attr(tag, "Text"), hint: attr(tag, "Description"), patches });
+            mods.push(Mod { name: attr(tag, "Text"), hint: attr(tag, "Description"), patches, pointer: None });
         }
     }
     if mods.is_empty() {
@@ -302,7 +309,7 @@ fn spaced(b: &[u8]) -> String {
 }
 
 /// A cheat file as a `.shn` (the Trainer XML `parse_shn` reads), UTF-8. What `.shn` cannot hold is left out: an
-/// `expected` other than `off`, and every credit but the first (`Moder`).
+/// `expected` other than `off`, every credit but the first (`Moder`), and MaxPack's own chain cheats.
 pub fn to_shn(f: &CheatFile) -> String {
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
     out += &format!(
@@ -313,7 +320,7 @@ pub fn to_shn(f: &CheatFile) -> String {
         escape(&f.version),
         escape(&f.process)
     );
-    for m in &f.mods {
+    for m in f.mods.iter().filter(|m| m.pointer.is_none()) {
         out += &format!("  <Cheat Text=\"{}\" Description=\"{}\">\n", escape(&m.name), escape(&m.hint));
         for p in &m.patches {
             out += &format!(
@@ -339,6 +346,13 @@ pub fn to_json(f: &CheatFile) -> String {
         .mods
         .iter()
         .map(|m| {
+            if let Some(p) = &m.pointer {
+                let mut v = crate::pointers::chain_mod(&m.name, &p.chain, &p.kind, p.value);
+                if !m.hint.is_empty() {
+                    v["hint"] = Value::String(m.hint.clone());
+                }
+                return v;
+            }
             let memory: Vec<Value> = m
                 .patches
                 .iter()
@@ -705,6 +719,22 @@ mod tests {
     fn export_names() {
         assert_eq!(export_name("PPSA07642_02.002.000_finder.json", "shn"), "PPSA07642_02.002.000_finder.shn");
         assert_eq!(export_name("CUSA00031_01.00_2.SHN", "json"), "CUSA00031_01.00_2.json");
+    }
+
+    #[test]
+    fn chain_cheats_read_and_export() {
+        let src = r#"{"name":"G","id":"PPSA07642","version":"02.002.000","process":"eboot.bin","credits":["x"],"mods":[
+            {"name":"Patch","type":"checkbox","memory":[{"offset":"10","on":"90","off":"74"}]},
+            {"name":"Ammo","type":"pointer","pointer":{"offset":"3A1F28","offsets":["48","2C4"],"kind":"i32","value":9}}]}"#;
+        let f = parse_json(src).unwrap();
+        let p = f.mods[1].pointer.as_ref().unwrap();
+        assert_eq!((p.chain.base_off, p.chain.offsets.clone(), p.kind.as_str(), p.value), (0x3a1f28, vec![0x48, 0x2c4], "i32", 9.0));
+        assert!(f.mods[1].patches.is_empty());
+        assert_eq!(parse_json(&to_json(&f)).unwrap(), f, "json keeps chain cheats");
+        let shn = parse_shn(to_shn(&f).as_bytes()).unwrap();
+        assert_eq!(shn.mods.len(), 1, "shn leaves chain cheats out");
+        let bad = src.replace("\"offsets\":[\"48\",\"2C4\"]", "\"offsets\":[]");
+        assert!(parse_json(&bad).is_err());
     }
 
 }
