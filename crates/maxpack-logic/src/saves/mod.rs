@@ -86,9 +86,13 @@ pub fn valid_title_id(s: &str) -> bool {
     b.len() == 9 && b[..4].iter().all(u8::is_ascii_uppercase) && b[4..].iter().all(u8::is_ascii_digit)
 }
 
-/// A save's directory name: 1 to 32 of `[A-Za-z0-9_-]`.
+/// A save's directory name: 1 to 32 of `[A-Za-z0-9_.-]`. A dot may be inside (a game names its saves, and some do:
+/// `GriffinSave.6`), never first and never two together, so the name is no path's own (`.`, `..`) and hides nothing.
 pub fn valid_dir(s: &str) -> bool {
-    (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    (1..=32).contains(&s.len())
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        && !s.starts_with('.')
+        && !s.contains("..")
 }
 
 /// A PS4 title (`CUSA`): its saves are listed, backed up later (another key and image layout).
@@ -1001,8 +1005,10 @@ mod tests {
             assert!(!valid_title_id(bad), "{bad}");
         }
         assert!(valid_dir("sce_sdmemory") && valid_dir("SAVEDATA00") && valid_dir("a-b"));
+        // a game may name a save with a dot inside (GriffinSave.6): never one that is a path's own name or hides
+        assert!(valid_dir("GriffinSave.6") && valid_dir("a.b.c") && valid_dir("a."));
         let long = "x".repeat(33);
-        for bad in ["", "a/b", "..", "a.b", long.as_str()] {
+        for bad in ["", "a/b", "..", ".", ".a", "a..b", "a\\b", long.as_str()] {
             assert!(!valid_dir(bad), "{bad}");
         }
     }
