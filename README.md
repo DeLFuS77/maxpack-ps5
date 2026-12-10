@@ -77,7 +77,7 @@ of [why MaxPack exists](https://github.com/DeLFuS77/maxpack#why-maxpack-exists).
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [The MaxPack family](#the-maxpack-family)
-- [Features](#features)
+- [Features](#features), with [saves (beta)](#saves-beta)
 - [Fakelib per game](#fakelib-per-game)
 - [Recommended settings](#recommended-settings)
 - [Trust and updates](#trust-and-updates)
@@ -450,6 +450,20 @@ the game, excluded paths and the `payloads.json` catalog for ps5-payload-manager
   checked against their `SHA256SUMS`, and only after the console has proved it refuses forged
   certificates.
 
+### Saves (beta)
+
+In the pre-release [1.6.0-beta.1](https://github.com/DeLFuS77/maxpack-ps5/releases/tag/v1.6.0-beta.1), with [MaxPack for the PC 1.7.0-beta.2](https://github.com/DeLFuS77/maxpack/releases/tag/v1.7.0-beta.2), which has the page for it (**Saves**, under **Console**):
+
+- **Backups** of each user's saves, PS5 and PS4 games: an exact backup, which goes back only to its own save, and a copy for another user, which the console signs again for the user it is restored into.
+- **Restore and undo.** Before a restore writes over a save, the console keeps that save as an automatic backup, so the restore can be undone. Every backup is checked before it counts and before it is restored.
+- **The same game of another region.** A game has another title id in each region; a copy for another user can be restored into the same game of another region. For a console that has the other region's game, a PS5 save can also be backed up under the other title id.
+- **To another console, with no jailbreak.** MaxPack for the PC poses as a PS5 in the other console's own Data Transfer (Settings › System › System Software › Data Transfer) and sends it the game's saves.
+- **Names, regions and icons** of the games in the list, also of a game that is no longer installed.
+
+Tried on a PS5 on firmware 13.60 with kstuff-ng 1.04: the saves of a game restored into the same game of another region, which loaded them; a save sent to a second PS5 with no jailbreak, where the game loaded it; the games' names, regions and icons. Not tried yet: a backup made under another title id. Keep a cloud backup of a console's saves before you send anything to it. Step by step: [the saves guide](https://github.com/DeLFuS77/maxpack/blob/main/docs/saves.md).
+
+The pre-release is not what the self-update or the **Latest** download give: download its `maxpack.elf` from [its release page](https://github.com/DeLFuS77/maxpack-ps5/releases/tag/v1.6.0-beta.1) and send it by hand. It also fixes a hang: on firmware 13.60 with kstuff-ng 1.04, starting MaxPack from the payload manager after playing a game installed from a `.pkg` froze the console. That fix was tried on the build that made it, not yet on 1.6.0-beta.1 itself.
+
 ### On the PC
 
 The `.p5z` files come from [MaxPack for the PC](https://github.com/DeLFuS77/maxpack): drop your dumps,
@@ -540,6 +554,7 @@ does not change the manager's copy, so if the manager starts MaxPack at boot, up
 | Document | What is in it |
 |---|---|
 | [User guide](https://github.com/DeLFuS77/maxpack/blob/main/docs/guide.md) | The complete guide, PC and console, from download to playing, with common problems. |
+| [Saves guide](https://github.com/DeLFuS77/maxpack/blob/main/docs/saves.md) | Saves (beta), step by step: backups, restore and undo, another region, another console. |
 | [docs/compatibility.md](docs/compatibility.md) | Games tested, with firmware, mounter and result. Add yours. |
 | [docs/console-tests.md](docs/console-tests.md) | The full checklist for testing MaxPack on a PS5. |
 | [DESIGN.md](DESIGN.md) | How it works: sources, caches, registering, launching, the web API, the installer. |
@@ -553,10 +568,7 @@ does not change the manager's copy, so if the manager starts MaxPack at boot, up
 <details>
 <summary><b>Does MaxPack touch my saves or trophies?</b></summary>
 
-No. Saves and trophies are kept by the console's own services, outside the game files, and MaxPack
-neither moves nor deletes them. Registering a game sets up its trophy data on the system the same way
-ShadowMountPlus does, and **Delete** in a game's sheet removes only the game and its cache. Back up
-your saves anyway: see the [disclaimer](#legal-and-disclaimer).
+Playing and installing games does not. Saves and trophies are kept by the console's own services, outside the game files. Registering a game sets up its trophy data on the system the same way ShadowMountPlus does, and **Delete** in a game's sheet removes only the game and its cache. From 1.6.0-beta.1, MaxPack also works with saves, but only when you ask it to from the **Saves** section of MaxPack for the PC: it makes backups of them, and a restore writes a backup over a save after it keeps that save as an automatic backup ([saves (beta)](#saves-beta)). Back up your saves anyway: see the [disclaimer](#legal-and-disclaimer).
 </details>
 
 <details>
@@ -645,6 +657,8 @@ is where it stands:
 | The page of 1.5.0 (screens that fit the TV, several installs in a queue, copying or moving a `.p5z`) | The page **used on a real PS5** (firmware 13.60) while it was made, and a 1 GB `.p5z` moved from an M.2 drive to the internal SSD. Installing from the queue, Cancel and a copy that keeps its original are still to test (console checklist, section 18). |
 | Stepping aside when the console installs a `.pkg` MaxPack has | **Tested on a real PS5** (firmware 13.60): a `.pkg` MaxPack had registered was installed over it from Package Installer onto an M.2 drive; MaxPack stepped aside and took back its mount, and the installed game started. An install that starts while MaxPack is still preparing the same game is still to test (console checklist, B.12b). |
 | The library, Play, hide, Copy report, installer, excluded paths, living with ShadowMountPlus and Kraken Mount, the tile, the self-update | Done and tested on the PC; their pass through the console checklist is still under way. |
+| Saves (1.6.0-beta.1, a pre-release) | **Partly tried on a real PS5** (firmware 13.60, kstuff-ng 1.04): a game's saves restored into the same game of another region, which loaded them; a save sent to a second PS5 with no jailbreak, where the game loaded it; the games' names, regions and icons. Not tried yet: a backup made under another title id ([details](#saves-beta)). |
+| The start after playing a game installed from a `.pkg` (1.6.0-beta.1) | Fixed: on firmware 13.60 with kstuff-ng 1.04 it no longer hangs the console. Tried on the build that made the fix, not yet on 1.6.0-beta.1 itself. |
 | Everything inherited from Kraken Mount 0.3.1 | Kept as in Kraken Mount, a released mounter; MaxPack's own pass through that part of the checklist (section B) is still to do. |
 
 The full console checklist is [docs/console-tests.md](docs/console-tests.md), and every game tried
