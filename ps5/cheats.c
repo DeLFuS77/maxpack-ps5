@@ -122,3 +122,98 @@ uint64_t mp_proc_module_base(int pid, const char *name, char *out, size_t cap) {
                  (unsigned long long)entry0);
     return base;
 }
+
+/* The value finder's side (src/finder.rs): the game's memory that a program can write, as runs of pages. */
+
+#define PG_RW 0x02ul
+#define PG_U 0x04ul
+#define PG_PWT 0x08ul
+#define PG_PCD 0x10ul
+/* No RAM of the console lies above this: a mapping past it is a device's, never read. */
+#define PADDR_MAX (32ul << 30)
+
+/* One run: `len` bytes from the game's `vaddr`, at physical `paddr` (contiguous in both). */
+struct mp_run {
+    uint64_t vaddr, paddr, len;
+};
+
+struct runs {
+    struct mp_run *out;
+    size_t cap, n;
+};
+
+static void add_run(struct runs *r, uint64_t vaddr, uint64_t paddr, uint64_t len) {
+    if (r->n && r->n <= r->cap) {
+        struct mp_run *last = &r->out[r->n - 1];
+        if (last->vaddr + last->len == vaddr && last->paddr + last->len == paddr) {
+            last->len += len;
+            return;
+        }
+    }
+    if (r->n < r->cap)
+        r->out[r->n] = (struct mp_run){vaddr, paddr, len};
+    r->n++;
+}
+
+/* Reads one page-table page (512 entries) at physical `frame` through the page tables' direct map. 0, or -1. */
+static int table(uint64_t dmap, uint64_t frame, uint64_t *t) {
+    mp_kernel_lock();
+    int r = kernel_copyout((intptr_t)(dmap + (frame & PG_FRAME)), t, 4096);
+    mp_kernel_unlock();
+    return r ? -1 : 0;
+}
+
+static void walk(struct runs *r, uint64_t dmap, uint64_t frame, int bit, uint64_t va) {
+    uint64_t t[512];
+    if (table(dmap, frame, t))
+        return;
+    for (int i = 0; i < 512; i++) {
+        uint64_t e = t[i], v = va | ((uint64_t)i << bit);
+        /* Present, reachable from user mode and writable at every level; cached (a device's memory is not). */
+        if ((e & (PG_V | PG_U | PG_RW)) != (PG_V | PG_U | PG_RW) || (e & (PG_PWT | PG_PCD)))
+            continue;
+        if (bit == 12 || (bit < 39 && (e & PG_PS))) {
+            uint64_t span = 1ul << bit, pa = e & ((1ul << 52) - span);
+            if (pa + span <= PADDR_MAX)
+                add_run(r, v, pa, span);
+        } else {
+            walk(r, dmap, e, bit - 9, v);
+        }
+    }
+}
+
+/* The game's writable memory as runs, in address order: up to `cap` in `out`, and how many there are in `*n` (more
+ * than `cap`: call again with room for them). Only the lower half (user space) is walked. 0, or -1. */
+int mp_proc_runs(int pid, struct mp_run *out, size_t cap, size_t *n) {
+    uint64_t vmspace, pml4u, cr3;
+    mp_kernel_lock();
+    intptr_t proc = kernel_get_proc(pid);
+    int bad = !proc || !KERNEL_OFFSET_VMSPACE_VM_PMAP ||
+              kernel_copyout(proc + KERNEL_OFFSET_PROC_P_VMSPACE, &vmspace, sizeof vmspace) ||
+              kernel_copyout(vmspace + KERNEL_OFFSET_VMSPACE_VM_PMAP + 0x20, &pml4u, sizeof pml4u) ||
+              kernel_copyout(vmspace + KERNEL_OFFSET_VMSPACE_VM_PMAP + 0x28, &cr3, sizeof cr3);
+    mp_kernel_unlock();
+    if (bad)
+        return -1;
+    uint64_t dmap = pml4u - cr3, top[512];
+    if (table(dmap, cr3, top))
+        return -1;
+    struct runs r = {out, cap, 0};
+    for (int i = 0; i < 256; i++) {
+        uint64_t e = top[i];
+        if ((e & (PG_V | PG_U | PG_RW)) == (PG_V | PG_U | PG_RW))
+            walk(&r, dmap, e, 30, (uint64_t)i << 39);
+    }
+    *n = r.n;
+    return 0;
+}
+
+/* Reads `len` bytes of RAM at physical `paddr` (from mp_proc_runs). 0, or -1. */
+int mp_phys_read(uint64_t paddr, void *buf, size_t len) {
+    if (!KERNEL_ADDRESS_DMAP_BASE || paddr + len > PADDR_MAX)
+        return -1;
+    mp_kernel_lock();
+    int r = kernel_copyout((intptr_t)(KERNEL_ADDRESS_DMAP_BASE + paddr), buf, len);
+    mp_kernel_unlock();
+    return r ? -1 : 0;
+}

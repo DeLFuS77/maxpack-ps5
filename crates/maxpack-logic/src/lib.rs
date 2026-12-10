@@ -7,6 +7,7 @@ pub mod crash;
 pub mod dups;
 pub mod exclude;
 pub mod fakelib;
+pub mod finder;
 pub mod fresh;
 pub mod http;
 pub mod image_mount;

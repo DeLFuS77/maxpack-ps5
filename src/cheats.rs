@@ -16,7 +16,7 @@ extern "C" {
 }
 
 /// The user's cheat files (`<TID>_<version>[_<process>].json` or `.shn`).
-const DIR: &str = "/data/maxpack/cheats";
+pub(crate) const DIR: &str = "/data/maxpack/cheats";
 /// A cheat file larger than this is refused. ponytail: the upload is a whole request, so web::MAX_REQUEST (16 KiB)
 /// limits it first; larger files come from the collections (`fetch`) or go in by FTP until the PC app sends them.
 const MAX_FILE: usize = 4 << 20;
@@ -27,7 +27,7 @@ const INDEXES: [&str; 2] = ["json", "shn"];
 /// An index larger than this is refused (they are under 100 KB today).
 const MAX_INDEX: usize = 2 << 20;
 
-fn refuse(status: u16, code: &str, detail: impl Into<String>) -> (u16, Value) {
+pub(crate) fn refuse(status: u16, code: &str, detail: impl Into<String>) -> (u16, Value) {
     (status, json!({"ok": false, "code": code, "detail": detail.into()}))
 }
 
@@ -36,10 +36,10 @@ fn hex(b: &[u8]) -> String {
 }
 
 /// The game running now: title id, its content version, its pid.
-struct Game {
-    tid: String,
-    version: String,
-    pid: libc::pid_t,
+pub(crate) struct Game {
+    pub(crate) tid: String,
+    pub(crate) version: String,
+    pub(crate) pid: libc::pid_t,
 }
 
 /// The content version of `tid`: the installed copy's appmeta, else the copy MaxPack registered.
@@ -55,7 +55,7 @@ fn version_of(tid: &str) -> String {
     String::new()
 }
 
-fn running_game() -> Result<Game, (u16, Value)> {
+pub(crate) fn running_game() -> Result<Game, (u16, Value)> {
     let tids = crate::launch::games_running().map_err(|e| refuse(500, "proc_walk", e.to_string()))?;
     let Some(tid) = tids.into_iter().next() else {
         return Err(refuse(409, "no_game", "no game is running"));
@@ -65,7 +65,7 @@ fn running_game() -> Result<Game, (u16, Value)> {
 }
 
 /// The base of the cheat file's module (`process`, usually eboot.bin) in the game, and what was tried.
-fn base_of(pid: libc::pid_t, process: &str) -> (u64, Value) {
+pub(crate) fn base_of(pid: libc::pid_t, process: &str) -> (u64, Value) {
     let name = CString::new(process).unwrap_or_else(|_| CString::new("eboot.bin").unwrap());
     let mut out = vec![0u8; 512];
     // SAFETY: `out` is writable for its length; the C side writes a NUL-terminated string within it.
@@ -249,7 +249,7 @@ pub fn toggle(body: &[u8]) -> (u16, Value) {
 }
 
 /// Writes `body` as cheat file `name` (through a `.part` file and a rename, so a half-written file is never read).
-fn keep(name: &str, body: &[u8]) -> std::io::Result<()> {
+pub(crate) fn keep(name: &str, body: &[u8]) -> std::io::Result<()> {
     let dir = PathBuf::from(DIR);
     let tmp = dir.join(format!(".{name}.part"));
     let done = fs::create_dir_all(&dir).and_then(|_| fs::write(&tmp, body)).and_then(|_| fs::rename(&tmp, dir.join(name)));

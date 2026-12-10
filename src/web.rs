@@ -588,6 +588,15 @@ fn cheats_route(state: &State, head: &str, method: &str, path: &str, query: &str
         ("POST", "/api/cheats/upload") => crate::cheats::upload(query, body),
         ("POST", "/api/cheats/delete") => crate::cheats::delete(body),
         ("POST", "/api/cheats/fetch") => crate::cheats::fetch(),
+        // The value finder (src/finder.rs).
+        ("GET", "/api/cheats/finder") => crate::finder::state(),
+        ("POST", "/api/cheats/finder/start") => crate::finder::start(body),
+        ("POST", "/api/cheats/finder/step") => crate::finder::step(body),
+        ("POST", "/api/cheats/finder/cancel") => crate::finder::cancel(),
+        ("POST", "/api/cheats/finder/reset") => crate::finder::reset(),
+        ("POST", "/api/cheats/finder/set") => crate::finder::set(body),
+        ("POST", "/api/cheats/finder/unfreeze") => crate::finder::unfreeze(body),
+        ("POST", "/api/cheats/finder/save") => crate::finder::save(body),
         _ => (404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"})),
     };
     reply(code, "application/json", v.to_string())
