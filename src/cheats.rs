@@ -349,6 +349,24 @@ pub fn fetch() -> (u16, Value) {
 }
 
 /// POST /api/cheats/delete `{"file"}`.
+/// GET /api/cheats/export?file=<name>&as=json|shn: cheat file `name` written in the other tools' format, as a
+/// download (the copy is kept in /data/maxpack/finder/export.<as> while it is sent). `.mc4` is not written: it is
+/// encrypted with a key MaxPack does not carry.
+pub fn export(query: &str) -> Result<(PathBuf, u64, String), (u16, Value)> {
+    let q = |k| maxpack_logic::receive::query_param(query, k).unwrap_or_default();
+    let (name, ext) = (q("file"), q("as"));
+    if !logic::safe_file_name(name) || !(ext == "json" || ext == "shn") {
+        return Err(refuse(400, "bad_name", "expected ?file=<cheat file>&as=json|shn"));
+    }
+    let bytes = fs::read(Path::new(DIR).join(name)).map_err(|e| refuse(404, "no_file", e.to_string()))?;
+    let f = logic::parse_file(name, &bytes).map_err(|e| refuse(422, "unreadable", e))?;
+    let text = if ext == "shn" { logic::to_shn(&f) } else { logic::to_json(&f) };
+    let out = PathBuf::from(format!("/data/maxpack/finder/export.{ext}"));
+    let _ = fs::create_dir_all("/data/maxpack/finder");
+    fs::write(&out, text.as_bytes()).map_err(|e| refuse(500, "write_failed", e.to_string()))?;
+    Ok((out, text.len() as u64, logic::export_name(name, ext)))
+}
+
 pub fn delete(body: &[u8]) -> (u16, Value) {
     let name = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["file"].as_str().map(str::to_string)).unwrap_or_default();
     if !logic::safe_file_name(&name) {

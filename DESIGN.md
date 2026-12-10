@@ -1444,6 +1444,10 @@ is bundled. A file fits the game running now when its title id and its version (
   `description`); `.shn` is the Trainer XML of PS4 Cheater (`<Cheat Text Description>` of `<Cheatline>` with `Offset`,
   `ValueOn`/`ValueOff`, optional `Absolute`; UTF-16 with a byte-order mark or UTF-8), whose `Section` is not used and
   whose lines with an empty value are skipped, as etaHEN does. `.mc4` (encrypted) is not read.
+- **Export** (`GET /api/cheats/export?file=&as=json|shn`, `maxpack_logic::cheats::{to_json, to_shn}`): any cheat
+  file, the value finder's included, downloaded in the other format for other cheat tools. `.shn` cannot hold an
+  `expected` other than `off` nor more than one credit; those are left out. `.mc4` is not written: it is encrypted
+  with a key MaxPack does not carry.
 - **Memory** (`ps5/cheats.c`): the game is never attached or stopped. An address is turned into a physical one by
   walking the game's page tables (after the SDK's `kernel_proc_getpaddr`) and copied through the kernel's direct map,
   so page protection plays no part. Not `kernel_proc_copyin`: it tries mdbg first, whose writes report success without

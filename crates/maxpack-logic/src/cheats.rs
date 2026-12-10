@@ -289,6 +289,88 @@ pub fn parse_shn(bytes: &[u8]) -> Result<CheatFile, String> {
     })
 }
 
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+}
+
+fn dashed(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join("-")
+}
+
+fn spaced(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ")
+}
+
+/// A cheat file as a `.shn` (the Trainer XML `parse_shn` reads), UTF-8. What `.shn` cannot hold is left out: an
+/// `expected` other than `off`, and every credit but the first (`Moder`).
+pub fn to_shn(f: &CheatFile) -> String {
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+    out += &format!(
+        "<Trainer Game=\"{}\" Moder=\"{}\" Cusa=\"{}\" Version=\"{}\" Process=\"{}\">\n",
+        escape(&f.name),
+        escape(f.credits.first().map(String::as_str).unwrap_or_default()),
+        escape(&f.id),
+        escape(&f.version),
+        escape(&f.process)
+    );
+    for m in &f.mods {
+        out += &format!("  <Cheat Text=\"{}\" Description=\"{}\">\n", escape(&m.name), escape(&m.hint));
+        for p in &m.patches {
+            out += &format!(
+                "    <Cheatline>\n      <Offset>{:X}</Offset>\n      <Section>0</Section>\n      <ValueOn>{}</ValueOn>\n      <ValueOff>{}</ValueOff>\n",
+                p.offset,
+                dashed(&p.on),
+                dashed(&p.off)
+            );
+            if p.absolute {
+                out += "      <Absolute>true</Absolute>\n";
+            }
+            out += "    </Cheatline>\n";
+        }
+        out += "  </Cheat>\n";
+    }
+    out += "</Trainer>\n";
+    out
+}
+
+/// A cheat file as a GoldHEN/etaHEN `.json` (what `parse_json` reads): one checkbox mod per cheat.
+pub fn to_json(f: &CheatFile) -> String {
+    let mods: Vec<Value> = f
+        .mods
+        .iter()
+        .map(|m| {
+            let memory: Vec<Value> = m
+                .patches
+                .iter()
+                .map(|p| {
+                    let mut v = serde_json::json!({"offset": format!("{:X}", p.offset), "on": spaced(&p.on), "off": spaced(&p.off)});
+                    if p.expected != p.off {
+                        v["expected"] = Value::String(spaced(&p.expected));
+                    }
+                    if p.absolute {
+                        v["absolute"] = Value::Bool(true);
+                    }
+                    v
+                })
+                .collect();
+            let mut v = serde_json::json!({"name": m.name, "type": "checkbox", "memory": memory});
+            if !m.hint.is_empty() {
+                v["hint"] = Value::String(m.hint.clone());
+            }
+            v
+        })
+        .collect();
+    let v = serde_json::json!({"name": f.name, "id": f.id, "version": f.version, "process": f.process, "credits": f.credits, "mods": mods});
+    serde_json::to_string_pretty(&v).unwrap_or_default()
+}
+
+/// The download name of cheat file `name` written as `ext` (`json` or `shn`): its stem with the new extension.
+pub fn export_name(name: &str, ext: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    let stem = if lower.ends_with(".json") { &name[..name.len() - 5] } else if lower.ends_with(".shn") { &name[..name.len() - 4] } else { name };
+    format!("{stem}.{ext}")
+}
+
 /// A file a cheat collection's index (`json.txt`, `shn.txt`: lines `<file>=<game name>`) lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexEntry {
@@ -605,4 +687,24 @@ mod tests {
         let m = parse_json(src).unwrap().mods.remove(0);
         assert_eq!(plan(&m, 0x1000, true, &[vec![0]]), Verdict::Ready(vec![Write { addr: 0x8000, bytes: vec![1] }]));
     }
+    #[test]
+    fn shn_and_json_round_trip() {
+        let f = parse_shn(SHN.as_bytes()).unwrap();
+        assert_eq!(parse_shn(to_shn(&f).as_bytes()).unwrap(), f);
+        assert_eq!(parse_json(&to_json(&f)).unwrap(), f);
+        let mut g = f.clone();
+        g.name = "A <b> & \"c\" 'd'".into();
+        g.mods[0].patches[0].expected = vec![0, 0, 0];
+        assert_eq!(parse_json(&to_json(&g)).unwrap(), g, "json keeps expected");
+        let back = parse_shn(to_shn(&g).as_bytes()).unwrap();
+        assert_eq!(back.name, g.name);
+        assert_eq!(back.mods[0].patches[0].expected, g.mods[0].patches[0].off, "shn has no expected");
+    }
+
+    #[test]
+    fn export_names() {
+        assert_eq!(export_name("PPSA07642_02.002.000_finder.json", "shn"), "PPSA07642_02.002.000_finder.shn");
+        assert_eq!(export_name("CUSA00031_01.00_2.SHN", "json"), "CUSA00031_01.00_2.json");
+    }
+
 }

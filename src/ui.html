@@ -1887,6 +1887,7 @@ var MSG = {
     cheatsErr_bad_code: "Cheats are private: open this page on the console.",
     cheatsErr_other: "Something went wrong: {detail}",
     cheatsErr_net: "MaxPack did not answer.",
+    cheatsExport: "Download as {ext} for other cheat tools",
     fdTitle: "Find a number in the game",
     fdStart: "Type the number you see on screen now, for example your bullets.",
     fdSearch: "Search",
@@ -2402,6 +2403,7 @@ var MSG = {
     cheatsErr_bad_code: "Читы закрыты: откройте эту страницу на консоли.",
     cheatsErr_other: "Что-то пошло не так: {detail}",
     cheatsErr_net: "MaxPack не ответил.",
+    cheatsExport: "Скачать как {ext} для других программ читов",
     fdTitle: "Найти число в игре",
     fdStart: "Введите число, которое сейчас видите на экране, например количество патронов.",
     fdSearch: "Искать",
@@ -2908,6 +2910,7 @@ var MSG = {
     cheatsErr_bad_code: "金手指为私有功能：请在主机上打开此页面。",
     cheatsErr_other: "出错了：{detail}",
     cheatsErr_net: "MaxPack 没有响应。",
+    cheatsExport: "下载为 {ext}，供其他金手指工具使用",
     fdTitle: "在游戏中查找数值",
     fdStart: "输入你现在在屏幕上看到的数字，例如子弹数。",
     fdSearch: "搜索",
@@ -3423,6 +3426,7 @@ var MSG = {
     cheatsErr_bad_code: "Cheats sind privat: öffne diese Seite auf der Konsole.",
     cheatsErr_other: "Etwas ist schiefgelaufen: {detail}",
     cheatsErr_net: "MaxPack hat nicht geantwortet.",
+    cheatsExport: "Als {ext} für andere Cheat-Tools herunterladen",
     fdTitle: "Eine Zahl im Spiel finden",
     fdStart: "Gib die Zahl ein, die du jetzt auf dem Bildschirm siehst, zum Beispiel deine Munition.",
     fdSearch: "Suchen",
@@ -3870,6 +3874,7 @@ var MSG = {
     cheatsErr_bad_code: "Los trucos son privados: abre esta página en la consola.",
     cheatsErr_other: "Algo ha fallado: {detail}",
     cheatsErr_net: "MaxPack no ha respondido.",
+    cheatsExport: "Descargar como {ext} para otras herramientas de trucos",
     fdTitle: "Buscar un número del juego",
     fdStart: "Escribe el número que ves ahora en pantalla, por ejemplo tus balas.",
     fdSearch: "Buscar",
@@ -4387,6 +4392,7 @@ var MSG = {
     cheatsErr_bad_code: "Les triches sont privées : ouvrez cette page sur la console.",
     cheatsErr_other: "Un problème est survenu : {detail}",
     cheatsErr_net: "MaxPack n'a pas répondu.",
+    cheatsExport: "Télécharger en {ext} pour d'autres outils de triche",
     fdTitle: "Trouver un nombre dans le jeu",
     fdStart: "Tape le nombre que tu vois à l'écran, par exemple tes balles.",
     fdSearch: "Chercher",
@@ -4895,6 +4901,7 @@ var MSG = {
     cheatsErr_bad_code: "チートは非公開です: このページはコンソールで開いてください。",
     cheatsErr_other: "問題が発生しました: {detail}",
     cheatsErr_net: "MaxPack から応答がありません。",
+    cheatsExport: "他のチートツール用に {ext} でダウンロード",
     fdTitle: "ゲーム内の数値を探す",
     fdStart: "いま画面に見えている数値を入力してください（例：弾の数）。",
     fdSearch: "検索",
@@ -5410,6 +5417,7 @@ var MSG = {
     cheatsErr_bad_code: "As trapaças são privadas: abra esta página no console.",
     cheatsErr_other: "Algo deu errado: {detail}",
     cheatsErr_net: "O MaxPack não respondeu.",
+    cheatsExport: "Baixar como {ext} para outras ferramentas de trapaça",
     fdTitle: "Encontrar um número no jogo",
     fdStart: "Digite o número que você vê agora na tela, por exemplo suas balas.",
     fdSearch: "Buscar",
@@ -5926,6 +5934,7 @@ var MSG = {
     cheatsErr_bad_code: "I trucchi sono privati: apri questa pagina sulla console.",
     cheatsErr_other: "Qualcosa è andato storto: {detail}",
     cheatsErr_net: "MaxPack non ha risposto.",
+    cheatsExport: "Scarica come {ext} per altri strumenti di trucchi",
     fdTitle: "Trova un numero nel gioco",
     fdStart: "Scrivi il numero che vedi ora sullo schermo, per esempio i tuoi proiettili.",
     fdSearch: "Cerca",
@@ -6433,6 +6442,7 @@ var MSG = {
     cheatsErr_bad_code: "치트는 비공개입니다. 이 페이지를 콘솔에서 여세요.",
     cheatsErr_other: "문제가 생겼습니다: {detail}",
     cheatsErr_net: "MaxPack이 응답하지 않았습니다.",
+    cheatsExport: "다른 치트 도구용 {ext}(으)로 다운로드",
     fdTitle: "게임 속 숫자 찾기",
     fdStart: "지금 화면에 보이는 숫자를 입력하세요. 예: 총알 수.",
     fdSearch: "검색",
@@ -6947,6 +6957,7 @@ var MSG = {
     cheatsErr_bad_code: "الغش خاص: افتح هذه الصفحة على الجهاز.",
     cheatsErr_other: "حدث خطأ: {detail}",
     cheatsErr_net: "لم يستجب MaxPack.",
+    cheatsExport: "نزّله بصيغة {ext} لأدوات الغش الأخرى",
     fdTitle: "ابحث عن رقم في اللعبة",
     fdStart: "اكتب الرقم الذي تراه الآن على الشاشة، مثل عدد الرصاصات.",
     fdSearch: "بحث",
@@ -10068,6 +10079,13 @@ function chCard(f) {
   if (f.credits && f.credits.length) meta.push(t('cheatsBy', { who: f.credits.join(', ') }));
   main.appendChild(el('div', 'sv-meta', meta.join(' · ')));
   if (f.error) main.appendChild(el('div', 'sv-meta sv-flag', t('cheatsBroken', { detail: f.error })));
+  else {
+    // A copy for other cheat tools, in the other format (GET /api/cheats/export).
+    var ext = /\.shn$/i.test(f.file) ? 'json' : 'shn', dl = el('a', 'sv-meta', t('cheatsExport', { ext: '.' + ext }));
+    dl.href = '/api/cheats/export?file=' + encodeURIComponent(f.file) + '&as=' + ext;
+    dl.setAttribute('download', '');
+    main.appendChild(dl);
+  }
   head.appendChild(main);
   var del = el('button', null, t('cheatsDelete'));
   del.type = 'button';

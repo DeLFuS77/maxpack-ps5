@@ -1148,6 +1148,11 @@ http.createServer((req, res) => {
       const b = req.method === 'POST' ? JSON.parse(chunks || '{}') : {};
       if (req.method === 'GET' && p === '/api/cheats') return json(res, 200, cheatsList());
       if (req.method === 'GET' && p === '/api/cheats/finder') return json(res, 200, finderState());
+      if (req.method === 'GET' && p === '/api/cheats/export') {
+        const q = new URL(req.url, 'http://x').searchParams, name = (q.get('file') || '').replace(/\.(json|shn)$/i, '') + '.' + q.get('as');
+        res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="' + name + '"' });
+        return res.end('mock export\n');
+      }
       if (req.method === 'POST' && p.startsWith('/api/cheats/finder/')) {
         const what = p.slice('/api/cheats/finder/'.length);
         if (finder.busy && what !== 'cancel') return json(res, 409, { ok: false, code: 'busy', detail: 'a search step is running' });

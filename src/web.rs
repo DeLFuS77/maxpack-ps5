@@ -581,6 +581,15 @@ fn cheats_route(state: &State, head: &str, method: &str, path: &str, query: &str
             return receive_reply(r.into());
         }
     }
+    if (method, path) == ("GET", "/api/cheats/export") {
+        return match crate::cheats::export(query) {
+            Ok((file, len, name)) => {
+                let ctype = if name.ends_with(".shn") { "application/xml" } else { "application/json" };
+                Reply { file: Some((file, len, name)), ..reply(200, ctype, Vec::new()) }
+            }
+            Err((code, v)) => reply(code, "application/json", v.to_string()),
+        };
+    }
     let (code, v) = match (method, path) {
         ("GET", "/api/cheats") => crate::cheats::list(),
         ("GET", "/api/cheats/probe") => crate::cheats::probe(query),
