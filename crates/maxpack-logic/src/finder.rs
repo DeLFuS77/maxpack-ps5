@@ -12,15 +12,22 @@ pub enum Kind {
     I16,
     /// 32-bit float, at a multiple of 4.
     F32,
+    /// 8-bit unsigned integer, at any address: searched only when asked (`byte_scan`), as most bytes of memory are
+    /// small numbers.
+    U8,
 }
 
+/// The kinds a search looks for at once.
 pub const KINDS: [Kind; 3] = [Kind::I32, Kind::I16, Kind::F32];
+/// Every kind a place, a list record or a cheat can be.
+pub const ALL_KINDS: [Kind; 4] = [Kind::I32, Kind::I16, Kind::F32, Kind::U8];
 
 impl Kind {
     pub fn size(self) -> usize {
         match self {
             Kind::I32 | Kind::F32 => 4,
             Kind::I16 => 2,
+            Kind::U8 => 1,
         }
     }
 
@@ -29,11 +36,12 @@ impl Kind {
             Kind::I32 => 0,
             Kind::I16 => 1,
             Kind::F32 => 2,
+            Kind::U8 => 3,
         }
     }
 
     pub fn from_code(c: u8) -> Option<Kind> {
-        KINDS.into_iter().find(|k| k.code() == c)
+        ALL_KINDS.into_iter().find(|k| k.code() == c)
     }
 
     pub fn name(self) -> &'static str {
@@ -41,6 +49,7 @@ impl Kind {
             Kind::I32 => "i32",
             Kind::I16 => "i16",
             Kind::F32 => "f32",
+            Kind::U8 => "u8",
         }
     }
 
@@ -51,6 +60,7 @@ impl Kind {
             Kind::I32 => i32::from_le_bytes(b.get(..4)?.try_into().ok()?) as f64,
             Kind::I16 => i16::from_le_bytes(b.get(..2)?.try_into().ok()?) as f64,
             Kind::F32 => f32::from_le_bytes(b.get(..4)?.try_into().ok()?) as f64,
+            Kind::U8 => *b.first()? as f64,
         };
         v.is_finite().then_some(v)
     }
@@ -68,6 +78,7 @@ impl Kind {
                 Some((v as i16).to_le_bytes().to_vec())
             }
             Kind::F32 if (v as f32) as f64 == v => Some((v as f32).to_le_bytes().to_vec()),
+            Kind::U8 if v.fract() == 0.0 && (0.0..=255.0).contains(&v) => Some(vec![v as u8]),
             _ => None,
         }
     }
@@ -124,6 +135,39 @@ pub fn first_scan(buf: &[u8], base: u64, target: f64, out: &mut Vec<Hit>) {
         }
         off += 2;
     }
+}
+
+/// The offsets in `buf` of every byte equal to `target`, appended to `out`: the first step of a search for a small
+/// number (one byte). Kept as offsets in their part of memory, 4 bytes each, as there can be tens of millions.
+pub fn byte_scan(buf: &[u8], target: u8, out: &mut Vec<u32>) {
+    out.extend(buf.iter().enumerate().filter(|(_, &b)| b == target).map(|(i, _)| i as u32));
+}
+
+/// The step after `byte_scan`: of the bytes at `offsets` (each held `old`), those that fit `step` in `new` (the same
+/// part of memory now, from address `base`), as places of kind U8.
+pub fn keep_bytes(step: Step, old: u8, new: &[u8], base: u64, offsets: &[u32], out: &mut Vec<Hit>) {
+    for &o in offsets {
+        if let Some(b) = new.get(o as usize..o as usize + 1) {
+            if keep(step, Kind::U8, &[old], b) {
+                out.push(Hit::new(base + o as u64, Kind::U8, b));
+            }
+        }
+    }
+}
+
+/// A group of `byte_scan` offsets on disk: the address of their part of memory (8 bytes LE) and how many offsets
+/// follow (4 bytes LE), then the offsets (4 bytes LE each).
+pub const GROUP: usize = 12;
+
+pub fn group_header(base: u64, n: u32) -> [u8; GROUP] {
+    let mut h = [0u8; GROUP];
+    h[..8].copy_from_slice(&base.to_le_bytes());
+    h[8..].copy_from_slice(&n.to_le_bytes());
+    h
+}
+
+pub fn parse_group_header(h: &[u8]) -> Option<(u64, u32)> {
+    Some((u64::from_le_bytes(h.get(..8)?.try_into().ok()?), u32::from_le_bytes(h.get(8..12)?.try_into().ok()?)))
 }
 
 /// What the user says happened to the number since the last step.
@@ -244,6 +288,46 @@ pub fn cheat_json(existing: Option<&str>, game: &str, tid: &str, version: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_numbers_in_one_byte() {
+        assert_eq!(Kind::U8.encode(6.0), Some(vec![6]));
+        assert_eq!(Kind::U8.encode(255.0), Some(vec![255]));
+        assert_eq!(Kind::U8.encode(256.0), None);
+        assert_eq!(Kind::U8.encode(-1.0), None);
+        assert_eq!(Kind::U8.encode(2.5), None);
+        assert_eq!(Kind::U8.value(&[7, 1, 2]), Some(7.0));
+        assert_eq!(Kind::from_code(Kind::U8.code()), Some(Kind::U8));
+        let h = Hit::new(0x1003, Kind::U8, &[9, 8]);
+        assert_eq!(from_record(&to_record(&h)), Some(h));
+        // A normal search does not look for single bytes.
+        let mut out = Vec::new();
+        first_scan(&[6, 6, 6, 6], 0x1000, 6.0, &mut out);
+        assert!(out.iter().all(|h| h.kind != Kind::U8));
+    }
+
+    #[test]
+    fn byte_search_then_a_step() {
+        let mut offs = Vec::new();
+        byte_scan(&[6, 0, 6, 6, 1, 6], 6, &mut offs);
+        assert_eq!(offs, vec![0, 2, 3, 5]);
+        // A shot: the byte at 3 went from 6 to 5, the one at 5 to 7, the rest stayed.
+        let now = [6, 0, 6, 5, 1, 7];
+        let mut out = Vec::new();
+        keep_bytes(Step::Is(5.0), 6, &now, 0x2000, &offs, &mut out);
+        assert_eq!(out, vec![Hit::new(0x2003, Kind::U8, &[5])]);
+        out.clear();
+        keep_bytes(Step::Down, 6, &now, 0x2000, &offs, &mut out);
+        assert_eq!(out.len(), 1);
+        out.clear();
+        keep_bytes(Step::Changed, 6, &now, 0x2000, &offs, &mut out);
+        assert_eq!(out.iter().map(|h| h.addr).collect::<Vec<_>>(), vec![0x2003, 0x2005]);
+        // An offset past the part read now is dropped, not a panic.
+        out.clear();
+        keep_bytes(Step::Same, 6, &now[..2], 0x2000, &offs, &mut out);
+        assert_eq!(out, vec![Hit::new(0x2000, Kind::U8, &[6])]);
+        assert_eq!(parse_group_header(&group_header(0xdead_0000, 42)), Some((0xdead_0000, 42)));
+    }
 
     #[test]
     fn encodes_only_what_fits() {

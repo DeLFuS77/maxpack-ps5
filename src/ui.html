@@ -1309,6 +1309,7 @@ button.inst-item { position: relative; }
         <button type="button" class="fd-link" id="fd-ch-drop" data-i18n="fdChDrop">Forget it</button>
       </div>
       <div id="fd-places"></div>
+      <button type="button" class="fd-link" id="fd-small" data-i18n="fdSmallLink" hidden>Search another way</button>
       <div class="fd-row" id="fd-end" hidden>
         <button type="button" id="fd-reset" data-i18n="fdReset">Start again</button>
       </div>
@@ -1959,6 +1960,8 @@ var MSG = {
     fdErr_no_chain_left: "No path leads to that number. Look at the number again and type it.",
     fdErr_chain_broken: "This cheat cannot find its number now. Load your game first.",
     fdErr_not_listed: "That option is no longer in the list. Start again.",
+    fdSmallLink: "None of them changes the game? Search another way",
+    fdStartSmall: "Type again the number you see now. This time it is searched as a small number: the first search takes longer.",
     savesTitle: "Saved games",
     savesHint: "Make a backup of a save (it goes back as it is, to this console and this user) or a copy for another user (its files: to give it to another user or console, or to edit it).",
     savesUser: "User",
@@ -2489,6 +2492,8 @@ var MSG = {
     fdErr_no_chain_left: "Ни один путь не ведёт к этому числу. Посмотрите на число ещё раз и введите его.",
     fdErr_chain_broken: "Этот чит сейчас не находит своё число. Сначала загрузите сохранение.",
     fdErr_not_listed: "Этого варианта больше нет в списке. Начните заново.",
+    fdSmallLink: "Ни один не меняет игру? Искать по-другому",
+    fdStartSmall: "Снова введите число, которое видите сейчас. На этот раз оно ищется как маленькое число: первый поиск идёт дольше.",
     savesTitle: "Сохранённые игры",
     savesHint: "Сделайте резервную копию сохранения (возвращается как есть на эту консоль и этому пользователю) или копию для другого пользователя (его файлы: для другого пользователя, другой консоли или для редактирования).",
     savesUser: "Пользователь",
@@ -3010,6 +3015,8 @@ var MSG = {
     fdErr_no_chain_left: "没有路径通向这个数字。请再看一下数字并重新输入。",
     fdErr_chain_broken: "这个金手指现在找不到它的数字。请先读取存档。",
     fdErr_not_listed: "这个选项已不在列表中。请重新开始。",
+    fdSmallLink: "都改不了游戏？换一种方式搜索",
+    fdStartSmall: "请再次输入你现在看到的数字。这次会按小数字搜索：第一次搜索需要更长时间。",
     savesTitle: "已保存的游戏",
     savesHint: "为存档制作备份（原样还原到此主机和此用户），或制作给其他用户的副本（其中的文件：用于给其他用户或主机，或用于编辑）。",
     savesUser: "用户",
@@ -3540,6 +3547,8 @@ var MSG = {
     fdErr_no_chain_left: "Kein Weg führt zu dieser Zahl. Sieh dir die Zahl noch einmal an und gib sie ein.",
     fdErr_chain_broken: "Dieser Cheat findet seine Zahl gerade nicht. Lade zuerst deinen Spielstand.",
     fdErr_not_listed: "Diese Option ist nicht mehr in der Liste. Fang neu an.",
+    fdSmallLink: "Keine ändert das Spiel? Anders suchen",
+    fdStartSmall: "Gib die Zahl, die du jetzt siehst, noch einmal ein. Diesmal wird sie als kleine Zahl gesucht: Die erste Suche dauert länger.",
     savesTitle: "Gespeicherte Spiele",
     savesHint: "Erstelle eine Sicherung eines Spielstands (sie kehrt unverändert auf diese Konsole und zu diesem Benutzer zurück) oder eine Kopie für einen anderen Benutzer (seine Dateien: für einen anderen Benutzer, eine andere Konsole oder zum Bearbeiten).",
     savesUser: "Benutzer",
@@ -4002,6 +4011,8 @@ var MSG = {
     fdErr_no_chain_left: "Ningún camino lleva a ese número. Vuelve a mirar el número y escríbelo.",
     fdErr_chain_broken: "Este truco no encuentra su número ahora. Carga tu partida primero.",
     fdErr_not_listed: "Esa opción ya no está en la lista. Empieza de nuevo.",
+    fdSmallLink: "¿Ninguna cambia el juego? Buscar de otra forma",
+    fdStartSmall: "Escribe otra vez el número que ves ahora. Esta vez se busca como número pequeño: la primera búsqueda tarda más.",
     savesTitle: "Partidas guardadas",
     savesHint: "Haz una copia de seguridad de una partida (vuelve tal cual a esta consola y a este usuario) o una copia para otro usuario (sus archivos: para dársela a otro usuario u otra consola, o para editarla).",
     savesUser: "Usuario",
@@ -4534,6 +4545,8 @@ var MSG = {
     fdErr_no_chain_left: "Aucun chemin ne mène à ce nombre. Regarde de nouveau le nombre et tape-le.",
     fdErr_chain_broken: "Ce cheat ne trouve pas son nombre pour l'instant. Charge d'abord ta partie.",
     fdErr_not_listed: "Cette option n'est plus dans la liste. Recommence.",
+    fdSmallLink: "Aucune ne change le jeu ? Chercher autrement",
+    fdStartSmall: "Tape de nouveau le nombre que tu vois maintenant. Cette fois, il est cherché comme petit nombre : la première recherche prend plus de temps.",
     savesTitle: "Parties sauvegardées",
     savesHint: "Faites une copie de sécurité d'une sauvegarde (elle revient telle quelle sur cette console et cet utilisateur) ou une copie pour un autre utilisateur (ses fichiers : pour la donner à un autre utilisateur ou une autre console, ou pour la modifier).",
     savesUser: "Utilisateur",
@@ -5057,6 +5070,8 @@ var MSG = {
     fdErr_no_chain_left: "その数値につながる道はありません。数値をもう一度確認して入力してください。",
     fdErr_chain_broken: "このチートは今、数値を見つけられません。先にセーブデータをロードしてください。",
     fdErr_not_listed: "その候補はもうリストにありません。最初からやり直してください。",
+    fdSmallLink: "どれもゲームが変わらない？別の方法で探す",
+    fdStartSmall: "今見えている数値をもう一度入力してください。今回は小さな数値として探します。最初の検索は時間がかかります。",
     savesTitle: "セーブデータ",
     savesHint: "セーブのバックアップ（このコンソールとこのユーザーにそのまま戻ります）、または他のユーザー用コピー（中のファイル：別のユーザーやコンソールに渡す、または編集する）を作成します。",
     savesUser: "ユーザー",
@@ -5587,6 +5602,8 @@ var MSG = {
     fdErr_no_chain_left: "Nenhum caminho leva a esse número. Olhe o número de novo e digite-o.",
     fdErr_chain_broken: "Este cheat não encontra o número agora. Carregue seu jogo salvo primeiro.",
     fdErr_not_listed: "Essa opção não está mais na lista. Comece de novo.",
+    fdSmallLink: "Nenhuma muda o jogo? Procurar de outro jeito",
+    fdStartSmall: "Digite de novo o número que você vê agora. Desta vez ele é procurado como número pequeno: a primeira busca demora mais.",
     savesTitle: "Jogos salvos",
     savesHint: "Faça uma cópia de segurança de um salvamento (volta tal como está para este console e este usuário) ou uma cópia para outro usuário (seus arquivos: para dá-lo a outro usuário ou console, ou para editá-lo).",
     savesUser: "Usuário",
@@ -6118,6 +6135,8 @@ var MSG = {
     fdErr_no_chain_left: "Nessun percorso porta a quel numero. Guarda di nuovo il numero e scrivilo.",
     fdErr_chain_broken: "Questo trucco ora non trova il suo numero. Carica prima la partita.",
     fdErr_not_listed: "Quell'opzione non è più nell'elenco. Ricomincia.",
+    fdSmallLink: "Nessuna cambia il gioco? Cerca in un altro modo",
+    fdStartSmall: "Scrivi di nuovo il numero che vedi adesso. Questa volta viene cercato come numero piccolo: la prima ricerca richiede più tempo.",
     savesTitle: "Partite salvate",
     savesHint: "Fai una copia di sicurezza di un salvataggio (torna così com'è su questa console e questo utente) o una copia per un altro utente (i suoi file: per darlo a un altro utente o console, o per modificarlo).",
     savesUser: "Utente",
@@ -6640,6 +6659,8 @@ var MSG = {
     fdErr_no_chain_left: "그 숫자로 이어지는 경로가 없습니다. 숫자를 다시 보고 입력하세요.",
     fdErr_chain_broken: "이 치트가 지금은 숫자를 찾지 못합니다. 먼저 세이브를 불러오세요.",
     fdErr_not_listed: "그 항목은 더 이상 목록에 없습니다. 처음부터 다시 하세요.",
+    fdSmallLink: "어느 것도 게임이 바뀌지 않나요? 다른 방법으로 찾기",
+    fdStartSmall: "지금 보이는 숫자를 다시 입력하세요. 이번에는 작은 숫자로 찾습니다. 첫 검색이 더 오래 걸립니다.",
     savesTitle: "저장된 게임",
     savesHint: "세이브의 백업(이 콘솔과 이 사용자에게 그대로 되돌림) 또는 다른 사용자용 복사(안의 파일: 다른 사용자나 콘솔에 주거나 편집용)를 만듭니다.",
     savesUser: "사용자",
@@ -7169,6 +7190,8 @@ var MSG = {
     fdErr_no_chain_left: "لا يوجد طريق يؤدي إلى هذا الرقم. انظر إلى الرقم مرة أخرى واكتبه.",
     fdErr_chain_broken: "لا يجد هذا الغش رقمه الآن. حمّل حفظك أولًا.",
     fdErr_not_listed: "لم يعد هذا الخيار في القائمة. ابدأ من جديد.",
+    fdSmallLink: "لا يغيّر أيٌّ منها اللعبة؟ ابحث بطريقة أخرى",
+    fdStartSmall: "اكتب مرة أخرى الرقم الذي تراه الآن. هذه المرة يُبحث عنه كرقم صغير: يستغرق البحث الأول وقتًا أطول.",
     savesTitle: "الألعاب المحفوظة",
     savesHint: "أنشئ نسخة احتياطية من ملف حفظ (تعود كما هي إلى هذا الجهاز وهذا المستخدم) أو نسخة لمستخدم آخر (ملفاته: لإعطائه لمستخدم أو جهاز آخر، أو لتعديله).",
     savesUser: "المستخدم",
@@ -10325,6 +10348,8 @@ $('ch-refresh').onclick = function () { chShow(true, null); loadCheats(); };
 var fd = null, fdTimer = 0, fdPending = false;
 // The number to write that the chain panel offers (the one typed on the place, then the one checked).
 var fdChValue = '';
+// The next search looks for a small number (one byte): asked when the usual one found only copies of the number.
+var fdSmall = false;
 function fdErr(j) {
   var code = j && (j.code || j.error);
   if (MSG.en['fdErr_' + code]) return t('fdErr_' + code);
@@ -10436,7 +10461,7 @@ function fdRender() {
   else if (stage === 'list' && n === 0) { say = t('fdNone'); end = true; }
   else if (stage === 'list' && places) { say = n === 1 ? t('fdFound') : t('fdFew', { n: n.toLocaleString(lang) }); ask = rel = n > 1; end = true; }
   else if (stage === 'list') { say = t('fdMany', { n: n.toLocaleString(lang) }); ask = rel = end = true; }
-  else { say = t('fdStart'); ask = nonum = true; }
+  else { say = t(fdSmall ? 'fdStartSmall' : 'fdStart'); ask = true; nonum = !fdSmall; }
   setText($('fd-say'), say);
   setHidden($('fd-busy'), !s.busy);
   var pct = s.total ? Math.min(100, Math.floor(100 * (s.done || 0) / s.total)) : 0;
@@ -10447,6 +10472,9 @@ function fdRender() {
   setHidden($('fd-rel'), !rel);
   setHidden($('fd-nonum'), !nonum);
   setHidden($('fd-end'), !end);
+  // Only copies found (or none): offer a search for a small number, unless this one was such a search.
+  var small = !s.busy && stage === 'list' && (n === 0 || (places && places.length)) && !(places || []).some(function (p) { return p.kind === 'u8'; });
+  setHidden($('fd-small'), !small);
   var box = $('fd-places'), adv = $('fd-advlist');
   box.textContent = '';
   adv.textContent = '';
@@ -10503,7 +10531,14 @@ $('fd-go').onclick = function () {
   chShow(true, null);
   $('fd-num').value = '';
   if (fd && fd.stage !== 'empty') fdDo('/api/cheats/finder/step', { step: 'is', value: v });
-  else fdDo('/api/cheats/finder/start', { value: v });
+  else {
+    // Kept until the search starts, so a number refused can be typed again.
+    fdDo('/api/cheats/finder/start', fdSmall ? { value: v, small: true } : { value: v }, function () { fdSmall = false; });
+  }
+};
+$('fd-small').onclick = function () {
+  chShow(true, null);
+  fdDo('/api/cheats/finder/reset', {}, function () { fdSmall = true; });
 };
 $('fd-num').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('fd-go').click(); });
 $('fd-nonum').onclick = function () { chShow(true, null); fdDo('/api/cheats/finder/start', { value: null }); };
@@ -10511,7 +10546,7 @@ Array.prototype.forEach.call($('fd-rel').querySelectorAll('button'), function (b
   b.onclick = function () { chShow(true, null); fdDo('/api/cheats/finder/step', { step: b.getAttribute('data-step') }); };
 });
 $('fd-cancel').onclick = function () { fdDo('/api/cheats/finder/cancel', {}); };
-$('fd-reset').onclick = function () { chShow(true, null); fdDo('/api/cheats/finder/reset', {}); };
+$('fd-reset').onclick = function () { chShow(true, null); fdSmall = false; fdDo('/api/cheats/finder/reset', {}); };
 $('ch-fetch').onclick = function () {
   chShow(true, function () { return t('cheatsFetching'); });
   chDo('/api/cheats/fetch', {}, function (j) {

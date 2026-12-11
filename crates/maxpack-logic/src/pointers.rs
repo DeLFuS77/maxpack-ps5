@@ -136,7 +136,7 @@ pub struct PointerCheat {
 impl Eq for PointerCheat {}
 
 /// A chain cheat as a mod of MaxPack's own cheat file (other tools cannot read it): while it is on, MaxPack writes
-/// `value` (`kind`: "i32", "i16" or "f32") at the place the chain reaches, every few tenths of a second.
+/// `value` (`kind`: "i32", "i16", "f32" or "u8") at the place the chain reaches, every few tenths of a second.
 pub fn chain_mod(name: &str, chain: &Chain, kind: &str, value: f64) -> Value {
     json!({
         "name": name,
@@ -157,7 +157,7 @@ pub fn parse_chain_mod(m: &Value) -> Option<PointerCheat> {
     let base_off = hex(p.get("offset")?)?;
     let offsets: Option<Vec<u64>> = p.get("offsets")?.as_array()?.iter().map(hex).collect();
     let offsets = offsets.filter(|o| !o.is_empty() && o.len() <= 8)?;
-    let kind = p.get("kind")?.as_str().filter(|k| matches!(*k, "i32" | "i16" | "f32"))?.to_string();
+    let kind = p.get("kind")?.as_str().filter(|k| matches!(*k, "i32" | "i16" | "f32" | "u8"))?.to_string();
     let value = p.get("value")?.as_f64().filter(|v| v.is_finite())?;
     Some(PointerCheat { chain: Chain { base_off, offsets }, kind, value })
 }
@@ -264,6 +264,8 @@ mod tests {
         assert_eq!(parse_chain_mod(&m), Some(PointerCheat { chain: c, kind: "i32".to_string(), value: 9.0 }));
         assert_eq!(parse_chain_mod(&json!({"name": "x", "memory": []})), None);
         assert_eq!(parse_chain_mod(&json!({"pointer": {"offset": "1", "offsets": [], "kind": "i32", "value": 1}})), None);
-        assert_eq!(parse_chain_mod(&json!({"pointer": {"offset": "1", "offsets": ["8"], "kind": "u8", "value": 1}})), None);
+        assert_eq!(parse_chain_mod(&json!({"pointer": {"offset": "1", "offsets": ["8"], "kind": "u64", "value": 1}})), None);
+        let one = Chain { base_off: 1, offsets: vec![8] };
+        assert_eq!(parse_chain_mod(&chain_mod("Small", &one, "u8", 9.0)), Some(PointerCheat { chain: one, kind: "u8".to_string(), value: 9.0 }));
     }
 }

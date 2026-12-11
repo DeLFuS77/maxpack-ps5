@@ -1164,13 +1164,16 @@ http.createServer((req, res) => {
         const what = p.slice('/api/cheats/finder/'.length);
         if (finder.busy && what !== 'cancel') return json(res, 409, { ok: false, code: 'busy', detail: 'a search step is running' });
         if (what === 'start') {
-          finderRun(b.value == null ? { stage: 'snapshot', count: 0 } : { stage: 'list', count: 12345, places: null });
+          if (b.small && !(Number.isInteger(b.value) && b.value >= 0 && b.value <= 255)) return json(res, 422, { ok: false, code: 'bad_value', detail: 'not a small number' });
+          finder.small = !!b.small;
+          finderRun(b.value == null ? { stage: 'snapshot', count: 0 } : { stage: 'list', count: b.small ? 41234567 : 12345, places: null });
           return json(res, 202, { ok: true });
         }
         if (what === 'step') {
           const places = [{ addr: '0x2b4f1c40', kind: 'i16', value: 5, stable: true }, { addr: '0x9a00c3e8', kind: 'i32', value: 5, stable: false },
             { addr: '0x9a00c3e8', kind: 'i16', value: 5, stable: false }];
-          finderRun(finder.count > 100 || finder.stage === 'snapshot' ? { stage: 'list', count: 3, places } : { stage: 'list', count: 1, places: places.slice(0, 1) });
+          if (finder.small) places.splice(0, 3, { addr: '0x132c2fa2b1', kind: 'u8', value: 5, stable: false }, { addr: '0x9a00c3e9', kind: 'u8', value: 5, stable: false });
+          finderRun(finder.count > 100 || finder.stage === 'snapshot' ? { stage: 'list', count: places.length, places } : { stage: 'list', count: 1, places: places.slice(0, 1) });
           return json(res, 202, { ok: true });
         }
         if (what === 'cancel') { finder.busy = false; finder.chaining = false; return json(res, 200, { ok: true }); }

@@ -1454,6 +1454,12 @@ is bundled. A file fits the game running now when its title id and its version (
   file, the value finder's included, downloaded in the other format for other cheat tools. `.shn` cannot hold an
   `expected` other than `off` nor more than one credit; those are left out. `.mc4` is not written: it is encrypted
   with a key MaxPack does not carry.
+- **Small numbers** (`src/finder.rs`, `maxpack_logic::finder::{byte_scan, keep_bytes}`): a search looks for 32- and
+  16-bit integers and floats at once; a number some games keep in one byte (and only copy into those kinds for the
+  screen) is found by asking for it on its own (`POST /api/cheats/finder/start {value, small: true}`, 0 to 255). Its
+  first step keeps only the offsets of the matching bytes, per part of memory (4 bytes each, at most 300 million, in
+  /data/maxpack/finder/bytes.bin); the next step turns them into a usual list of `u8` places. The page offers it
+  ("search another way") once a list is down to the places shown, or to none.
 - **Value finder and pointer chains** (`src/finder.rs`, `maxpack_logic::{finder, pointers}`): a number found in the
   game's heap moves at every load. `POST /api/cheats/finder/chains {addr}` looks, one pass over the game's writable
   memory per level (at most 4), for 8-byte pointers landing at most 4 KiB before the place, then before those, and

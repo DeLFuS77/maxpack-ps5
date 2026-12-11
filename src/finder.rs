@@ -38,6 +38,10 @@ const HITS_NEW: &str = "/data/maxpack/finder/hits.new";
 /// The snapshot when the starting number is not known: `SNAP_IDX` holds (vaddr, len) pairs, `SNAP` their bytes.
 const SNAP: &str = "/data/maxpack/finder/snap.bin";
 const SNAP_IDX: &str = "/data/maxpack/finder/snap.idx";
+/// The first step of a search for a small number (one byte): the number, then groups of offsets (logic::GROUP).
+const BYTES: &str = "/data/maxpack/finder/bytes.bin";
+/// At most this many bytes kept by that first step (4 bytes each on disk).
+const MAX_BYTES: u64 = 300_000_000;
 /// More places than this and the step stops: the page asks for a rarer number, or a step from a snapshot.
 const MAX_HITS: u64 = 20_000_000;
 /// No snapshot larger than this (the game's writable memory, a few GB at most).
@@ -57,6 +61,8 @@ enum Stage {
     Snapshot,
     /// A list of places (`count` of them).
     List,
+    /// The bytes holding a small number (`count` of them), waiting for the next step.
+    Bytes,
 }
 
 impl Stage {
@@ -64,7 +70,8 @@ impl Stage {
         match self {
             Stage::Empty => "empty",
             Stage::Snapshot => "snapshot",
-            Stage::List => "list",
+            // To the page it is a list too: it asks for the next step the same way.
+            Stage::List | Stage::Bytes => "list",
         }
     }
 }
@@ -224,6 +231,78 @@ fn scan_value(pid: libc::pid_t, target: f64) -> Result<u64, (String, String)> {
     out.finish()
 }
 
+/// First step of a search for a small number: every byte of the game's writable memory that holds it.
+fn scan_bytes(pid: libc::pid_t, target: u8) -> Result<u64, (String, String)> {
+    let runs = runs(pid).ok_or(("no_memory".to_string(), "the game's memory could not be listed".to_string()))?;
+    finder().total = runs.iter().map(|r| r.len).sum();
+    let mut w = BufWriter::with_capacity(1 << 20, File::create(BYTES).map_err(io)?);
+    w.write_all(&[target]).map_err(io)?;
+    let (mut buf, mut offs, mut done, mut count) = (vec![0u8; CHUNK], Vec::new(), 0u64, 0u64);
+    for r in &runs {
+        let mut off = 0;
+        while off < r.len {
+            cancelled()?;
+            let n = ((r.len - off) as usize).min(CHUNK);
+            if phys(r.paddr + off, &mut buf[..n]) {
+                offs.clear();
+                logic::byte_scan(&buf[..n], target, &mut offs);
+                if !offs.is_empty() {
+                    w.write_all(&logic::group_header(r.vaddr + off, offs.len() as u32)).map_err(io)?;
+                    for o in &offs {
+                        w.write_all(&o.to_le_bytes()).map_err(io)?;
+                    }
+                    count += offs.len() as u64;
+                    if count > MAX_BYTES {
+                        return Err(("too_many".into(), format!("more than {MAX_BYTES} bytes hold it ({count} so far)")));
+                    }
+                }
+            }
+            off += n as u64;
+            done += n as u64;
+            progress(done);
+        }
+    }
+    w.flush().map_err(io)?;
+    w.get_ref().sync_all().map_err(io)?;
+    Ok(count)
+}
+
+/// The step after `scan_bytes`: each part of memory read again and its bytes kept if they fit `step`, into a list.
+fn step_bytes(pid: libc::pid_t, step: Step, count: u64) -> Result<u64, (String, String)> {
+    let runs = runs(pid).ok_or(("no_memory".to_string(), "the game's memory could not be listed".to_string()))?;
+    finder().total = count;
+    let mut input = BufReader::with_capacity(1 << 20, File::open(BYTES).map_err(io)?);
+    let mut old = [0u8; 1];
+    input.read_exact(&mut old).map_err(io)?;
+    let mut out = Out::create(HITS)?;
+    let (mut head, mut mem, mut offs, mut hits, mut done) = ([0u8; logic::GROUP], vec![0u8; CHUNK], Vec::new(), Vec::new(), 0u64);
+    loop {
+        match input.read_exact(&mut head) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(io(e)),
+        }
+        cancelled()?;
+        let Some((base, n)) = logic::parse_group_header(&head) else { break };
+        let mut raw = vec![0u8; n as usize * 4];
+        input.read_exact(&mut raw).map_err(io)?;
+        offs.clear();
+        offs.extend(raw.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+        // The part is read up to its last byte kept (a part is at most CHUNK long).
+        let len = offs.last().map_or(0, |&o| o as usize + 1).min(CHUNK);
+        if read_virt(&runs, base, &mut mem[..len]) {
+            hits.clear();
+            logic::keep_bytes(step, old[0], &mem[..len], base, &offs, &mut hits);
+            out.put(&hits)?;
+        }
+        done += n as u64;
+        progress(done);
+    }
+    let count = out.finish()?;
+    let _ = fs::remove_file(BYTES);
+    Ok(count)
+}
+
 /// First step with no number: a copy of the game's writable memory, for the next step to compare with.
 fn snapshot(pid: libc::pid_t) -> Result<(), (String, String)> {
     let runs = runs(pid).ok_or(("no_memory".to_string(), "the game's memory could not be listed".to_string()))?;
@@ -329,7 +408,7 @@ fn step_list(pid: libc::pid_t, step: Step, count: u64) -> Result<u64, (String, S
 
 /// Clears every file of the last search.
 fn clear_files() {
-    for f in [HITS, HITS_NEW, SNAP, SNAP_IDX] {
+    for f in [HITS, HITS_NEW, SNAP, SNAP_IDX, BYTES] {
         let _ = fs::remove_file(f);
     }
 }
@@ -392,6 +471,16 @@ fn begin() -> Result<(MutexGuard<'static, Finder>, Game), (u16, Value)> {
 pub fn start(body: &[u8]) -> (u16, Value) {
     let req: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let value = number(&req["value"]);
+    // A small number (one byte) is looked for on its own, when the usual search found only copies of it.
+    let small = req["small"].as_bool().unwrap_or(false);
+    let byte = match (small, value) {
+        (false, _) => None,
+        (true, Some(v)) => match Kind::U8.encode(v) {
+            Some(b) => Some(b[0]),
+            None => return refuse(422, "bad_value", format!("{v} is not a small number (0 to 255)")),
+        },
+        (true, None) => return refuse(400, "bad_request", "a search for a small number needs the number"),
+    };
     let (mut f, g) = match begin() {
         Ok(x) => x,
         Err(r) => return r,
@@ -410,10 +499,11 @@ pub fn start(body: &[u8]) -> (u16, Value) {
     f.error = None;
     drop(f);
     let pid = g.pid;
-    log!("finder: {} {}: start ({})", g.tid, g.version, value.map_or("number not known".into(), |v| v.to_string()));
-    spawn(move || match value {
-        Some(v) => scan_value(pid, v).map(|n| (Stage::List, n)),
-        None => snapshot(pid).map(|()| (Stage::Snapshot, 0)),
+    log!("finder: {} {}: start ({}{})", g.tid, g.version, value.map_or("number not known".into(), |v| v.to_string()), if small { ", small" } else { "" });
+    spawn(move || match (byte, value) {
+        (Some(b), _) => scan_bytes(pid, b).map(|n| (Stage::Bytes, n)),
+        (None, Some(v)) => scan_value(pid, v).map(|n| (Stage::List, n)),
+        (None, None) => snapshot(pid).map(|()| (Stage::Snapshot, 0)),
     });
     (202, json!({"ok": true}))
 }
@@ -453,6 +543,7 @@ pub fn step(body: &[u8]) -> (u16, Value) {
     let pid = g.pid;
     spawn(move || match stage {
         Stage::Snapshot => step_snapshot(pid, step).map(|n| (Stage::List, n)),
+        Stage::Bytes => step_bytes(pid, step, count).map(|n| (Stage::List, n)),
         _ => step_list(pid, step, count).map(|n| (Stage::List, n)),
     });
     (202, json!({"ok": true}))
@@ -716,7 +807,7 @@ fn load_chains(tid: &str, version: &str) {
     if v["game"] != json!([tid, version]) {
         return;
     }
-    let kind = logic::KINDS.iter().copied().find(|k| Some(k.name()) == v["kind"].as_str()).unwrap_or(Kind::I32);
+    let kind = logic::ALL_KINDS.iter().copied().find(|k| Some(k.name()) == v["kind"].as_str()).unwrap_or(Kind::I32);
     let list = v["chains"].as_array().map(|a| a.iter().filter_map(|p| pointers::parse_chain_mod(&json!({"pointer": p}))).map(|p| p.chain).collect()).unwrap_or_default();
     *c = Chains { game: Some((tid.into(), version.into())), kind, list, checks: v["checks"].as_u64().unwrap_or(0) as u32 };
 }
@@ -939,7 +1030,7 @@ pub fn chain_switch(file: &str, name: &str, pid: libc::pid_t, base: u64, p: &poi
     if !on {
         return Ok(());
     }
-    let kind = logic::KINDS.iter().copied().find(|k| k.name() == p.kind).unwrap_or(Kind::I32);
+    let kind = logic::ALL_KINDS.iter().copied().find(|k| k.name() == p.kind).unwrap_or(Kind::I32);
     let bytes = kind.encode(p.value).ok_or_else(|| refuse(422, "bad_value", format!("{} does not fit a {}", p.value, p.kind)))?;
     let place = pointers::resolve(&p.chain, base, |a| read_u64(pid, a)).ok_or_else(|| refuse(409, "chain_broken", "the chain leads nowhere now (load a game first)"))?;
     if !write(pid, place, &bytes) {
