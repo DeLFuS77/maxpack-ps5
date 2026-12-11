@@ -650,6 +650,11 @@ mod tests {
         assert_eq!(names, vec!["PPSA07642_02.002.000.json", "ppsa07642_2.2_eboot.bin.shn"]);
         assert_eq!(fits[0].game, "The Game");
         assert_eq!(others, vec!["01.000.000".to_string()]);
+        // a collection that names a file with a mark after the version
+        let (fits, others) = index_for("PPSA07642_02.002.000_aaaedc4c.json=A\nPPSA07642_01.003.000_0f0f0f0f.json=A\n", "PPSA07642", "2.2");
+        assert_eq!(fits.len(), 1);
+        assert_eq!(fits[0].file, "PPSA07642_02.002.000_aaaedc4c.json");
+        assert_eq!(others, vec!["01.003.000".to_string()]);
     }
 
     fn two() -> Mod {

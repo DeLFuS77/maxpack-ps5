@@ -30,6 +30,10 @@ below, whose terms require these notices to accompany binary distributions.
   each file): GPL-3.0. Not shipped: the console downloads a game's files from them only when the user asks
   (src/cheats.rs fetch), as data, unchanged.
   Sources: https://github.com/etaHEN/PS5_Cheats and https://github.com/GoldHEN/GoldHEN_Cheat_Repository
+- Cheat files of TeeKay87/HEN-Cheats-Collection (by their many authors, named in each file): the collection
+  states no licence. Not shipped and not copied into this repository: the console downloads a game's files
+  from it only when the user asks (src/cheats.rs fetch), as data, unchanged, after the two collections above.
+  Source: https://github.com/TeeKay87/HEN-Cheats-Collection
 - ps5/shim/getpeereid.c, ps5/shim/lockf.c: BSD-2-Clause.
 - dlc_emu 0.3 by drakmor (vendor/dlc_emu: libSceAppContent.sprx,
   libSceNpEntitlementAccess.sprx, libSceGameUpdate.sprx), the released binaries, embedded and

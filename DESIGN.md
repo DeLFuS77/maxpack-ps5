@@ -1491,15 +1491,17 @@ is bundled. A file fits the game running now when its title id and its version (
   409 `other_game`/`mismatch`/`no_game`. `POST /api/cheats/upload?name=<file>.json|.shn` (the file as the body; it
   must parse; web's 16 KiB request limit applies) and `POST /api/cheats/delete {"file"}`.
 - **Fetch** (`POST /api/cheats/fetch`): for the game running now only, reads the indexes `json.txt` and `shn.txt`
-  (lines `<file>=<game>`) of etaHEN/PS5_Cheats, then GoldHEN/GoldHEN_Cheat_Repository (both GPL-3.0, branch main, over
-  `net::https_get` from raw.githubusercontent.com), takes the entries `maxpack_logic::cheats::index_for` picks (this
+  (lines `<file>=<game>`) of etaHEN/PS5_Cheats, then GoldHEN/GoldHEN_Cheat_Repository (both GPL-3.0, branch main), then
+  TeeKay87/HEN-Cheats-Collection (no licence stated, branch master, under `cheats/`; its names carry a mark after the
+  version), over `net::https_get` from raw.githubusercontent.com, takes the entries `maxpack_logic::cheats::index_for` picks (this
   title id and version, safe names, `.json`/`.shn` only) from `json/` and `shn/`, and keeps each one that parses. A
-  file already there is left alone (the user's copy wins), and the first collection's file wins over the second's.
+  file already there is left alone (the user's copy wins), and an earlier collection's file wins over a later one's:
+  by name, and by content too (a file whose bytes equal one already kept for this game is not kept again).
   → `{ok, title_id, version, saved: [{file, source, name, mods}], existing: [file], failed: [{source, file, detail}],
   other_versions: [version]}`; 502 `offline` when no index could be read.
 - **Page** (Cheats tab): the game running, Download cheats and Refresh, a card per file that fits with a switch per
   cheat (a cheat whose bytes fit neither state shows "Does not fit" and cannot be switched), the other files below;
-  Delete asks first. The credit line names both collections.
+  Delete asks first. The credit line names the collections.
 
 ## Copy a .p5z (`src/copy.rs`, `maxpack_logic::copy`)
 Install's "Copy the .p5z", offered when every game picked is a `.p5z` (Install already copies a folder or an image as

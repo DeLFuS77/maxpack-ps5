@@ -20,9 +20,14 @@ pub(crate) const DIR: &str = "/data/maxpack/cheats";
 /// A cheat file larger than this is refused. ponytail: the upload is a whole request, so web::MAX_REQUEST (16 KiB)
 /// limits it first; larger files come from the collections (`fetch`) or go in by FTP until the PC app sends them.
 const MAX_FILE: usize = 4 << 20;
-/// The collections `fetch` reads, in this order (the first one's file wins when both have it): GitHub repository,
-/// and the index files at its root. Both are GPL-3.0 (THIRD_PARTY_NOTICES); only `.json` and `.shn` data is taken.
-const SOURCES: [(&str, &str); 2] = [("etaHEN/PS5_Cheats", "etaHEN"), ("GoldHEN/GoldHEN_Cheat_Repository", "GoldHEN")];
+/// The collections `fetch` reads, in this order (the first one's file wins when two have it): GitHub repository,
+/// its branch, the folder that holds the index files, and the name shown. The first two are GPL-3.0; the third states
+/// no licence (THIRD_PARTY_NOTICES). None is shipped; only `.json` and `.shn` data is taken, when the user asks.
+const SOURCES: [(&str, &str, &str, &str); 3] = [
+    ("etaHEN/PS5_Cheats", "main", "", "etaHEN"),
+    ("GoldHEN/GoldHEN_Cheat_Repository", "main", "", "GoldHEN"),
+    ("TeeKay87/HEN-Cheats-Collection", "master", "cheats/", "HEN Cheats Collection"),
+];
 const INDEXES: [&str; 2] = ["json", "shn"];
 /// An index larger than this is refused (they are under 100 KB today).
 const MAX_INDEX: usize = 2 << 20;
@@ -305,9 +310,13 @@ pub fn fetch() -> (u16, Value) {
     let have = files();
     let (mut saved, mut existing, mut failed, mut others, mut reached) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
     let mut seen: Vec<String> = Vec::new();
-    for (repo, label) in SOURCES {
+    // the bytes of this game's files kept so far: a collection that has another's file under another name adds nothing
+    let mut bodies: Vec<Vec<u8>> =
+        have.iter().filter(|h| logic::file_matches(h, &g.tid, &g.version)).filter_map(|h| fs::read(Path::new(DIR).join(h)).ok()).collect();
+    for (repo, branch, dir, label) in SOURCES {
         for kind in INDEXES {
-            let base = format!("https://raw.githubusercontent.com/{repo}/main");
+            let base = format!("https://raw.githubusercontent.com/{repo}/{branch}/{dir}");
+            let base = base.trim_end_matches('/');
             let index = match crate::net::https_get(&format!("{base}/{kind}.txt"), MAX_INDEX) {
                 Ok(b) => {
                     reached += 1;
@@ -331,12 +340,17 @@ pub fn fetch() -> (u16, Value) {
                     existing.push(json!(e.file));
                     continue;
                 }
-                let got = crate::net::https_get(&format!("{base}/{kind}/{}", e.file), MAX_FILE)
+                let body = match crate::net::https_get(&format!("{base}/{kind}/{}", e.file), MAX_FILE) {
+                    Ok(b) if bodies.contains(&b) => continue,
+                    other => other,
+                };
+                let got = body
                     .map_err(|err| err.to_string())
                     .and_then(|b| logic::parse_file(&e.file, &b).map(|f| (b, f)))
-                    .and_then(|(b, f)| keep(&e.file, &b).map(|_| f).map_err(|err| err.to_string()));
+                    .and_then(|(b, f)| keep(&e.file, &b).map(|_| (b, f)).map_err(|err| err.to_string()));
                 match got {
-                    Ok(f) => {
+                    Ok((b, f)) => {
+                        bodies.push(b);
                         log!("[cheats] fetched {} from {label}: {} cheats", e.file, f.mods.len());
                         saved.push(json!({"file": e.file, "source": label, "name": f.name, "mods": f.mods.len()}));
                     }
