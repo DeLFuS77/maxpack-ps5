@@ -411,13 +411,20 @@ const cheats = {
   ],
 };
 // The value finder (src/finder.rs): a step "runs" for 2 s; 6 → 5 leaves 3 places, one of them in the game's image.
-const finder = { stage: 'empty', count: 0, steps: 0, busy: false, until: 0, next: null, frozen: [], places: null };
+// Chains: looking for them "runs" 4 s and finds 37; a check keeps 2 (typing 0 keeps none: no_chain_left).
+const finder = { stage: 'empty', count: 0, steps: 0, busy: false, until: 0, next: null, frozen: [], places: null, chaining: false, chains: null };
 function finderState() {
-  if (finder.busy && Date.now() >= finder.until) { finder.busy = false; Object.assign(finder, finder.next); finder.steps++; }
-  const done = finder.busy ? Math.round(100 * (1 - (finder.until - Date.now()) / 2000)) : 0;
+  if (finder.busy && Date.now() >= finder.until) {
+    finder.busy = false;
+    if (!finder.chaining) finder.steps++;
+    finder.chaining = false;
+    Object.assign(finder, finder.next);
+  }
+  const span = finder.chaining ? 4000 : 2000, done = finder.busy ? Math.round(100 * (1 - (finder.until - Date.now()) / span)) : 0;
   const shown = finder.stage === 'list' && !finder.busy && finder.count <= 50;
   return { ok: true, game: { title_id: 'PPSA01234', version: '01.000.000' }, stage: finder.stage, count: finder.count, steps: finder.steps,
-    busy: finder.busy, done, total: finder.busy ? 100 : 0, error: null, frozen: finder.frozen, places: shown ? finder.places : null };
+    busy: finder.busy, chaining: finder.busy && finder.chaining, done, total: finder.busy ? 100 : 0, error: null, frozen: finder.frozen,
+    places: shown ? finder.places : null, chains: finder.chains };
 }
 function finderRun(next) { finder.busy = true; finder.until = Date.now() + 2000; finder.next = next; }
 function cheatsList() {
@@ -1166,8 +1173,28 @@ http.createServer((req, res) => {
           finderRun(finder.count > 100 || finder.stage === 'snapshot' ? { stage: 'list', count: 3, places } : { stage: 'list', count: 1, places: places.slice(0, 1) });
           return json(res, 202, { ok: true });
         }
-        if (what === 'cancel') { finder.busy = false; return json(res, 200, { ok: true }); }
-        if (what === 'reset') { Object.assign(finder, { stage: 'empty', count: 0, steps: 0, frozen: [], places: null }); return json(res, 200, { ok: true }); }
+        if (what === 'cancel') { finder.busy = false; finder.chaining = false; return json(res, 200, { ok: true }); }
+        if (what === 'reset') { Object.assign(finder, { stage: 'empty', count: 0, steps: 0, frozen: [], places: null, chains: null }); return json(res, 200, { ok: true }); }
+        if (what === 'chains') {
+          if (!(finder.places || []).some(x => x.addr === b.addr)) return json(res, 404, { ok: false, code: 'not_listed', detail: 'that place is not in the list' });
+          finder.busy = true; finder.chaining = true; finder.until = Date.now() + 4000;
+          finder.next = { chains: { count: 37, checks: 0, kind: 'i32' } };
+          return json(res, 202, { ok: true });
+        }
+        if (what === 'chains/check') {
+          if (!finder.chains) return json(res, 409, { ok: false, code: 'no_chains', detail: 'look for the chains of a place first' });
+          if (b.value === 0) return json(res, 409, { ok: false, code: 'no_chain_left', detail: 'no chain leads to that number now' });
+          finder.chains = { count: finder.chains.checks ? 1 : 2, checks: finder.chains.checks + 1, kind: 'i32' };
+          return json(res, 200, { ok: true, count: finder.chains.count, checks: finder.chains.checks });
+        }
+        if (what === 'chains/save') {
+          if (!finder.chains) return json(res, 409, { ok: false, code: 'no_chains', detail: 'look for the chains of a place first' });
+          finder.chains = null;
+          cheats.files.push({ file: 'PPSA01234_01.000.000_finder.json', matches: true, name: 'PPSA01234', credits: ["Found with MaxPack's value finder"],
+            mods: [{ name: b.name, hint: null, on: false }] });
+          return json(res, 200, { ok: true, file: 'PPSA01234_01.000.000_finder.json' });
+        }
+        if (what === 'chains/forget') { finder.chains = null; return json(res, 200, { ok: true }); }
         if (what === 'set') {
           const pl = (finder.places || []).find(x => x.addr === b.addr);
           if (!pl) return json(res, 404, { ok: false, code: 'not_listed', detail: 'that place is not in the list' });

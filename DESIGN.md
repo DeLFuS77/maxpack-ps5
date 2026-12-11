@@ -1461,7 +1461,9 @@ is bundled. A file fits the game running now when its title id and its version (
   /data/maxpack/finder/chains.json for the title and version. After the game loads again,
   `POST .../chains/check {value}` keeps those that still lead to that number; `POST .../chains/save {name, value}`
   writes the first one left as a cheat of MaxPack's own (`"type": "pointer"`, `"pointer": {offset, offsets, kind,
-  value}`) in `<TID>_<version>_finder.json`. Switched on from the Cheats tab, such a cheat is followed and written
+  value}`) in `<TID>_<version>_finder.json` and drops the chains (so does `POST .../chains/forget`, and starting the
+  search again). The page shows the look as its own step (`"chaining"` in the finder state), then the count and a
+  number to check, then, after one check, the name and number to save. Switched on from the Cheats tab, such a cheat is followed and written
   every 100 ms while the game runs (a chain leading nowhere for a moment, a load screen, is tried again); it is not
   exported to `.shn`, and other tools do not read it.
 - **Memory** (`ps5/cheats.c`): the game is never attached or stopped. An address is turned into a physical one by

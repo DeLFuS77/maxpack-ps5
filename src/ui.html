@@ -1289,6 +1289,25 @@ button.inst-item { position: relative; }
         <button type="button" data-step="same" data-i18n="fdSame">It's the same</button>
       </div>
       <button type="button" class="fd-link" id="fd-nonum" data-i18n="fdNoNumber" hidden>I don't see it as a number</button>
+      <div class="fd-row sv-meta" id="fd-err" role="status" hidden></div>
+      <div class="fd-place" id="fd-ch" hidden>
+        <div class="sv-item"><div class="sv-main">
+          <div class="sv-name" id="fd-ch-title"></div>
+          <div class="sv-meta" id="fd-ch-say"></div>
+        </div></div>
+        <div class="fd-row" id="fd-ch-save">
+          <input type="text" class="fd-name" id="fd-ch-name" autocomplete="off" data-i18n-ph="fdDefaultName" data-i18n-aria="fdName">
+          <input type="text" id="fd-ch-val" inputmode="decimal" autocomplete="off" aria-labelledby="fd-ch-title">
+          <button type="button" id="fd-ch-keep" data-i18n="fdSave">Save as cheat</button>
+        </div>
+        <div class="fd-row sv-meta" id="fd-ch-hint" data-i18n="fdChSaveHint"></div>
+        <div class="fd-row sv-meta" id="fd-ch-again" data-i18n="fdChAgain"></div>
+        <div class="fd-row" id="fd-ch-check">
+          <input type="text" id="fd-ch-num" inputmode="decimal" autocomplete="off" aria-labelledby="fd-ch-say">
+          <button type="button" id="fd-ch-go" data-i18n="fdChCheckBtn">Check</button>
+        </div>
+        <button type="button" class="fd-link" id="fd-ch-drop" data-i18n="fdChDrop">Forget it</button>
+      </div>
       <div id="fd-places"></div>
       <div class="fd-row" id="fd-end" hidden>
         <button type="button" id="fd-reset" data-i18n="fdReset">Start again</button>
@@ -1913,7 +1932,7 @@ var MSG = {
     fdName: "Cheat name",
     fdDefaultName: "My cheat",
     fdSaved: "Saved as a cheat: it is in the list below.",
-    fdMoves: "This number moves every time the game starts: you can set it now, but not save it.",
+    fdMoves: "This number moves every time you open the game.",
     fdReset: "Start again",
     fdAdvanced: "Advanced options",
     fdErr_too_many: "Too many places hold that number. Make it change first and search for the new one, or use a less common number.",
@@ -1926,6 +1945,20 @@ var MSG = {
     fdErr_no_memory: "The game's memory could not be read.",
     fdErr_cancelled: "Search cancelled.",
     fdTypeNumber: "Type a number first.",
+    fdAlways: "Make it work always",
+    fdChBusy: "Looking for how the game reaches this number… This can take a few minutes. Don't close the game.",
+    fdChMany: "There are {n} possible paths",
+    fdChOne: "There is 1 possible path",
+    fdChCheck: "Load your game again (or close and open the game). Then type the number you see now.",
+    fdChCheckBtn: "Check",
+    fdChReady: "It works always now",
+    fdChAgain: "To be surer, load your game once more and check again.",
+    fdChSaveHint: "Then it appears in the list with on and off, like the others.",
+    fdChDrop: "Forget it",
+    fdErr_no_chains: "No lasting way to this number was found. You can still set it while you play.",
+    fdErr_no_chain_left: "No path leads to that number. Look at the number again and type it.",
+    fdErr_chain_broken: "This cheat cannot find its number now. Load your game first.",
+    fdErr_not_listed: "That option is no longer in the list. Start again.",
     savesTitle: "Saved games",
     savesHint: "Make a backup of a save (it goes back as it is, to this console and this user) or a copy for another user (its files: to give it to another user or console, or to edit it).",
     savesUser: "User",
@@ -2429,7 +2462,7 @@ var MSG = {
     fdName: "Название чита",
     fdDefaultName: "Мой чит",
     fdSaved: "Сохранено как чит: он в списке ниже.",
-    fdMoves: "Это число меняет место при каждом запуске игры: его можно задать сейчас, но не сохранить.",
+    fdMoves: "Это число меняет место каждый раз, когда вы открываете игру.",
     fdReset: "Начать заново",
     fdAdvanced: "Дополнительно",
     fdErr_too_many: "Это число есть в слишком многих местах. Сначала измените его и ищите новое, или возьмите менее частое число.",
@@ -2442,6 +2475,20 @@ var MSG = {
     fdErr_no_memory: "Не удалось прочитать память игры.",
     fdErr_cancelled: "Поиск отменён.",
     fdTypeNumber: "Сначала введите число.",
+    fdAlways: "Сделать постоянным",
+    fdChBusy: "Ищем, как игра находит это число… Это может занять несколько минут. Не закрывайте игру.",
+    fdChMany: "Возможных путей: {n}",
+    fdChOne: "Есть 1 возможный путь",
+    fdChCheck: "Загрузите сохранение ещё раз (или закройте и откройте игру). Затем введите число, которое видите сейчас.",
+    fdChCheckBtn: "Проверить",
+    fdChReady: "Теперь работает всегда",
+    fdChAgain: "Для надёжности загрузите сохранение ещё раз и проверьте снова.",
+    fdChSaveHint: "Потом он появится в списке с включением и выключением, как остальные.",
+    fdChDrop: "Забыть",
+    fdErr_no_chains: "Постоянный путь к этому числу не найден. Его всё равно можно задавать во время игры.",
+    fdErr_no_chain_left: "Ни один путь не ведёт к этому числу. Посмотрите на число ещё раз и введите его.",
+    fdErr_chain_broken: "Этот чит сейчас не находит своё число. Сначала загрузите сохранение.",
+    fdErr_not_listed: "Этого варианта больше нет в списке. Начните заново.",
     savesTitle: "Сохранённые игры",
     savesHint: "Сделайте резервную копию сохранения (возвращается как есть на эту консоль и этому пользователю) или копию для другого пользователя (его файлы: для другого пользователя, другой консоли или для редактирования).",
     savesUser: "Пользователь",
@@ -2936,7 +2983,7 @@ var MSG = {
     fdName: "金手指名称",
     fdDefaultName: "我的金手指",
     fdSaved: "已保存为金手指：它在下面的列表中。",
-    fdMoves: "这个数字每次启动游戏都会换位置：现在可以设置，但不能保存。",
+    fdMoves: "每次打开游戏时，这个数字都会换位置。",
     fdReset: "重新开始",
     fdAdvanced: "高级选项",
     fdErr_too_many: "保存这个数字的地方太多。请先让它变化再搜索新数字，或使用不太常见的数字。",
@@ -2949,6 +2996,20 @@ var MSG = {
     fdErr_no_memory: "无法读取游戏的内存。",
     fdErr_cancelled: "搜索已取消。",
     fdTypeNumber: "请先输入数字。",
+    fdAlways: "让它一直有效",
+    fdChBusy: "正在查找游戏如何找到这个数字… 可能需要几分钟。请不要关闭游戏。",
+    fdChMany: "有 {n} 条可能的路径",
+    fdChOne: "有 1 条可能的路径",
+    fdChCheck: "再次读取你的存档（或关闭后重新打开游戏），然后输入你现在看到的数字。",
+    fdChCheckBtn: "检查",
+    fdChReady: "现在一直有效了",
+    fdChAgain: "为了更可靠，可以再读取一次存档并再次检查。",
+    fdChSaveHint: "之后它会和其他金手指一样出现在列表中，可以开启和关闭。",
+    fdChDrop: "忘掉它",
+    fdErr_no_chains: "没有找到通向这个数字的固定路径。你仍然可以在游戏时设置它。",
+    fdErr_no_chain_left: "没有路径通向这个数字。请再看一下数字并重新输入。",
+    fdErr_chain_broken: "这个金手指现在找不到它的数字。请先读取存档。",
+    fdErr_not_listed: "这个选项已不在列表中。请重新开始。",
     savesTitle: "已保存的游戏",
     savesHint: "为存档制作备份（原样还原到此主机和此用户），或制作给其他用户的副本（其中的文件：用于给其他用户或主机，或用于编辑）。",
     savesUser: "用户",
@@ -3452,7 +3513,7 @@ var MSG = {
     fdName: "Name des Cheats",
     fdDefaultName: "Mein Cheat",
     fdSaved: "Als Cheat gespeichert: Er steht in der Liste unten.",
-    fdMoves: "Diese Zahl liegt bei jedem Spielstart woanders: Du kannst sie jetzt setzen, aber nicht speichern.",
+    fdMoves: "Diese Zahl ändert ihren Platz bei jedem Start des Spiels.",
     fdReset: "Neu anfangen",
     fdAdvanced: "Erweiterte Optionen",
     fdErr_too_many: "Zu viele Stellen enthalten diese Zahl. Lass sie sich zuerst ändern und suche die neue, oder nimm eine seltenere Zahl.",
@@ -3465,6 +3526,20 @@ var MSG = {
     fdErr_no_memory: "Der Speicher des Spiels konnte nicht gelesen werden.",
     fdErr_cancelled: "Suche abgebrochen.",
     fdTypeNumber: "Gib zuerst eine Zahl ein.",
+    fdAlways: "Dauerhaft machen",
+    fdChBusy: "Suche, wie das Spiel zu dieser Zahl kommt … Das kann ein paar Minuten dauern. Schließ das Spiel nicht.",
+    fdChMany: "Es gibt {n} mögliche Wege",
+    fdChOne: "Es gibt 1 möglichen Weg",
+    fdChCheck: "Lade deinen Spielstand erneut (oder schließ das Spiel und öffne es wieder). Gib dann die Zahl ein, die du jetzt siehst.",
+    fdChCheckBtn: "Prüfen",
+    fdChReady: "Funktioniert jetzt immer",
+    fdChAgain: "Um sicherer zu sein, lade den Spielstand noch einmal und prüfe erneut.",
+    fdChSaveHint: "Danach steht er in der Liste mit Ein und Aus, wie die anderen.",
+    fdChDrop: "Verwerfen",
+    fdErr_no_chains: "Es wurde kein fester Weg zu dieser Zahl gefunden. Du kannst sie beim Spielen trotzdem setzen.",
+    fdErr_no_chain_left: "Kein Weg führt zu dieser Zahl. Sieh dir die Zahl noch einmal an und gib sie ein.",
+    fdErr_chain_broken: "Dieser Cheat findet seine Zahl gerade nicht. Lade zuerst deinen Spielstand.",
+    fdErr_not_listed: "Diese Option ist nicht mehr in der Liste. Fang neu an.",
     savesTitle: "Gespeicherte Spiele",
     savesHint: "Erstelle eine Sicherung eines Spielstands (sie kehrt unverändert auf diese Konsole und zu diesem Benutzer zurück) oder eine Kopie für einen anderen Benutzer (seine Dateien: für einen anderen Benutzer, eine andere Konsole oder zum Bearbeiten).",
     savesUser: "Benutzer",
@@ -3900,7 +3975,7 @@ var MSG = {
     fdName: "Nombre del truco",
     fdDefaultName: "Mi truco",
     fdSaved: "Guardado como truco: está en la lista de abajo.",
-    fdMoves: "Este número cambia de sitio cada vez que abres el juego: puedes ponerlo ahora, pero no guardarlo.",
+    fdMoves: "Este número cambia de sitio cada vez que abres el juego.",
     fdReset: "Empezar de nuevo",
     fdAdvanced: "Opciones avanzadas",
     fdErr_too_many: "Hay demasiados sitios con ese número. Haz que cambie primero y busca el nuevo, o usa un número menos común.",
@@ -3913,6 +3988,20 @@ var MSG = {
     fdErr_no_memory: "No se ha podido leer la memoria del juego.",
     fdErr_cancelled: "Búsqueda cancelada.",
     fdTypeNumber: "Escribe un número primero.",
+    fdAlways: "Hacer que funcione siempre",
+    fdChBusy: "Buscando cómo llega el juego a este número… Puede tardar unos minutos. No cierres el juego.",
+    fdChMany: "Hay {n} caminos posibles",
+    fdChOne: "Hay 1 camino posible",
+    fdChCheck: "Carga otra vez tu partida (o cierra y abre el juego). Luego escribe el número que ves ahora.",
+    fdChCheckBtn: "Comprobar",
+    fdChReady: "Ya funciona siempre",
+    fdChAgain: "Para estar más seguros, carga la partida otra vez y vuelve a comprobar.",
+    fdChSaveHint: "Luego aparece en la lista con activado y desactivado, como los demás.",
+    fdChDrop: "Olvidarlo",
+    fdErr_no_chains: "No se ha encontrado un camino fijo hasta este número. Puedes seguir poniéndolo mientras juegas.",
+    fdErr_no_chain_left: "Ningún camino lleva a ese número. Vuelve a mirar el número y escríbelo.",
+    fdErr_chain_broken: "Este truco no encuentra su número ahora. Carga tu partida primero.",
+    fdErr_not_listed: "Esa opción ya no está en la lista. Empieza de nuevo.",
     savesTitle: "Partidas guardadas",
     savesHint: "Haz una copia de seguridad de una partida (vuelve tal cual a esta consola y a este usuario) o una copia para otro usuario (sus archivos: para dársela a otro usuario u otra consola, o para editarla).",
     savesUser: "Usuario",
@@ -4418,7 +4507,7 @@ var MSG = {
     fdName: "Nom de la triche",
     fdDefaultName: "Ma triche",
     fdSaved: "Enregistré comme triche : elle est dans la liste ci-dessous.",
-    fdMoves: "Ce nombre change de place à chaque lancement du jeu : tu peux le mettre maintenant, mais pas l'enregistrer.",
+    fdMoves: "Ce nombre change de place à chaque ouverture du jeu.",
     fdReset: "Recommencer",
     fdAdvanced: "Options avancées",
     fdErr_too_many: "Trop d'endroits contiennent ce nombre. Fais-le changer d'abord et cherche le nouveau, ou prends un nombre moins courant.",
@@ -4431,6 +4520,20 @@ var MSG = {
     fdErr_no_memory: "Impossible de lire la mémoire du jeu.",
     fdErr_cancelled: "Recherche annulée.",
     fdTypeNumber: "Tape d'abord un nombre.",
+    fdAlways: "Rendre permanent",
+    fdChBusy: "Recherche de la façon dont le jeu atteint ce nombre… Cela peut prendre quelques minutes. Ne ferme pas le jeu.",
+    fdChMany: "Il y a {n} chemins possibles",
+    fdChOne: "Il y a 1 chemin possible",
+    fdChCheck: "Recharge ta partie (ou ferme et rouvre le jeu). Puis tape le nombre que tu vois maintenant.",
+    fdChCheckBtn: "Vérifier",
+    fdChReady: "Ça marche toujours maintenant",
+    fdChAgain: "Pour plus de sûreté, recharge ta partie encore une fois et vérifie de nouveau.",
+    fdChSaveHint: "Ensuite, il apparaît dans la liste avec activé et désactivé, comme les autres.",
+    fdChDrop: "Oublier",
+    fdErr_no_chains: "Aucun chemin durable vers ce nombre n'a été trouvé. Tu peux toujours le régler pendant que tu joues.",
+    fdErr_no_chain_left: "Aucun chemin ne mène à ce nombre. Regarde de nouveau le nombre et tape-le.",
+    fdErr_chain_broken: "Ce cheat ne trouve pas son nombre pour l'instant. Charge d'abord ta partie.",
+    fdErr_not_listed: "Cette option n'est plus dans la liste. Recommence.",
     savesTitle: "Parties sauvegardées",
     savesHint: "Faites une copie de sécurité d'une sauvegarde (elle revient telle quelle sur cette console et cet utilisateur) ou une copie pour un autre utilisateur (ses fichiers : pour la donner à un autre utilisateur ou une autre console, ou pour la modifier).",
     savesUser: "Utilisateur",
@@ -4927,7 +5030,7 @@ var MSG = {
     fdName: "チート名",
     fdDefaultName: "マイチート",
     fdSaved: "チートとして保存しました。下のリストにあります。",
-    fdMoves: "この数値はゲームを起動するたびに場所が変わります。いま設定はできますが、保存はできません。",
+    fdMoves: "この数値はゲームを開くたびに場所が変わります。",
     fdReset: "最初から",
     fdAdvanced: "詳細オプション",
     fdErr_too_many: "その数値の場所が多すぎます。先に変化させて新しい数値を検索するか、珍しい数値を使ってください。",
@@ -4940,6 +5043,20 @@ var MSG = {
     fdErr_no_memory: "ゲームのメモリを読めませんでした。",
     fdErr_cancelled: "検索をキャンセルしました。",
     fdTypeNumber: "先に数値を入力してください。",
+    fdAlways: "いつでも使えるようにする",
+    fdChBusy: "ゲームがこの数値にたどり着く道を探しています… 数分かかることがあります。ゲームを閉じないでください。",
+    fdChMany: "候補の道が {n} 本あります",
+    fdChOne: "候補の道が 1 本あります",
+    fdChCheck: "セーブデータをもう一度ロードしてください（またはゲームを閉じて開き直してください）。そのあと、今見えている数値を入力してください。",
+    fdChCheckBtn: "確認",
+    fdChReady: "いつでも使えるようになりました",
+    fdChAgain: "より確実にするには、もう一度ロードして再確認してください。",
+    fdChSaveHint: "そのあと、ほかのチートと同じようにオン・オフできる形でリストに表示されます。",
+    fdChDrop: "やめる",
+    fdErr_no_chains: "この数値への固定の道は見つかりませんでした。プレイ中に設定することはできます。",
+    fdErr_no_chain_left: "その数値につながる道はありません。数値をもう一度確認して入力してください。",
+    fdErr_chain_broken: "このチートは今、数値を見つけられません。先にセーブデータをロードしてください。",
+    fdErr_not_listed: "その候補はもうリストにありません。最初からやり直してください。",
     savesTitle: "セーブデータ",
     savesHint: "セーブのバックアップ（このコンソールとこのユーザーにそのまま戻ります）、または他のユーザー用コピー（中のファイル：別のユーザーやコンソールに渡す、または編集する）を作成します。",
     savesUser: "ユーザー",
@@ -5443,7 +5560,7 @@ var MSG = {
     fdName: "Nome da trapaça",
     fdDefaultName: "Minha trapaça",
     fdSaved: "Salvo como trapaça: está na lista abaixo.",
-    fdMoves: "Este número muda de lugar toda vez que o jogo abre: dá para definir agora, mas não salvar.",
+    fdMoves: "Este número muda de lugar toda vez que você abre o jogo.",
     fdReset: "Começar de novo",
     fdAdvanced: "Opções avançadas",
     fdErr_too_many: "Lugares demais têm esse número. Faça mudar primeiro e busque o novo, ou use um número menos comum.",
@@ -5456,6 +5573,20 @@ var MSG = {
     fdErr_no_memory: "Não foi possível ler a memória do jogo.",
     fdErr_cancelled: "Busca cancelada.",
     fdTypeNumber: "Digite um número primeiro.",
+    fdAlways: "Fazer funcionar sempre",
+    fdChBusy: "Procurando como o jogo chega a esse número… Pode levar alguns minutos. Não feche o jogo.",
+    fdChMany: "Há {n} caminhos possíveis",
+    fdChOne: "Há 1 caminho possível",
+    fdChCheck: "Carregue seu jogo salvo de novo (ou feche e abra o jogo). Depois digite o número que você vê agora.",
+    fdChCheckBtn: "Verificar",
+    fdChReady: "Agora funciona sempre",
+    fdChAgain: "Para ter mais certeza, carregue o jogo salvo mais uma vez e verifique de novo.",
+    fdChSaveHint: "Depois ele aparece na lista com ligado e desligado, como os outros.",
+    fdChDrop: "Esquecer",
+    fdErr_no_chains: "Não foi encontrado um caminho fixo até esse número. Você ainda pode defini-lo enquanto joga.",
+    fdErr_no_chain_left: "Nenhum caminho leva a esse número. Olhe o número de novo e digite-o.",
+    fdErr_chain_broken: "Este cheat não encontra o número agora. Carregue seu jogo salvo primeiro.",
+    fdErr_not_listed: "Essa opção não está mais na lista. Comece de novo.",
     savesTitle: "Jogos salvos",
     savesHint: "Faça uma cópia de segurança de um salvamento (volta tal como está para este console e este usuário) ou uma cópia para outro usuário (seus arquivos: para dá-lo a outro usuário ou console, ou para editá-lo).",
     savesUser: "Usuário",
@@ -5960,7 +6091,7 @@ var MSG = {
     fdName: "Nome del trucco",
     fdDefaultName: "Il mio trucco",
     fdSaved: "Salvato come trucco: è nell'elenco qui sotto.",
-    fdMoves: "Questo numero cambia posto ogni volta che avvii il gioco: puoi impostarlo ora, ma non salvarlo.",
+    fdMoves: "Questo numero cambia posto ogni volta che apri il gioco.",
     fdReset: "Ricomincia",
     fdAdvanced: "Opzioni avanzate",
     fdErr_too_many: "Troppi posti contengono quel numero. Fallo cambiare prima e cerca il nuovo, oppure usa un numero meno comune.",
@@ -5973,6 +6104,20 @@ var MSG = {
     fdErr_no_memory: "Impossibile leggere la memoria del gioco.",
     fdErr_cancelled: "Ricerca annullata.",
     fdTypeNumber: "Scrivi prima un numero.",
+    fdAlways: "Fallo funzionare sempre",
+    fdChBusy: "Cerco come il gioco arriva a questo numero… Può richiedere qualche minuto. Non chiudere il gioco.",
+    fdChMany: "Ci sono {n} percorsi possibili",
+    fdChOne: "C'è 1 percorso possibile",
+    fdChCheck: "Ricarica la partita (o chiudi e riapri il gioco). Poi scrivi il numero che vedi adesso.",
+    fdChCheckBtn: "Verifica",
+    fdChReady: "Ora funziona sempre",
+    fdChAgain: "Per essere più sicuri, ricarica la partita ancora una volta e verifica di nuovo.",
+    fdChSaveHint: "Poi compare nell'elenco con attivo e disattivo, come gli altri.",
+    fdChDrop: "Lascia stare",
+    fdErr_no_chains: "Non è stato trovato un percorso fisso fino a questo numero. Puoi comunque impostarlo mentre giochi.",
+    fdErr_no_chain_left: "Nessun percorso porta a quel numero. Guarda di nuovo il numero e scrivilo.",
+    fdErr_chain_broken: "Questo trucco ora non trova il suo numero. Carica prima la partita.",
+    fdErr_not_listed: "Quell'opzione non è più nell'elenco. Ricomincia.",
     savesTitle: "Partite salvate",
     savesHint: "Fai una copia di sicurezza di un salvataggio (torna così com'è su questa console e questo utente) o una copia per un altro utente (i suoi file: per darlo a un altro utente o console, o per modificarlo).",
     savesUser: "Utente",
@@ -6468,7 +6613,7 @@ var MSG = {
     fdName: "치트 이름",
     fdDefaultName: "내 치트",
     fdSaved: "치트로 저장했습니다. 아래 목록에 있습니다.",
-    fdMoves: "이 숫자는 게임을 시작할 때마다 위치가 바뀝니다. 지금 설정은 되지만 저장은 안 됩니다.",
+    fdMoves: "이 숫자는 게임을 열 때마다 위치가 바뀝니다.",
     fdReset: "처음부터",
     fdAdvanced: "고급 옵션",
     fdErr_too_many: "그 숫자가 있는 곳이 너무 많습니다. 먼저 바뀌게 한 뒤 새 숫자를 찾거나 덜 흔한 숫자를 쓰세요.",
@@ -6481,6 +6626,20 @@ var MSG = {
     fdErr_no_memory: "게임 메모리를 읽을 수 없습니다.",
     fdErr_cancelled: "검색을 취소했습니다.",
     fdTypeNumber: "먼저 숫자를 입력하세요.",
+    fdAlways: "항상 작동하게 하기",
+    fdChBusy: "게임이 이 숫자에 도달하는 방법을 찾는 중… 몇 분 걸릴 수 있습니다. 게임을 닫지 마세요.",
+    fdChMany: "가능한 경로가 {n}개 있습니다",
+    fdChOne: "가능한 경로가 1개 있습니다",
+    fdChCheck: "세이브를 다시 불러오세요(또는 게임을 닫았다가 다시 여세요). 그런 다음 지금 보이는 숫자를 입력하세요.",
+    fdChCheckBtn: "확인",
+    fdChReady: "이제 항상 작동합니다",
+    fdChAgain: "더 확실히 하려면 세이브를 한 번 더 불러와서 다시 확인하세요.",
+    fdChSaveHint: "그러면 다른 치트처럼 켜기와 끄기가 있는 목록에 나타납니다.",
+    fdChDrop: "취소하기",
+    fdErr_no_chains: "이 숫자로 가는 고정된 경로를 찾지 못했습니다. 플레이하는 동안 설정하는 것은 여전히 가능합니다.",
+    fdErr_no_chain_left: "그 숫자로 이어지는 경로가 없습니다. 숫자를 다시 보고 입력하세요.",
+    fdErr_chain_broken: "이 치트가 지금은 숫자를 찾지 못합니다. 먼저 세이브를 불러오세요.",
+    fdErr_not_listed: "그 항목은 더 이상 목록에 없습니다. 처음부터 다시 하세요.",
     savesTitle: "저장된 게임",
     savesHint: "세이브의 백업(이 콘솔과 이 사용자에게 그대로 되돌림) 또는 다른 사용자용 복사(안의 파일: 다른 사용자나 콘솔에 주거나 편집용)를 만듭니다.",
     savesUser: "사용자",
@@ -6983,7 +7142,7 @@ var MSG = {
     fdName: "اسم الغش",
     fdDefaultName: "غشّي",
     fdSaved: "حُفظ كغش: إنه في القائمة أدناه.",
-    fdMoves: "هذا الرقم يغيّر موضعه في كل مرة تبدأ فيها اللعبة: يمكنك تعيينه الآن، لكن لا يمكنك حفظه.",
+    fdMoves: "هذا الرقم يغيّر موضعه في كل مرة تفتح فيها اللعبة.",
     fdReset: "البدء من جديد",
     fdAdvanced: "خيارات متقدمة",
     fdErr_too_many: "يوجد هذا الرقم في مواضع كثيرة جدًا. اجعله يتغير أولًا وابحث عن الجديد، أو استخدم رقمًا أقل شيوعًا.",
@@ -6996,6 +7155,20 @@ var MSG = {
     fdErr_no_memory: "تعذّرت قراءة ذاكرة اللعبة.",
     fdErr_cancelled: "أُلغي البحث.",
     fdTypeNumber: "اكتب رقمًا أولًا.",
+    fdAlways: "اجعله يعمل دائمًا",
+    fdChBusy: "نبحث عن الطريقة التي تصل بها اللعبة إلى هذا الرقم… قد يستغرق ذلك بضع دقائق. لا تغلق اللعبة.",
+    fdChMany: "هناك {n} طريقًا محتملًا",
+    fdChOne: "هناك طريق واحد محتمل",
+    fdChCheck: "حمّل حفظك مرة أخرى (أو أغلق اللعبة وافتحها). ثم اكتب الرقم الذي تراه الآن.",
+    fdChCheckBtn: "تحقّق",
+    fdChReady: "يعمل الآن دائمًا",
+    fdChAgain: "لمزيد من التأكد، حمّل الحفظ مرة أخرى وتحقّق من جديد.",
+    fdChSaveHint: "بعدها يظهر في القائمة مع التشغيل والإيقاف، مثل غيره.",
+    fdChDrop: "انسَ الأمر",
+    fdErr_no_chains: "لم يُعثر على طريق ثابت إلى هذا الرقم. لا يزال بإمكانك تعيينه أثناء اللعب.",
+    fdErr_no_chain_left: "لا يوجد طريق يؤدي إلى هذا الرقم. انظر إلى الرقم مرة أخرى واكتبه.",
+    fdErr_chain_broken: "لا يجد هذا الغش رقمه الآن. حمّل حفظك أولًا.",
+    fdErr_not_listed: "لم يعد هذا الخيار في القائمة. ابدأ من جديد.",
     savesTitle: "الألعاب المحفوظة",
     savesHint: "أنشئ نسخة احتياطية من ملف حفظ (تعود كما هي إلى هذا الجهاز وهذا المستخدم) أو نسخة لمستخدم آخر (ملفاته: لإعطائه لمستخدم أو جهاز آخر، أو لتعديله).",
     savesUser: "المستخدم",
@@ -10150,6 +10323,8 @@ function chAskDelete(file) {
 $('ch-refresh').onclick = function () { chShow(true, null); loadCheats(); };
 // ---- The value finder (src/finder.rs): GET /api/cheats/finder, polled while a step runs. ----
 var fd = null, fdTimer = 0, fdPending = false;
+// The number to write that the chain panel offers (the one typed on the place, then the one checked).
+var fdChValue = '';
 function fdErr(j) {
   var code = j && (j.code || j.error);
   if (MSG.en['fdErr_' + code]) return t('fdErr_' + code);
@@ -10219,6 +10394,17 @@ function fdPlace(p, i) {
   });
   row.appendChild(fr);
   box.appendChild(row);
+  if (!p.stable) {
+    var arow = el('div', 'fd-row'), always = el('button', null, t('fdAlways'));
+    always.type = 'button';
+    always.addEventListener('click', function () {
+      chShow(true, null);
+      fdChValue = num.value;
+      fdDo('/api/cheats/finder/chains', { addr: p.addr });
+    });
+    arow.appendChild(always);
+    box.appendChild(arow);
+  }
   if (p.stable) {
     var srow = el('div', 'fd-row'), name = el('input', 'fd-name');
     name.type = 'text';
@@ -10245,7 +10431,7 @@ function fdRender() {
   var places = Array.isArray(s.places) ? s.places : null;
   var ask = false, rel = false, nonum = false, end = false, say;
   if (!game && !s.busy) say = t('fdNoGame');
-  else if (s.busy) say = t('fdBusy');
+  else if (s.busy) say = t(s.chaining ? 'fdChBusy' : 'fdBusy');
   else if (stage === 'snapshot') { say = t('fdSnap'); ask = rel = end = true; }
   else if (stage === 'list' && n === 0) { say = t('fdNone'); end = true; }
   else if (stage === 'list' && places) { say = n === 1 ? t('fdFound') : t('fdFew', { n: n.toLocaleString(lang) }); ask = rel = n > 1; end = true; }
@@ -10269,7 +10455,48 @@ function fdRender() {
     adv.appendChild(el('div', null, t('fdOption', { i: i + 1, v: fdFmt(p.value) }) + ' · ' + p.addr + ' · ' + p.kind));
   });
   setHidden($('fd-adv'), !(places && places.length));
+  var err = !s.busy && s.error ? fdErr(s.error) : '';
+  setText($('fd-err'), err);
+  setHidden($('fd-err'), !err);
+  fdChains(s);
 }
+// The chains of a place that moves (src/finder.rs): checked after a load, then saved as a cheat.
+function fdChains(s) {
+  var c = s.chains, show = !!(c && c.count && !s.busy && chData && chData.game), ready = show && c.checks > 0;
+  setHidden($('fd-ch'), !show);
+  if (!show) return;
+  setText($('fd-ch-title'), ready ? t('fdChReady') : c.count === 1 ? t('fdChOne') : t('fdChMany', { n: c.count.toLocaleString(lang) }));
+  setText($('fd-ch-say'), ready ? '' : t('fdChCheck'));
+  setHidden($('fd-ch-say'), ready);
+  setHidden($('fd-ch-save'), !ready);
+  setHidden($('fd-ch-hint'), !ready);
+  setHidden($('fd-ch-again'), !ready || c.count < 2);
+  setHidden($('fd-ch-check'), ready && c.count < 2);
+  if (ready && !$('fd-ch-val').value) $('fd-ch-val').value = fdChValue;
+}
+$('fd-ch-go').onclick = function () {
+  var v = fdNumber($('fd-ch-num').value);
+  if (v == null) { chShow(false, function () { return t('fdTypeNumber'); }); return; }
+  chShow(true, null);
+  fdDo('/api/cheats/finder/chains/check', { value: v }, function () { $('fd-ch-num').value = ''; });
+};
+$('fd-ch-num').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('fd-ch-go').click(); });
+$('fd-ch-keep').onclick = function () {
+  var v = fdNumber($('fd-ch-val').value);
+  if (v == null) { chShow(false, function () { return t('fdTypeNumber'); }); return; }
+  var name = $('fd-ch-name').value.trim() || t('fdDefaultName');
+  fdDo('/api/cheats/finder/chains/save', { value: v, name: name }, function () {
+    $('fd-ch-name').value = '';
+    $('fd-ch-val').value = '';
+    fdChValue = '';
+    chShow(true, function () { return t('fdSaved'); });
+    loadCheats();
+  });
+};
+$('fd-ch-drop').onclick = function () {
+  chShow(true, null);
+  fdDo('/api/cheats/finder/chains/forget', {}, function () { $('fd-ch-val').value = ''; fdChValue = ''; });
+};
 $('fd-go').onclick = function () {
   var v = fdNumber($('fd-num').value);
   if (v == null) { chShow(false, function () { return t('fdTypeNumber'); }); return; }

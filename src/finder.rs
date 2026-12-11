@@ -104,6 +104,8 @@ static FINDER: Mutex<Finder> = Mutex::new(Finder {
     freezer: false,
 });
 static CANCEL: AtomicBool = AtomicBool::new(false);
+/// Whether the step running is a look for pointer chains (the page says so instead of "searching").
+static CHAINING: AtomicBool = AtomicBool::new(false);
 
 fn finder() -> MutexGuard<'static, Finder> {
     FINDER.lock().unwrap_or_else(|e| e.into_inner())
@@ -475,6 +477,8 @@ pub fn reset() -> (u16, Value) {
     f.steps = 0;
     f.error = None;
     f.frozen.clear();
+    drop(f);
+    forget_chains();
     (200, json!({"ok": true}))
 }
 
@@ -523,6 +527,7 @@ pub fn state() -> (u16, Value) {
         "count": f.count,
         "steps": f.steps,
         "busy": f.busy,
+        "chaining": f.busy && CHAINING.load(Ordering::SeqCst),
         "done": f.done,
         "total": f.total,
         "error": f.error.as_ref().map(|e| json!({"code": e.0, "detail": e.1})),
@@ -716,6 +721,21 @@ fn load_chains(tid: &str, version: &str) {
     *c = Chains { game: Some((tid.into(), version.into())), kind, list, checks: v["checks"].as_u64().unwrap_or(0) as u32 };
 }
 
+/// Drops the chains, in memory and on disk.
+fn forget_chains() {
+    *chains_now() = Chains { game: None, kind: Kind::I32, list: Vec::new(), checks: 0 };
+    let _ = fs::remove_file(CHAINS);
+}
+
+/// POST /api/cheats/finder/chains/forget: drops the chains looked for.
+pub fn drop_chains() -> (u16, Value) {
+    if finder().busy {
+        return refuse(409, "busy", "a search step is running");
+    }
+    forget_chains();
+    (200, json!({"ok": true}))
+}
+
 /// A 64-bit pointer in the game at `addr`, or None.
 fn read_u64(pid: libc::pid_t, addr: u64) -> Option<u64> {
     let mut b = [0u8; 8];
@@ -786,6 +806,7 @@ pub fn find_chains(body: &[u8]) -> (u16, Value) {
     let (pid, tid, version) = (g.pid, g.tid.clone(), g.version.clone());
     log!("finder: {tid} {version}: chains to 0x{addr:x} ({})", h.kind.name());
     CANCEL.store(false, Ordering::SeqCst);
+    CHAINING.store(true, Ordering::SeqCst);
     std::thread::spawn(move || {
         let r = scan_chains(pid, addr);
         if let Ok(list) = &r {
@@ -796,6 +817,7 @@ pub fn find_chains(body: &[u8]) -> (u16, Value) {
         }
         let mut f = finder();
         f.busy = false;
+        CHAINING.store(false, Ordering::SeqCst);
         f.error = match r {
             Ok(l) if l.is_empty() => Some(("no_chains".into(), "no chain from the game's image reaches this place".into())),
             Ok(_) => None,
@@ -857,8 +879,8 @@ pub fn save_chain(body: &[u8]) -> (u16, Value) {
         Err(r) => return r,
     };
     load_chains(&g.tid, &g.version);
-    let c = chains_now();
-    let Some(chain) = c.list.first().filter(|_| c.game.as_ref() == Some(&(g.tid.clone(), g.version.clone()))) else {
+    let mut c = chains_now();
+    let Some(chain) = c.list.first().cloned().filter(|_| c.game.as_ref() == Some(&(g.tid.clone(), g.version.clone()))) else {
         return refuse(409, "no_chains", "look for the chains of a place first");
     };
     if c.kind.encode(value).is_none() {
@@ -874,13 +896,16 @@ pub fn save_chain(body: &[u8]) -> (u16, Value) {
         Err(_) => json!({"name": g.tid, "id": g.tid, "version": g.version, "process": "eboot.bin", "credits": ["Found with MaxPack's value finder"], "mods": []}),
     };
     if let Some(mods) = doc["mods"].as_array_mut() {
-        mods.push(pointers::chain_mod(name, chain, c.kind.name(), value));
+        mods.push(pointers::chain_mod(name, &chain, c.kind.name(), value));
     }
     let text = serde_json::to_string_pretty(&doc).unwrap_or_default();
     if let Err(e) = crate::cheats::keep(&file, text.as_bytes()) {
         return refuse(500, "io", e.to_string());
     }
     log!("finder: saved chain cheat {name:?} (eboot+0x{:x} {:x?}) in {file}", chain.base_off, chain.offsets);
+    // Saved: the chains are done with (the cheat holds the one kept).
+    *c = Chains { game: None, kind: Kind::I32, list: Vec::new(), checks: 0 };
+    let _ = fs::remove_file(CHAINS);
     (200, json!({"ok": true, "file": file}))
 }
 

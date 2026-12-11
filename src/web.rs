@@ -620,6 +620,7 @@ fn cheats_route(state: &State, head: &str, method: &str, path: &str, query: &str
         ("POST", "/api/cheats/finder/chains") => crate::finder::find_chains(body),
         ("POST", "/api/cheats/finder/chains/check") => crate::finder::check_chains(body),
         ("POST", "/api/cheats/finder/chains/save") => crate::finder::save_chain(body),
+        ("POST", "/api/cheats/finder/chains/forget") => crate::finder::drop_chains(),
         _ => (404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"})),
     };
     reply(code, "application/json", v.to_string())
