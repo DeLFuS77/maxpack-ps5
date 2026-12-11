@@ -1496,7 +1496,7 @@ is bundled. A file fits the game running now when its title id and its version (
   version), over `net::https_get` from raw.githubusercontent.com, takes the entries `maxpack_logic::cheats::index_for` picks (this
   title id and version, safe names, `.json`/`.shn` only) from `json/` and `shn/`, and keeps each one that parses. A
   file already there is left alone (the user's copy wins), and an earlier collection's file wins over a later one's:
-  by name, and by content too (a file whose bytes equal one already kept for this game is not kept again).
+  by name, and by content too (a file whose bytes equal one already kept for this game is not kept again, and is listed in `existing`).
   → `{ok, title_id, version, saved: [{file, source, name, mods}], existing: [file], failed: [{source, file, detail}],
   other_versions: [version]}`; 502 `offline` when no index could be read.
 - **Page** (Cheats tab): the game running, Download cheats and Refresh, a card per file that fits with a switch per

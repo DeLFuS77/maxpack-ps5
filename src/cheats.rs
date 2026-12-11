@@ -341,7 +341,11 @@ pub fn fetch() -> (u16, Value) {
                     continue;
                 }
                 let body = match crate::net::https_get(&format!("{base}/{kind}/{}", e.file), MAX_FILE) {
-                    Ok(b) if bodies.contains(&b) => continue,
+                    // the same file under another name is there already: said so, or the page would say "nothing"
+                    Ok(b) if bodies.contains(&b) => {
+                        existing.push(json!(e.file));
+                        continue;
+                    }
                     other => other,
                 };
                 let got = body
