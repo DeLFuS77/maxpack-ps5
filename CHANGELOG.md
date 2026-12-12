@@ -5,6 +5,10 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+### Added
+
+- **Open another console's backup** (not yet tried on a console): `POST /api/saves/open` takes an exact backup that MaxPack on the PC brought from a console without the jailbreak, mounts its save image here and writes an open backup of its files, the kind the editor and the cheats of MaxPack on the PC take. No save of this console is touched. Whether this firmware can mount an image another console sealed is not known yet; when it cannot, the job says so.
+
 ### Fixed
 
 - **Starting MaxPack after playing a game installed from a `.pkg` no longer hangs the console.** On firmware 13.60 with kstuff-ng 1.04, opening MaxPack from the payload manager after closing such a game (The Last of Us Part I) froze the console before MaxPack started. The ELF is now half the size (it no longer carries a second copy of itself for the home-screen tile; it finds its own file in the payload manager's folder instead), and that size loads fine after the same game. A MaxPack sent from a PC keeps the tile's previous copy until one is started from a payload folder or updated from the page.

@@ -424,10 +424,69 @@ pub fn start(state: &State, body: &[u8]) -> (u16, Value) {
         s.cur = Some(Cur { title_id: title_id.clone(), dir: dir.clone(), kind: kind.as_str(), drive: drive.clone(), stage: "copy_image",
             done: 0, total: size, cancel: false })
     });
-    let job = Job { uid, title_id, dir, kind, dest, img, key, size };
+    let job = Job { uid, title_id, dir, kind, dest, img, key, size, from: None };
     if let Err(e) = std::thread::Builder::new().name("saves".into()).spawn(move || worker(job)) {
         with(|s| s.cur = None);
         return refuse(500, "io_error", format!("cannot start the backup: {e}"));
+    }
+    (200, json!({"ok": true}))
+}
+
+/// POST /api/saves/open {"drive","name"}: an exact backup on a drive (one MaxPack on the PC brought from another
+/// console and uploaded) is opened: its image is mounted here and an open backup of its files is written beside it,
+/// as a backup of a slot is. No slot of this console is read or changed. The job is a backup's (`kind` `decrypted`);
+/// its end names the open backup. Whether this console can mount an image another console sealed is the console's
+/// to say: a mount that fails ends the job with its code.
+pub fn open(_state: &State, body: &[u8]) -> (u16, Value) {
+    let Ok(req) = serde_json::from_slice::<Value>(body) else { return refuse(400, "bad_request", "expected a JSON object") };
+    let s = |k: &str| req.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let (drive, name) = (s("drive"), s("name"));
+    if !logic::is_backup_name(&name) {
+        return refuse(400, "bad_request", "expected drive and name (a .mpsave)");
+    }
+    if QUIT.load(Ordering::SeqCst) {
+        return refuse(503, "stopping", "MaxPack is quitting");
+    }
+    let Some(dest) = drive_dir(&drive) else { return refuse(400, "no_drive", format!("no drive {drive}")) };
+    let from = dest.join(&name);
+    if !fs::symlink_metadata(&from).is_ok_and(|m| m.is_file()) {
+        return refuse(404, "not_found", "no such backup");
+    }
+    let m = match open_backup(&from) {
+        Ok((_, _, m)) => m,
+        Err(e) => return refuse(422, "bad_backup", e),
+    };
+    if m.kind != Kind::Encrypted {
+        return refuse(409, "not_exact", "only an exact backup is opened: an open one is open already");
+    }
+    let img_name = format!("image/sdimg_{}", m.dir_name);
+    let Some(size) = m.files.iter().find(|f| f.0 == img_name).map(|f| f.1) else {
+        return refuse(422, "bad_backup", "the backup has no save image");
+    };
+    let key_name = format!("image/{}", logic::key_name(&m.dir_name));
+    if logic::is_ps4(&m.title_id) && !m.files.iter().any(|f| f.0 == key_name) {
+        return refuse(422, "bad_backup", "the backup of a PS4 save has no key beside its image");
+    }
+    // the image out of the backup on /data, and the open backup on its drive (both on /data for the internal one)
+    let data_need = size.saturating_add(DATA_MARGIN).saturating_add(if drive == "internal" { size } else { 0 });
+    if crate::storage::free("/data").is_ok_and(|f| f < data_need) {
+        return refuse(507, "no_space", format!("/data needs about {data_need} bytes free"));
+    }
+    let _gate = crate::jobs::gate();
+    if let Some(b) = maxpack_logic::job::busy(!crate::installer::idle(), crate::verify::running(), crate::receive::active(),
+        crate::copy::active(), active())
+    {
+        return refuse(409, b.code(), b.detail());
+    }
+    with(|s| {
+        s.cur = Some(Cur { title_id: m.title_id.clone(), dir: m.dir_name.clone(), kind: Kind::Decrypted.as_str(), drive: drive.clone(),
+            stage: "copy_image", done: 0, total: size, cancel: false })
+    });
+    let job = Job { uid: m.uid, title_id: m.title_id.clone(), dir: m.dir_name.clone(), kind: Kind::Decrypted, dest, img: from.clone(),
+        key: None, size, from: Some((from, m.account_id, m.console.clone())) };
+    if let Err(e) = std::thread::Builder::new().name("saves".into()).spawn(move || worker(job)) {
+        with(|s| s.cur = None);
+        return refuse(500, "io_error", format!("cannot start: {e}"));
     }
     (200, json!({"ok": true}))
 }
@@ -467,6 +526,9 @@ struct Job {
     /// A PS4 save's key file (`<dir>.bin`), None for a PS5 save.
     key: Option<PathBuf>,
     size: u64,
+    /// An exact backup to open instead of a slot (`open`): its path, the account its manifest names and the console
+    /// it says it is of. The image comes out of it, and the open backup made says whose save it is.
+    from: Option<(PathBuf, Option<i64>, String)>,
 }
 
 fn cancelled() -> bool {
@@ -624,7 +686,9 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
     fs::create_dir_all(WORK_JOB).map_err(|e| format!("{WORK_JOB}: {e}"))?;
     fs::create_dir_all(&job.dest).map_err(|e| format!("{}: {e}", job.dest.display()))?;
     // The row only describes the save in the manifest: a savedata.db that cannot be read does not stop the backup.
+    // (a backup opened is of another console's save: this console's savedata.db has no row of it)
     let row = match db_rows(job.uid, WORK_JOB) {
+        _ if job.from.is_some() => None,
         Ok(rows) => rows.into_iter().find(|r| r.title_id == job.title_id && r.dir_name == job.dir),
         Err(e) => {
             log!("saves: {e} (the backup goes on without its row)");
@@ -638,23 +702,45 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
     fs::create_dir_all(&work_dir).map_err(|e| format!("{}: {e}", work_dir.display()))?;
     let work_img = work_dir.join(format!("sdimg_{}", job.dir));
     let total = job.size.saturating_mul(2);
-    let before = stamp(&job.img);
-    let key_before = job.key.as_ref().map(|k| stamp(k));
-    let copied = copy_file(&job.img, &work_img, "copy_image", 0, total)?;
-    // A PS4 save's key goes with its image (the same state of both)
-    let work_key = match &job.key {
-        Some(k) => {
-            let to = work_dir.join(logic::key_name(&job.dir));
-            fs::copy(k, &to).map_err(|e| format!("{}: {e}", k.display()))?;
-            Some(to)
+    let (copied, work_key) = match &job.from {
+        // the image (and a PS4 save's key) out of the exact backup, each checked against the backup's own hashes
+        Some((from, _, _)) => {
+            let (mut f, entries, m) = open_backup(from)?;
+            let mut done = 0u64;
+            let img_name = format!("image/sdimg_{}", job.dir);
+            unpack(&mut f, &entries, &m, &img_name, &work_img, &mut done, total)?;
+            let key_name = format!("image/{}", logic::key_name(&job.dir));
+            let key = if entries.iter().any(|e| e.name == key_name) {
+                let to = work_dir.join(logic::key_name(&job.dir));
+                let mut key_done = done;
+                unpack(&mut f, &entries, &m, &key_name, &to, &mut key_done, total)?;
+                Some(to)
+            } else {
+                None
+            };
+            (done, key)
         }
-        None => None,
+        None => {
+            let before = stamp(&job.img);
+            let key_before = job.key.as_ref().map(|k| stamp(k));
+            let copied = copy_file(&job.img, &work_img, "copy_image", 0, total)?;
+            // A PS4 save's key goes with its image (the same state of both)
+            let work_key = match &job.key {
+                Some(k) => {
+                    let to = work_dir.join(logic::key_name(&job.dir));
+                    fs::copy(k, &to).map_err(|e| format!("{}: {e}", k.display()))?;
+                    Some(to)
+                }
+                None => None,
+            };
+            if before.is_none() || stamp(&job.img) != before || copied != before.map_or(0, |b| b.0)
+                || job.key.as_ref().map(|k| stamp(k)) != key_before
+            {
+                return Err("the save changed while it was copied (is its game running?); try again with the game closed".into());
+            }
+            (copied, work_key)
+        }
     };
-    if before.is_none() || stamp(&job.img) != before || copied != before.map_or(0, |b| b.0)
-        || job.key.as_ref().map(|k| stamp(k)) != key_before
-    {
-        return Err("the save changed while it was copied (is its game running?); try again with the game closed".into());
-    }
     let name = logic::backup_name(&job.title_id, &job.dir, job.uid, now_unix(), job.kind);
     let part = job.dest.join(logic::part_name(&name));
     let fin = job.dest.join(&name);
@@ -676,6 +762,10 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
                 let _ = fs::create_dir_all("/mnt/pfs");
                 let r = mount(&work_img, work_key.as_deref());
                 if r != 0 {
+                    if job.from.is_some() {
+                        // another console sealed this image: this console may not have what opens it
+                        return Err(format!("this console cannot open the other console's save (mount 0x{:08x})", r as u32));
+                    }
                     return Err(format!("cannot open the save (mount 0x{:08x})", r as u32));
                 }
                 let _m = Mounted;
@@ -698,7 +788,8 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
         for n in [format!("{}.sfo", job.dir), format!("{}_icon0.png", job.dir), format!("sce_bu_{}.sfo", job.dir),
                   format!("sce_bu_{}_icon0.png", job.dir)] {
             let p = meta.join(&n);
-            if fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
+            // (the system's metadata here is of this console's saves, not of a backup opened)
+            if job.from.is_none() && fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
                 files.push(add_file(&mut z, &p, &format!("meta/{n}"), &mut done, total)?);
             }
         }
@@ -707,10 +798,11 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
             title_id: job.title_id.clone(),
             dir_name: job.dir.clone(),
             uid: job.uid,
-            account_id: row.as_ref().map(|r| r.account_id),
+            account_id: row.as_ref().map(|r| r.account_id).or(job.from.as_ref().and_then(|f| f.1)),
             db_row: row.clone(),
             fw: crate::sys::firmware().unwrap_or_default(),
-            console: console_id(),
+            // an open backup of another console's save says that console, as the backup it came from does
+            console: job.from.as_ref().map(|f| f.2.clone()).unwrap_or_else(console_id),
             created: now_unix(),
             maxpack: env!("CARGO_PKG_VERSION").to_string(),
             files,
@@ -741,6 +833,9 @@ fn run(job: &Job) -> Result<(PathBuf, usize), String> {
 }
 
 fn worker(job: Job) {
+    if let Some((from, _, _)) = &job.from {
+        log!("saves: open {} into an open backup", from.display());
+    }
     log!("saves: {} backup of {}/{} (user {:08x}) to {}", job.kind.as_str(), job.title_id, job.dir, job.uid, job.dest.display());
     let r = run(&job);
     let end = match &r {
@@ -827,6 +922,34 @@ fn extract(f: &mut File, e: &ZipEntry, sha: &str, to: &Path, mode: u32, base: &m
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(to, fs::Permissions::from_mode(mode & 0o7777));
     Ok(())
+}
+
+/// Writes the entry `name` of a backup opened to `to`, checked against the backup's CRC and SHA-256 of it, for a
+/// backup's job (its progress is the stage `copy_image`).
+fn unpack(f: &mut File, entries: &[ZipEntry], m: &ReadManifest, name: &str, to: &Path, done: &mut u64, total: u64) -> Result<(), String> {
+    let e = entries.iter().find(|e| e.name == name).ok_or_else(|| format!("{name} is not in the backup"))?;
+    let sha = m.files.iter().find(|x| x.0 == name).map(|x| x.3.clone()).ok_or_else(|| format!("{name} is not in the backup's manifest"))?;
+    f.seek(SeekFrom::Start(e.data_offset)).map_err(|err| format!("seek: {err}"))?;
+    let mut w = File::create(to).map_err(|err| format!("{}: {err}", to.display()))?;
+    let (mut left, mut crc, mut h) = (e.size, 0u32, Sha256::new());
+    let mut buf = vec![0u8; CHUNK];
+    while left > 0 {
+        if cancelled() {
+            return Err(STOPPED.into());
+        }
+        let n = left.min(CHUNK as u64) as usize;
+        f.read_exact(&mut buf[..n]).map_err(|err| format!("read {name}: {err}"))?;
+        crc = logic::zip::crc32(crc, &buf[..n]);
+        h.update(&buf[..n]);
+        w.write_all(&buf[..n]).map_err(|err| format!("write {}: {err}", to.display()))?;
+        left -= n as u64;
+        *done += n as u64;
+        progress("copy_image", *done, total);
+    }
+    if crc != e.crc || sha256::hex(&h.finish()) != sha {
+        return Err(format!("{name} is damaged in the backup"));
+    }
+    w.sync_all().map_err(|err| format!("sync {}: {err}", to.display()))
 }
 
 /// The SHA-256 of a file.

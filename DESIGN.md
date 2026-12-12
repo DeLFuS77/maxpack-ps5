@@ -1420,6 +1420,16 @@ for a backup.
   spare `sdimg_sce_bu_<dir>` are never touched. At start `saves::init` deletes a `.sdimg_*.maxpack-new` a restore cut
   short left (the only name ever deleted in a user's savedata). `last` adds `auto`, the automatic backup's name, the
   target `uid`, and `transfer` (the backup came from another user's or save's slot: `is_transfer`).
+- **Open another console's backup** (`POST /api/saves/open {"drive","name"}`): an exact backup on a drive, one that
+  MaxPack on the PC brought from a retail console over Data Transfer and uploaded, is opened here: its image (CRC and
+  SHA-256 checked) goes to `.work/job/<title>/sdimg_<dir>`, is mounted as a backup's is, and its files are written as
+  an open backup beside it (`<TITLEID>_<dir>_<uid>_<date>_o.mpsave`, the uid, the account and the `console` of the
+  exact one; no `db_row`, no `meta/`). No slot of this console is read or changed, so no game needs to be closed.
+  The job is a backup's (`kind` `decrypted`, the stages `copy_image`, `mount`, `pack`); `last` names the open backup.
+  Refused: 400 `bad_request`, `no_drive`; 404 `not_found`; 422 `bad_backup` (also a PS4 save's backup without its
+  key); 409 `not_exact` (an open backup), a busy job's code; 507 `no_space`. Whether this firmware mounts an image
+  another console sealed is not known until tried: a mount that fails ends the job `failed` with the mount's code.
+  Not yet tried on a console.
 - **Upload** (MaxPack on the PC, a backup of its own or someone else's): `PUT /api/saves/upload?name=<n>&offset=<o>`
   streams its body (at most `UPLOAD_PIECE`, 64 MiB; `web.rs::streams`, as `/api/receive/data`) into
   `/data/maxpack/saves/<n>.part` at `offset`, which is 0 (start again) or the size so far (409 `bad_offset`,

@@ -314,6 +314,8 @@ pub struct ReadManifest {
     pub dir_name: String,
     pub uid: u32,
     pub console: String,
+    /// The account the save is of (`account_id`, 16 hex digits), when the manifest has it.
+    pub account_id: Option<i64>,
     /// (path in the zip, size, mode, sha256).
     pub files: Vec<(String, u64, u32, String)>,
     /// What the backup left out (a restore of an open backup that left files out is refused).
@@ -335,6 +337,7 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<ReadManifest, String> {
     let uid_s = s("uid")?;
     let uid = u32::from_str_radix(&uid_s, 16).ok().filter(|_| uid_s.len() == 8).ok_or("manifest.json: bad uid")?;
     let console = v["console"].as_str().unwrap_or("").to_string();
+    let account_id = v["account_id"].as_str().filter(|a| a.len() == 16).and_then(|a| u64::from_str_radix(a, 16).ok()).map(|a| a as i64);
     let mut files = Vec::new();
     for f in v["files"].as_array().ok_or("manifest.json: no files")? {
         let path = f["path"].as_str().and_then(zip::clean_path).ok_or("manifest.json: a bad file path")?;
@@ -345,7 +348,7 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<ReadManifest, String> {
         files.push((path, size, mode, sha));
     }
     let skipped = v["skipped"].as_array().map(|a| a.iter().map(|x| x.as_str().unwrap_or("?").to_string()).collect()).unwrap_or_default();
-    Ok(ReadManifest { kind, title_id, dir_name, uid, console, files, skipped })
+    Ok(ReadManifest { kind, title_id, dir_name, uid, console, account_id, files, skipped })
 }
 
 /// Why a backup does not go back to the slot asked for.
@@ -489,6 +492,12 @@ mod tests {
         let mut bad = manifest_json(&sample(Kind::Decrypted));
         bad["files"][0]["path"] = json!("../x");
         assert!(parse_manifest(&serde_json::to_vec(&bad).unwrap()).is_err());
+        // the account a backup names (16 hex digits), for the open backup made of an exact one of another console
+        let mut named = manifest_json(&sample(Kind::Encrypted));
+        named["account_id"] = json!("0123456789ABCDEF");
+        assert_eq!(parse_manifest(&serde_json::to_vec(&named).unwrap()).unwrap().account_id, Some(0x0123_4567_89AB_CDEF));
+        named["account_id"] = json!("nope");
+        assert_eq!(parse_manifest(&serde_json::to_vec(&named).unwrap()).unwrap().account_id, None);
     }
 
     #[test]
