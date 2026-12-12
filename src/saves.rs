@@ -1191,7 +1191,7 @@ fn restore_run(state: &State, job: &Restore) -> Result<String, String> {
     // 1. The slot as it is now, as an exact backup that MaxPack never deletes.
     progress("auto_backup", 0, job.size);
     let auto = Job { uid: job.uid, title_id: job.title_id.clone(), dir: job.dir.clone(), kind: Kind::Encrypted,
-        dest: PathBuf::from(AUTO), img: job.slot.clone(), key: job.key.clone(), size: job.size };
+        dest: PathBuf::from(AUTO), img: job.slot.clone(), key: job.key.clone(), size: job.size, from: None };
     let (auto_path, _) = run(&auto).map_err(|e| if e == STOPPED { e } else { format!("the automatic backup failed, nothing was restored: {e}") })?;
     let auto_name = auto_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // 2. The new image, apart.
