@@ -441,11 +441,11 @@ mod tests {
     fn name_matches_manifest() {
         let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
         let exact = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap();
-        assert!(name_matches("PPSA01325_sce_sdmemory_11dcf0c6_20120116-220000_o.mpsave", &open));
-        assert!(name_matches("PPSA01325_sce_sdmemory_11dcf0c6_20120116-220000_x.mpsave", &exact));
-        for bad in ["PPSA01325_sce_sdmemory_11dcf0c6_20120116-220000_x.mpsave", "PPSA01326_sce_sdmemory_11dcf0c6_20120116-220000_o.mpsave",
-            "PPSA01325_sce_sdmemory_11dcf0c7_20120116-220000_o.mpsave", "PPSA01325_other_11dcf0c6_20120116-220000_o.mpsave",
-            "PPSA01325_sce_sdmemory_11dcf0c6_2012011x-220000_o.mpsave", "PPSA01325_sce_sdmemory_11dcf0c6_o.mpsave"] {
+        assert!(name_matches("PPSA01325_sce_sdmemory_1a2b3c4d_20120116-220000_o.mpsave", &open));
+        assert!(name_matches("PPSA01325_sce_sdmemory_1a2b3c4d_20120116-220000_x.mpsave", &exact));
+        for bad in ["PPSA01325_sce_sdmemory_1a2b3c4d_20120116-220000_x.mpsave", "PPSA01326_sce_sdmemory_1a2b3c4d_20120116-220000_o.mpsave",
+            "PPSA01325_sce_sdmemory_1a2b3c4e_20120116-220000_o.mpsave", "PPSA01325_other_1a2b3c4d_20120116-220000_o.mpsave",
+            "PPSA01325_sce_sdmemory_1a2b3c4d_2012011x-220000_o.mpsave", "PPSA01325_sce_sdmemory_1a2b3c4d_o.mpsave"] {
             assert!(!name_matches(bad, &open), "{bad}");
         }
     }
@@ -469,7 +469,7 @@ mod tests {
             kind,
             title_id: "PPSA01325".into(),
             dir_name: "sce_sdmemory".into(),
-            uid: 0x11dc_f0c6,
+            uid: 0x1a2b_3c4d,
             account_id: Some(1),
             db_row: None,
             fw: "13.60".into(),
@@ -486,7 +486,7 @@ mod tests {
         let bytes = serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap();
         let m = parse_manifest(&bytes).unwrap();
         assert_eq!((m.kind, m.title_id.as_str(), m.dir_name.as_str(), m.uid, m.console.as_str()),
-            (Kind::Decrypted, "PPSA01325", "sce_sdmemory", 0x11dc_f0c6, "c0ffee"));
+            (Kind::Decrypted, "PPSA01325", "sce_sdmemory", 0x1a2b_3c4d, "c0ffee"));
         assert_eq!(m.files, vec![("files/memory.dat".to_string(), 5, 0o775, "ab".repeat(32))]);
         assert!(parse_manifest(b"{\"format\":2}").is_err());
         let mut bad = manifest_json(&sample(Kind::Decrypted));
@@ -504,10 +504,10 @@ mod tests {
     fn restore_checks() {
         let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
         let exact = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap();
-        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "c0ffee"), Ok(()));
-        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other"), Err(RestoreRefusal::OtherConsole));
-        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "sce_sdmemory", "other"), Ok(()));
-        for (uid, d) in [(1, "sce_sdmemory"), (0x11dc_f0c6, "x")] {
+        assert_eq!(check_restore(&exact, 0x1a2b_3c4d, "PPSA01325", "sce_sdmemory", "c0ffee"), Ok(()));
+        assert_eq!(check_restore(&exact, 0x1a2b_3c4d, "PPSA01325", "sce_sdmemory", "other"), Err(RestoreRefusal::OtherConsole));
+        assert_eq!(check_restore(&open, 0x1a2b_3c4d, "PPSA01325", "sce_sdmemory", "other"), Ok(()));
+        for (uid, d) in [(1, "sce_sdmemory"), (0x1a2b_3c4d, "x")] {
             assert_eq!(check_restore(&exact, uid, "PPSA01325", d, "c0ffee"), Err(RestoreRefusal::OtherSlot));
         }
     }
@@ -518,10 +518,10 @@ mod tests {
         let exact = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Encrypted))).unwrap()).unwrap();
         // An open backup: any user, any save of the same game, any console.
         assert_eq!(check_restore(&open, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee"), Ok(()));
-        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01325", "SAVEDATA01", "other"), Ok(()));
+        assert_eq!(check_restore(&open, 0x1a2b_3c4d, "PPSA01325", "SAVEDATA01", "other"), Ok(()));
         // Never another game, open or exact.
-        assert_eq!(check_restore(&open, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherGame));
-        assert_eq!(check_restore(&exact, 0x11dc_f0c6, "PPSA01326", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherGame));
+        assert_eq!(check_restore(&open, 0x1a2b_3c4d, "PPSA01326", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherGame));
+        assert_eq!(check_restore(&exact, 0x1a2b_3c4d, "PPSA01326", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherGame));
         // An exact one never to another user.
         assert_eq!(check_restore(&exact, 0x1000_0001, "PPSA01325", "sce_sdmemory", "c0ffee"), Err(RestoreRefusal::OtherSlot));
         assert_eq!(RestoreRefusal::OtherGame.code(), "other_game");
@@ -530,16 +530,16 @@ mod tests {
     #[test]
     fn is_transfer_cases() {
         let open = parse_manifest(&serde_json::to_vec(&manifest_json(&sample(Kind::Decrypted))).unwrap()).unwrap();
-        assert!(!is_transfer(&open, 0x11dc_f0c6, "sce_sdmemory", "c0ffee"));
+        assert!(!is_transfer(&open, 0x1a2b_3c4d, "sce_sdmemory", "c0ffee"));
         assert!(is_transfer(&open, 0x1000_0001, "sce_sdmemory", "c0ffee"));
-        assert!(is_transfer(&open, 0x11dc_f0c6, "SAVEDATA01", "c0ffee"));
-        assert!(is_transfer(&open, 0x11dc_f0c6, "sce_sdmemory", "other"));
+        assert!(is_transfer(&open, 0x1a2b_3c4d, "SAVEDATA01", "c0ffee"));
+        assert!(is_transfer(&open, 0x1a2b_3c4d, "sce_sdmemory", "other"));
     }
 
     #[test]
     fn name_part_and_final() {
-        let n = backup_name("PPSA01325", "sce_sdmemory", 0x11dc_f0c6, 1_765_100_000, Kind::Decrypted);
-        assert_eq!(n, "PPSA01325_sce_sdmemory_11dcf0c6_20251207-093320_o.mpsave");
+        let n = backup_name("PPSA01325", "sce_sdmemory", 0x1a2b_3c4d, 1_765_100_000, Kind::Decrypted);
+        assert_eq!(n, "PPSA01325_sce_sdmemory_1a2b3c4d_20251207-093320_o.mpsave");
         assert!(part_name(&n).ends_with(".mpsave.part"));
         assert!(is_backup_name(&n));
         for bad in [part_name(&n).as_str(), "../x.mpsave", "a/b.mpsave", ".x.mpsave", "a b.mpsave", "x.zip"] {
@@ -571,7 +571,7 @@ mod tests {
         assert_eq!(l.len(), 3);
         assert_eq!((l[0].dir.as_str(), l[0].orphan, l[0].size), ("ORPHAN1", true, Some(3_145_728)));
         assert_eq!((l[1].dir.as_str(), l[1].has_bu, l[1].broken), ("sce_sdmemory", true, false));
-        assert_eq!(l[1].account_id.as_deref(), Some("0D52645A981203C7"));
+        assert_eq!(l[1].account_id.as_deref(), Some("0123456789ABCDEF"));
         assert_eq!((l[2].dir.as_str(), l[2].broken, l[2].size), ("SAVEDATA00", true, None));
     }
 
@@ -626,7 +626,7 @@ mod tests {
             kind: Kind::Encrypted,
             title_id: "PPSA01325".into(),
             dir_name: "sce_sdmemory".into(),
-            uid: 0x11dc_f0c6,
+            uid: 0x1a2b_3c4d,
             account_id: Some(0x0D52_645A_9812_03C7),
             db_row: Some(row("PPSA01325", "sce_sdmemory", 0)),
             fw: "13.60".into(),
@@ -640,8 +640,8 @@ mod tests {
         for k in ["format", "kind", "title_id", "dir_name", "uid", "account_id", "db_row", "files", "created", "maxpack"] {
             assert!(v.get(k).is_some(), "{k}");
         }
-        assert_eq!(v["uid"], "11dcf0c6");
-        assert_eq!(v["account_id"], "0D52645A981203C7");
+        assert_eq!(v["uid"], "1a2b3c4d");
+        assert_eq!(v["account_id"], "0123456789ABCDEF");
         assert_eq!(v["kind"], "encrypted");
         assert_eq!(v["created"], "2025-12-07T09:33:20Z");
     }
