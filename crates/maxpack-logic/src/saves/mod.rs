@@ -556,7 +556,7 @@ mod tests {
     }
 
     fn row(t: &str, d: &str, broken: i64) -> DbRow {
-        DbRow { title_id: t.into(), dir_name: d.into(), main_title: "Saved".into(), is_broken: broken, account_id: 0x0D52_645A_9812_03C7, ..Default::default() }
+        DbRow { title_id: t.into(), dir_name: d.into(), main_title: "Saved".into(), is_broken: broken, account_id: 0x0123_4567_89AB_CDEF, ..Default::default() }
     }
 
     fn img(t: &str, d: &str) -> Image {
@@ -606,13 +606,13 @@ mod tests {
     #[test]
     fn sfo_reads_ppr_fields() {
         let b = sfo(&[
-            ("ACCOUNT_ID", 0x0004, &[0xc7, 0x03, 0x12, 0x98, 0x5a, 0x64, 0x52, 0x0d]),
+            ("ACCOUNT_ID", 0x0004, &[0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01]),
             ("SAVEDATA_DIRECTORY", 0x0204, b"sce_sdmemory\0"),
             ("TITLE_ID", 0x0204, b"PPSA01325\0"),
             ("ATTRIBUTE", 0x0404, &[1, 0, 0, 0]),
         ]);
         let f = sfo_fields(&b).unwrap();
-        assert_eq!(sfo_account_id(&f), Some(0x0D52_645A_9812_03C7));
+        assert_eq!(sfo_account_id(&f), Some(0x0123_4567_89AB_CDEF));
         assert!(f.contains(&("TITLE_ID".into(), SfoValue::Text("PPSA01325".into()))));
         assert!(f.contains(&("SAVEDATA_DIRECTORY".into(), SfoValue::Text("sce_sdmemory".into()))));
         assert!(f.contains(&("ATTRIBUTE".into(), SfoValue::Int(1))));
@@ -627,7 +627,7 @@ mod tests {
             title_id: "PPSA01325".into(),
             dir_name: "sce_sdmemory".into(),
             uid: 0x1a2b_3c4d,
-            account_id: Some(0x0D52_645A_9812_03C7),
+            account_id: Some(0x0123_4567_89AB_CDEF),
             db_row: Some(row("PPSA01325", "sce_sdmemory", 0)),
             fw: "13.60".into(),
             console: "ab".into(),
