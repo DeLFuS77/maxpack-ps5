@@ -1430,6 +1430,16 @@ for a backup.
   key); 409 `not_exact` (an open backup), a busy job's code; 507 `no_space`. Whether this firmware mounts an image
   another console sealed is not known until tried: a mount that fails ends the job `failed` with the mount's code.
   Not yet tried on a console.
+- **Seal a changed copy back** (`POST /api/saves/seal {"drive","name","with"}`): the way back of the above. `name`
+  is the exact backup of another console and `with` an open backup of the same save (same `title_id` and `dir_name`)
+  whose files the editor or a cheat changed on the PC. A copy of `name`'s image is built as a restore builds a slot's
+  new image (`build_image`, the image standing where the slot's would): mounted, every file outside `sce_sys/`
+  replaced by `with`'s, `sce_sys/keystone` and `sce_sys/param.sfo` left the image's own, read back from a fresh mount.
+  It is written as a new exact backup beside them, with `name`'s uid, account and `console`, for MaxPack on the PC to
+  send to that console. No slot of this console is read or changed. The job is a backup's (`kind` `encrypted`);
+  `last` names the new backup. Refused: 400 `bad_request`, `no_drive`; 404 `not_found`; 422 `bad_backup`; 409
+  `not_exact`, `other_game`, `incomplete_backup`, a busy job's code; 507 `no_space` (three times the image). Not yet
+  tried on a console: it rests on this firmware mounting, and writing into, an image another console sealed.
 - **Upload** (MaxPack on the PC, a backup of its own or someone else's): `PUT /api/saves/upload?name=<n>&offset=<o>`
   streams its body (at most `UPLOAD_PIECE`, 64 MiB; `web.rs::streams`, as `/api/receive/data`) into
   `/data/maxpack/saves/<n>.part` at `offset`, which is 0 (start again) or the size so far (409 `bad_offset`,

@@ -8,6 +8,7 @@ What changed in each version of MaxPack for the console. The format follows
 ### Added
 
 - **Open another console's backup** (not yet tried on a console): `POST /api/saves/open` takes an exact backup that MaxPack on the PC brought from a console without the jailbreak, mounts its save image here and writes an open backup of its files, the kind the editor and the cheats of MaxPack on the PC take. No save of this console is touched. Whether this firmware can mount an image another console sealed is not known yet; when it cannot, the job says so.
+- **Seal a changed copy back** (not yet tried on a console): `POST /api/saves/seal` puts the files of an open backup changed on the PC back into the save image of the exact backup it was opened from, and writes it as a new exact backup, for MaxPack on the PC to send to the console that save is of.
 
 ### Fixed
 
