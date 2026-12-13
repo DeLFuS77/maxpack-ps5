@@ -1343,6 +1343,15 @@ authid change needed on 13.60). savedata.db (`/system_data/savedata_prospero/<ui
 system keeps open) is read from a copy (with its `-wal` and `-shm`), opened read-only (`mp_saves_db_rows`). The list's
 copies go to `.work/list/` and a backup's to `.work/job/` (emptied by a guard on every way out), so a list never waits
 for a backup.
+- **The games' names** (`games` in the list, by title id: `{"name", "region"}`, each when known): a save's own titles
+  are the save's ("Saved data"), not its game's, so the list also says what the console shows for an installed game:
+  the name of `/user/appmeta/<TITLEID>/param.json` (a PS5 game) or of its `param.sfo` (`TITLE`, a PS4 one), and the
+  region its content id begins with (`EP` Europe, `UP` America, `JP`, `HP` Asia, `KP` Korea:
+  `maxpack_logic::saves::content_region`; a title id does not say it). Read at most every 30 s. A game that is not
+  installed has no entry.
+- **A save's icon** (`GET /api/saves/icon?uid=&title_id=&dir=`): the PNG the system keeps of a save beside its images
+  (`savedata_prospero_meta/user/<TITLEID>/<dir>_icon0.png`, `savedata_meta` for a PS4 save), behind the same gate as
+  the list: what the lists show for a game that is no longer installed, which has no icon of its own. 404 for none.
 - **The list** (`GET /api/saves`): the users are the `/user/home/<8 hex>` dirs; each user's saves are savedata.db's rows
   merged with the images `savedata_prospero/<TITLEID>/sdimg_<dir>` (`maxpack_logic::saves::merge`): a row with no
   image is listed with no size (a broken slot, `is_broken`/`fake_broken` → `broken`), an image with no row is `orphan`,
@@ -1385,13 +1394,15 @@ for a backup.
   `skipped`), `meta/<dir>.sfo`, `meta/<dir>_icon0.png` and their `sce_bu_` twins when the system has them, and last
   `manifest.json`: `format` 1, `kind`, `title_id`, `dir_name`, `uid`, `account_id` (16 hex digits, from the row),
   `db_row`, `fw`, `console` (16 random bytes made once in `/data/maxpack/console-id`, never a serial), `created`,
-  `maxpack`, `files` `[{path, size, mode, uid, gid, sha256}]`, `skipped`.
+  `maxpack`, `files` `[{path, size, mode, uid, gid, sha256}]`, `skipped`, and `converted_from` (null but in a
+  converted backup, below).
 - **Download** (`GET /api/saves/file?drive=&name=`): a finished backup's name only (`is_backup_name`), streamed with
   `Content-Length` and `Content-Disposition` (`Reply.file`), for MaxPack on the PC (it sends the pairing code). The page
   has no download link: the console's browser keeps no files and a PC's browser cannot send the code.
 - **Restore** (`POST /api/saves/restore {"drive","name","uid","title_id","dir"}`; `drive` may also be `auto`;
   `uid`, `title_id`, `dir` are the target slot the page chose; `check_restore` on the manifest, not the file name):
-  always the same game (409 `other_game`); an exact backup only to its own slot (409 `other_slot`); an open one to
+  the same game (409 `other_game`) unless the request says `"other_game": true` (a region change, below); an exact
+  backup only to its own slot (409 `other_slot`), never a converted one (409 `converted`); an open one to
   any save of that game of any user. The target is never a `sce_bu_` spare and must exist (404 `no_slot`: play and
   save once with that user; no slot or savedata.db row is ever made). **Moving a save to another user or account
   (re-signing)** is this: an open backup's files go into the target slot's own image, whose `sce_sys/param.sfo`
@@ -1440,6 +1451,31 @@ for a backup.
   `last` names the new backup. Refused: 400 `bad_request`, `no_drive`; 404 `not_found`; 422 `bad_backup`; 409
   `not_exact`, `other_game`, `incomplete_backup`, a busy job's code; 507 `no_space` (three times the image). Not yet
   tried on a console: it rests on this firmware mounting, and writing into, an image another console sealed.
+- **Another region's game (a change of title id)**: the same game sold in another region has another title id
+  (`PPSA`/`CUSA` and five digits), and its saves are another game's to the system. Nothing in a save's seal depends
+  on the title id (the sealed key is the console's and the account's); the id is in the save's `sce_sys/param.sfo`
+  (`TITLE_ID`, and twice inside `PARAMS`, at 0x2C and 0x3C: Apollo Save Tool's `title_id_1`/`title_id_2`), in the
+  folder the image is in and in its savedata.db row. A game may still refuse a save of another region when it keeps
+  the region inside its own files. Two ways, neither of which makes a slot or writes savedata.db:
+  - **Into a save of the other game on this console** (PS5 and PS4): a restore with `"other_game": true` takes an
+    open backup into a save of another title of the same console family (`check_restore`). The target's own image
+    keeps its `param.sfo` (its title id), its `keystone` (the game's own), its folder and its row, so the files become
+    that game's save; everything else is the restore above (the automatic backup first, the slot must exist: play
+    the other game and save once). Without the flag it is `other_game` as ever, so nothing changes game by mistake.
+  - **A converted backup, for another console** (`POST /api/saves/convert {"uid","title_id","dir","new_title_id",
+    "drive"}`; PS5 saves only): an exact backup whose image says the new title id, for a console that has the other
+    region's game but this one does not. It is the backup job with one more step: the work copy of the image
+    (never the slot) is mounted, its `sce_sys/param.sfo` rewritten in place (`maxpack_logic::saves::sfo_set_title_id`:
+    the three ids found through the index, the same size, no other byte; refused for a file that is not as a console
+    writes it: a `TITLE_ID` that is no title id, one named twice, or one whose room runs into another field), written
+    only as a plain file inside the image (no link followed), unmounted, mounted again and read back.
+    The file's name, the manifest's `title_id` and `db_row` say the new id, `converted_from` the old one, and the
+    system's own `meta/*.sfo` (which says the old id) is left out. Refused (400): `same_game`, `other_platform` (PS5
+    to PS4 or back, or an id that is not `PPSA`), `ps4`, `bad_request`. `last` adds `as_title_id`. MaxPack on the PC sends it to the other console
+    under the new title (its transfer names the folder and the row by the manifest's title, and sends together
+    only the backups converted from the same game, never with that title's own saves). It never restores
+    here (`converted`): its image has the old game's `keystone`, and whether the other region's game takes that is
+    not known (not tried on a console yet).
 - **Upload** (MaxPack on the PC, a backup of its own or someone else's): `PUT /api/saves/upload?name=<n>&offset=<o>`
   streams its body (at most `UPLOAD_PIECE`, 64 MiB; `web.rs::streams`, as `/api/receive/data`) into
   `/data/maxpack/saves/<n>.part` at `offset`, which is 0 (start again) or the size so far (409 `bad_offset`,
