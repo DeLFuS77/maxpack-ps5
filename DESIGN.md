@@ -1222,9 +1222,11 @@ minute):
   refused), made with one of `RELEASE_KEYS` (the author's main release key and a spare one, the same that sign the
   PC's releases; a key ID that is neither is refused), both its signatures valid, and its trusted comment exactly
   `MaxPack for the console X.Y.Z` with the release's own version (`check_list`): a signed list of an older release
-  under a newer tag, or a PC release's (`MaxPack X.Y.Z`), is refused. The signature is checked before the ELF is
-  downloaded. The release job cannot sign: the author signs `SHA256SUMS` on her own computer and adds the signature
-  to the draft before publishing it (docs/publishing.md).
+  under a newer tag, or a PC release's (`MaxPack X.Y.Z`), is refused. The signature is checked before a release is
+  offered (the look downloads the list and its signature) and again before the ELF is downloaded. The release job
+  cannot sign: the author signs `SHA256SUMS` on the author's own computer and adds the signature to the draft before
+  publishing it (docs/publishing.md). A test checks the built-in keys against the PC's real 1.6.0 signature
+  (`testdata/`).
 - `POST /api/self_update` (`update::install`): refused when the version is not the offer, while a game runs, while
   another update runs or one was sent less than 90 s ago, while a scan pass holds `State::work`, or while the
   installer runs a job (`installer::idle`: quitting would pause it), or until the secure-connection self-test has

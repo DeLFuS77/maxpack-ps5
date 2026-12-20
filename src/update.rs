@@ -58,7 +58,8 @@ enum Look {
 
 /// One look at the latest release: `tries` at most, LOOK_DELAY_SECS apart, and only after no answer or a
 /// server error (the console may not be online yet; not an answer over LATEST_MAX, which stays over it).
-/// A newer release becomes the offer; one log line says how it ended.
+/// A newer release becomes the offer only once its signed list checks out (`signed`); one log line says how
+/// it ended.
 fn look(tries: u32) -> Look {
     let url = logic::LATEST_URL;
     let mut n = 0;
@@ -82,12 +83,18 @@ fn look(tries: u32) -> Look {
         }
     };
     match logic::latest(&body, RUNNING) {
-        Latest::Newer(o) => {
-            log!("update: {} is available (running {RUNNING})", o.version);
-            let v = o.version.clone();
-            updater().set_offer(Some(o));
-            Look::Newer(v)
-        }
+        Latest::Newer(o) => match signed(&o) {
+            Ok(_) => {
+                log!("update: {} is available and signed (running {RUNNING})", o.version);
+                let v = o.version.clone();
+                updater().set_offer(Some(o));
+                Look::Newer(v)
+            }
+            Err(f) => {
+                log!("update: {} is not offered ({}): {}", o.version, f.code(), f.detail());
+                if matches!(f, Fail::Download(_)) { Look::Failed(f.detail()) } else { Look::Unusable(f.detail()) }
+            }
+        },
         Latest::NotNewer(tag) => {
             log!("update: the latest release is {tag}, running {RUNNING}: nothing to offer");
             Look::Latest(tag)
@@ -154,13 +161,20 @@ fn idle(pass_idle: &dyn Fn() -> bool, installer_idle: &dyn Fn() -> bool) -> Resu
     }
 }
 
-fn download_and_send(o: &Offer, paused: &dyn Fn() -> bool, installer_idle: &dyn Fn() -> bool) -> Result<(), Fail> {
-    probe_elfldr()?;
+/// The release's SHA256SUMS, downloaded with its signature and checked (the release keys, the release's own
+/// version): before a release is offered, and again before its ELF is downloaded.
+fn signed(o: &Offer) -> Result<Vec<u8>, Fail> {
     // ponytail: one try each: the person waits for the answer in the page and can press Update again.
     let sums = crate::net::https_get(&o.sums.url, logic::SUMS_MAX).map_err(|e| Fail::Download(e.to_string()))?;
     let sig = crate::net::https_get(&o.sig.url, logic::SIG_MAX).map_err(|e| Fail::Download(e.to_string()))?;
-    // The author's signature first: nothing else is downloaded for a list that is not hers.
     logic::check_list(&sums, &sig, &o.version, &RELEASE_KEYS).map_err(Fail::Signature)?;
+    Ok(sums)
+}
+
+fn download_and_send(o: &Offer, paused: &dyn Fn() -> bool, installer_idle: &dyn Fn() -> bool) -> Result<(), Fail> {
+    probe_elfldr()?;
+    // The signature first: nothing else is downloaded for a list the release keys did not sign.
+    let sums = signed(o)?;
     let elf = crate::net::https_get(&o.elf.url, logic::ELF_MAX).map_err(|e| Fail::Download(e.to_string()))?;
     logic::verify(&elf, o, &sums).map_err(Fail::Verify)?;
     // Asked again: the download takes a while, and a game or an install may have started meanwhile.

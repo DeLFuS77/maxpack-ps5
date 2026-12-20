@@ -47,15 +47,16 @@ one's README and Corresponding Source links point at the others.
    editable until they are published.
 1. Push the tag `v1.0.0`. CI builds the payload and the release job creates a **draft** release with
    `maxpack.elf`, `SHA256SUMS` and `payloads.json`.
-2. **Sign `SHA256SUMS`** on your own computer, with the release key (the same one that signs the PC's releases),
-   and add the signature to the draft. Download the draft's `SHA256SUMS`, check that it lists the draft's
-   `maxpack.elf`, and sign it with the trusted comment `MaxPack for the console` and the version, exactly:
+2. **Sign `SHA256SUMS`** on your own computer, with the release key (the same one that signs the PC's releases,
+   kept as its key ID and Ed25519 seed), and add the signature to the draft. The signature is made as minisign
+   makes it (`ED`, prehashed) over the draft's `SHA256SUMS`, after checking that it lists the draft's `maxpack.elf`,
+   with the trusted comment exactly `MaxPack for the console` and the version: `MaxPack for the console 1.0.0`.
+   The PC's `tools/releasesign` makes such signatures but, as it is today, signs only the PC's releases with the
+   comment `MaxPack X.Y.Z`; it needs a mode for this repository (its draft also carries `payloads.json`, which
+   `SHA256SUMS` does not list) before the first signed console release. Check the signature with either public key:
+   `minisign -Vm SHA256SUMS -P <key>` prints `Trusted comment: MaxPack for the console 1.0.0`.
 
-   ```
-   minisign -S -m SHA256SUMS -t "MaxPack for the console 1.0.0"
-   ```
-
-   Upload the `SHA256SUMS.minisig` it writes to the draft. The console takes a release only when that signature is
+   Upload `SHA256SUMS.minisig` to the draft. The console takes a release only when that signature is
    one of the two release keys' (`maxpack_logic::update::RELEASE_KEYS`) and its comment names that release's version;
    a release without it is offered to no console that checks signatures (every version after 1.6.0-beta.1; older consoles, which check only `SHA256SUMS`, still
    take it). Do this before publishing: with immutable releases (step 0) a published release takes no new asset. CI

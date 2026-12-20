@@ -763,6 +763,23 @@ mod tests {
     }
 
     #[test]
+    fn the_built_in_keys_check_the_authors_real_signature() {
+        // MaxPack for the PC 1.6.0's signed list, as its release publishes it (signed with the main release key, the
+        // trusted comment "MaxPack 1.6.0"). The built-in keys check both its signatures; only its comment, a PC
+        // release's, is refused here.
+        let sums = include_bytes!("testdata/pc-1.6.0-SHA256SUMS");
+        let sig = include_bytes!("testdata/pc-1.6.0-SHA256SUMS.minisig");
+        let why = signed_version(sums, sig, &RELEASE_KEYS).unwrap_err();
+        assert!(why.contains("\"MaxPack 1.6.0\""), "{why}");
+        // Only the main key made it: the spare key alone does not take it.
+        assert!(signed_version(sums, sig, &RELEASE_KEYS[1..]).unwrap_err().contains("not a release key"));
+        // One byte of the list changed: the signature no longer matches.
+        let mut changed = sums.to_vec();
+        changed[0] ^= 1;
+        assert!(signed_version(&changed, sig, &RELEASE_KEYS).unwrap_err().contains("does not match"));
+    }
+
+    #[test]
     fn a_pushed_update_is_checked_as_a_downloaded_one() {
         let keys = [KEY_A, KEY_B];
         let sums = SUMS.as_bytes();

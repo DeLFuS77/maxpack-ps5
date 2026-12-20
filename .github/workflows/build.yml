@@ -196,4 +196,4 @@ jobs:
             --draft \
             --generate-notes \
             maxpack.elf SHA256SUMS payloads.json
-          echo "::notice::Before publishing: sign SHA256SUMS (minisign -S -m SHA256SUMS -t \"MaxPack for the console ${TAG#v}\") and add SHA256SUMS.minisig to the draft."
+          echo "::notice::Before publishing: sign SHA256SUMS with the release key, trusted comment \"MaxPack for the console ${TAG#v}\", and add SHA256SUMS.minisig to the draft (docs/publishing.md)."

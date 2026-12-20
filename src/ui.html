@@ -1287,7 +1287,7 @@ button.inst-item { position: relative; }
           <div class="card2"><h3 data-i18n="updTitle">Updates</h3>
             <div class="row"><span><span class="lbl" id="updcur"></span><span class="hint" id="updchkmsg" role="status"></span></span><button id="updcheck" type="button" data-i18n="updCheck">Check for updates</button></div>
             <div class="row" id="updbackrow" hidden><span><span class="hint" data-i18n="updBackHint">The version you had before the last update is kept, in case the new one gives trouble.</span><span class="hint" id="updbackmsg" role="status"></span></span><button id="updback" type="button" data-i18n="updBack">Go back to the previous version</button></div>
-            <div class="row"><span><span class="hint" data-i18n="updFileHint">No internet on the console? On a computer, download maxpack.elf, SHA256SUMS and SHA256SUMS.minisig from MaxPack's release page, open this page there and pick the three files. The console checks them before it installs anything.</span><span class="hint" id="updfilemsg" role="status"></span></span><button id="updfilebtn" type="button" data-i18n="updFile">Update from files</button><input type="file" id="updfile" multiple hidden></div></div>
+            <div class="row" id="updfilerow"><span><span class="hint" data-i18n="updFileHint">No internet on the console? On a computer, download maxpack.elf, SHA256SUMS and SHA256SUMS.minisig from MaxPack's release page, open this page there and pick the three files. The console checks them before it installs anything.</span><span class="hint" id="updfilemsg" role="status"></span></span><button id="updfilebtn" type="button" data-i18n="updFile">Update from files</button><input type="file" id="updfile" multiple hidden></div></div>
           <div class="card2"><h3 data-i18n="tlsTitle">Secure connections</h3>
             <div class="row"><span><span class="hint" data-i18n="tlsHint">MaxPack downloads its updates over HTTPS. This check shows that the console refuses forged certificates; updates stay off until it passes once.</span><span class="hint" id="tlsmsg" role="status"></span></span><button id="tlscheck" type="button" data-i18n="tlsCheck">Check secure connections</button></div>
             <ul class="tls-list" id="tlslist" hidden></ul></div>
@@ -1547,7 +1547,7 @@ var MSG = {
     // Self-update (state.update): the latest release of MaxPack, checked at start and with Check for updates
     updAvail: "There is a new version: MaxPack {v}.", updNow: 'Update', updLater: 'Later', updRetry: 'Retry',
     updRunning: "Updating to {v}: downloading it and checking its signature. The page reloads once the new version runs.",
-    updFailed: 'Update failed: {error}', updTimeout: 'MaxPack {v} did not start (see maxpack.log).',
+    updFailed: 'Update failed: {error}', updTimeout: "MaxPack {v} did not start (see maxpack.log). Open MaxPack again from its icon, or go back to the previous version in Settings > System.",
     updFail_not_offered: 'that version is no longer the one offered; reload the page.',
     updFail_game_running: 'a game is running: close it first.',
     updFail_update_running: 'an update is already running.',
@@ -2001,7 +2001,7 @@ var MSG = {
     updRetry: "Повторить",
     updRunning: "Обновление до {v}: загрузка и проверка подписи. Страница перезагрузится, когда запустится новая версия.",
     updFailed: "Не удалось обновить: {error}",
-    updTimeout: "MaxPack {v} не запустился (см. maxpack.log).",
+    updTimeout: "MaxPack {v} не запустился (см. maxpack.log). Откройте MaxPack снова с его значка или вернитесь к предыдущей версии в Настройки > Система.",
     updFail_not_offered: "эта версия больше не предлагается; перезагрузите страницу.",
     updFail_game_running: "идёт игра: сначала закройте её.",
     updFail_update_running: "обновление уже выполняется.",
@@ -2043,7 +2043,7 @@ var MSG = {
     updFileHint: "Нет интернета на консоли? На компьютере скачайте maxpack.elf, SHA256SUMS и SHA256SUMS.minisig со страницы релиза MaxPack, откройте там эту страницу и выберите три файла. Консоль проверит их, прежде чем что-либо установить.",
     updFileMissing: "Выберите три файла вместе: maxpack.elf, SHA256SUMS и SHA256SUMS.minisig.",
     updWorking: "Установка. Страница перезагрузится, когда запустится новая версия.",
-    updFail_signature: "файл не подписан автором MaxPack: ничего не установлено.",
+    updFail_signature: "у него нет подписи MaxPack: ничего не установлено.",
     updFail_not_newer: "эта версия не новее той, что работает на консоли.",
     updFail_no_previous: "предыдущая версия не сохранена.",
     play: "Играть",
@@ -2451,7 +2451,7 @@ var MSG = {
     updRetry: "重试",
     updRunning: "正在更新到 {v}：下载并校验签名。新版本运行后页面会自动重新加载。",
     updFailed: "更新失败：{error}",
-    updTimeout: "MaxPack {v} 未能启动（请查看 maxpack.log）。",
+    updTimeout: "MaxPack {v} 未能启动（请查看 maxpack.log）。请从 MaxPack 图标重新打开，或在 设置 > 系统 中回到上一个版本。",
     updFail_not_offered: "该版本已不是当前提供的版本；请重新加载页面。",
     updFail_game_running: "有游戏正在运行：请先关闭。",
     updFail_update_running: "已有更新正在进行。",
@@ -2910,7 +2910,7 @@ var MSG = {
     updRetry: "Erneut versuchen",
     updRunning: "Aktualisierung auf {v}: Download und Prüfung der Signatur. Die Seite lädt neu, sobald die neue Version läuft.",
     updFailed: "Aktualisierung fehlgeschlagen: {error}",
-    updTimeout: "MaxPack {v} wurde nicht gestartet (siehe maxpack.log).",
+    updTimeout: "MaxPack {v} wurde nicht gestartet (siehe maxpack.log). Öffne MaxPack erneut über sein Symbol oder kehre unter Einstellungen > System zur vorherigen Version zurück.",
     updFail_not_offered: "diese Version wird nicht mehr angeboten; lade die Seite neu.",
     updFail_game_running: "ein Spiel läuft: schließe es zuerst.",
     updFail_update_running: "eine Aktualisierung läuft bereits.",
@@ -2952,7 +2952,7 @@ var MSG = {
     updFileHint: "Kein Internet auf der Konsole? Lade auf einem Computer maxpack.elf, SHA256SUMS und SHA256SUMS.minisig von der Release-Seite von MaxPack herunter, öffne diese Seite dort und wähle die drei Dateien. Die Konsole prüft sie, bevor sie etwas installiert.",
     updFileMissing: "Wähle die drei Dateien zusammen: maxpack.elf, SHA256SUMS und SHA256SUMS.minisig.",
     updWorking: "Wird installiert. Die Seite lädt neu, sobald die neue Version läuft.",
-    updFail_signature: "sie ist nicht vom Autor von MaxPack signiert: nichts wurde installiert.",
+    updFail_signature: "sie trägt nicht die Signatur von MaxPack: nichts wurde installiert.",
     updFail_not_newer: "diese Version ist nicht neuer als die, die auf der Konsole läuft.",
     updFail_no_previous: "es ist keine vorherige Version gespeichert.",
     play: "Spielen",
@@ -3303,7 +3303,7 @@ var MSG = {
     emptyHome: 'Cada juego aparece aquí y en la pantalla de inicio cuando se registra.',
     updAvail: "Hay una versión nueva: MaxPack {v}.", updNow: 'Actualizar', updLater: 'Más tarde', updRetry: 'Reintentar',
     updRunning: "Actualizando a {v}: se descarga y se comprueba su firma. La página se recarga cuando la nueva esté en marcha.",
-    updFailed: 'No se pudo actualizar: {error}', updTimeout: 'MaxPack {v} no ha arrancado (mira maxpack.log).',
+    updFailed: 'No se pudo actualizar: {error}', updTimeout: "MaxPack {v} no ha arrancado (mira maxpack.log). Vuelve a abrir MaxPack desde su icono, o vuelve a la versión anterior en Ajustes > Sistema.",
     updFail_not_offered: 'esa versión ya no es la que se ofrece; recarga la página.',
     updFail_game_running: 'hay un juego abierto: ciérralo antes.',
     updFail_update_running: 'ya hay una actualización en marcha.',
@@ -3345,7 +3345,7 @@ var MSG = {
     updFileHint: "¿La consola no tiene internet? En un ordenador, descarga maxpack.elf, SHA256SUMS y SHA256SUMS.minisig de la página de versiones de MaxPack, abre allí esta página y elige los tres archivos. La consola los comprueba antes de instalar nada.",
     updFileMissing: "Elige los tres archivos a la vez: maxpack.elf, SHA256SUMS y SHA256SUMS.minisig.",
     updWorking: "Instalando. La página se recarga cuando la nueva esté en marcha.",
-    updFail_signature: "no está firmada por la autora de MaxPack: no se ha instalado nada.",
+    updFail_signature: "no lleva la firma de MaxPack: no se ha instalado nada.",
     updFail_not_newer: "esa versión no es más nueva que la que tiene la consola.",
     updFail_no_previous: "no hay ninguna versión anterior guardada.",
     delete: 'Eliminar', rebuildCache: 'Recrear caché', close: 'Cerrar', storage: 'Almacenamiento',
@@ -3762,7 +3762,7 @@ var MSG = {
     updRetry: "Réessayer",
     updRunning: "Mise à jour vers {v} : téléchargement et vérification de la signature. La page se recharge dès que la nouvelle version tourne.",
     updFailed: "Échec de la mise à jour : {error}",
-    updTimeout: "MaxPack {v} ne s'est pas lancé (voir maxpack.log).",
+    updTimeout: "MaxPack {v} ne s'est pas lancé (voir maxpack.log). Rouvrez MaxPack depuis son icône, ou revenez à la version précédente dans Paramètres > Système.",
     updFail_not_offered: "cette version n'est plus celle proposée ; rechargez la page.",
     updFail_game_running: "un jeu est en cours : fermez-le d'abord.",
     updFail_update_running: "une mise à jour est déjà en cours.",
@@ -3804,7 +3804,7 @@ var MSG = {
     updFileHint: "Pas d'Internet sur la console ? Sur un ordinateur, téléchargez maxpack.elf, SHA256SUMS et SHA256SUMS.minisig depuis la page des versions de MaxPack, ouvrez cette page sur l'ordinateur et choisissez les trois fichiers. La console les vérifie avant d'installer quoi que ce soit.",
     updFileMissing: "Choisissez les trois fichiers ensemble : maxpack.elf, SHA256SUMS et SHA256SUMS.minisig.",
     updWorking: "Installation en cours. La page se recharge dès que la nouvelle version tourne.",
-    updFail_signature: "elle n'est pas signée par l'auteur de MaxPack : rien n'a été installé.",
+    updFail_signature: "elle ne porte pas la signature de MaxPack : rien n'a été installé.",
     updFail_not_newer: "cette version n'est pas plus récente que celle de la console.",
     updFail_no_previous: "aucune version précédente n'est conservée.",
     play: "Jouer",
@@ -4214,7 +4214,7 @@ var MSG = {
     updRetry: "再試行",
     updRunning: "{v} に更新中: ダウンロードして署名を確認しています。新しいバージョンが動作するとページが再読み込みされます。",
     updFailed: "更新に失敗しました: {error}",
-    updTimeout: "MaxPack {v} が起動しませんでした（maxpack.log を確認してください）。",
+    updTimeout: "MaxPack {v} が起動しませんでした（maxpack.log を確認してください）。アイコンから MaxPack を開き直すか、設定 > システム で前のバージョンに戻してください。",
     updFail_not_offered: "そのバージョンは提供されなくなりました。ページを再読み込みしてください。",
     updFail_game_running: "ゲーム実行中です。先に終了してください。",
     updFail_update_running: "すでに更新が実行中です。",
@@ -4673,7 +4673,7 @@ var MSG = {
     updRetry: "Tentar de novo",
     updRunning: "Atualizando para a versão {v}: baixando e conferindo a assinatura. A página recarrega quando a nova versão estiver rodando.",
     updFailed: "Falha na atualização: {error}",
-    updTimeout: "O MaxPack {v} não iniciou (veja o maxpack.log).",
+    updTimeout: "O MaxPack {v} não iniciou (veja o maxpack.log). Abra o MaxPack de novo pelo ícone, ou volte para a versão anterior em Configurações > Sistema.",
     updFail_not_offered: "essa versão não é mais a oferecida; recarregue a página.",
     updFail_game_running: "há um jogo em execução: feche-o primeiro.",
     updFail_update_running: "já há uma atualização em andamento.",
@@ -4715,7 +4715,7 @@ var MSG = {
     updFileHint: "O console está sem internet? Em um computador, baixe maxpack.elf, SHA256SUMS e SHA256SUMS.minisig da página de versões do MaxPack, abra esta página no computador e escolha os três arquivos. O console confere os arquivos antes de instalar qualquer coisa.",
     updFileMissing: "Escolha os três arquivos juntos: maxpack.elf, SHA256SUMS e SHA256SUMS.minisig.",
     updWorking: "Instalando. A página recarrega quando a nova versão estiver rodando.",
-    updFail_signature: "não está assinada pela autora do MaxPack: nada foi instalado.",
+    updFail_signature: "não tem a assinatura do MaxPack: nada foi instalado.",
     updFail_not_newer: "essa versão não é mais nova que a que roda neste console.",
     updFail_no_previous: "nenhuma versão anterior está guardada.",
     play: "Jogar",
@@ -5133,7 +5133,7 @@ var MSG = {
     updRetry: "Riprova",
     updRunning: "Aggiornamento alla versione {v}: scaricamento e verifica della firma. La pagina si ricarica quando la nuova versione è in esecuzione.",
     updFailed: "Aggiornamento non riuscito: {error}",
-    updTimeout: "MaxPack {v} non si è avviato (vedi maxpack.log).",
+    updTimeout: "MaxPack {v} non si è avviato (vedi maxpack.log). Riapri MaxPack dalla sua icona, o torna alla versione precedente in Impostazioni > Sistema.",
     updFail_not_offered: "quella versione non è più quella proposta; ricarica la pagina.",
     updFail_game_running: "un gioco è in esecuzione: chiudilo prima.",
     updFail_update_running: "un aggiornamento è già in corso.",
@@ -5175,7 +5175,7 @@ var MSG = {
     updFileHint: "La console non ha Internet? Su un computer, scarica maxpack.elf, SHA256SUMS e SHA256SUMS.minisig dalla pagina delle release di MaxPack, apri lì questa pagina e scegli i tre file. La console li verifica prima di installare qualsiasi cosa.",
     updFileMissing: "Scegli i tre file insieme: maxpack.elf, SHA256SUMS e SHA256SUMS.minisig.",
     updWorking: "Installazione in corso. La pagina si ricarica quando la nuova versione è in esecuzione.",
-    updFail_signature: "non è firmata dall'autrice di MaxPack: non è stato installato nulla.",
+    updFail_signature: "non ha la firma di MaxPack: non è stato installato nulla.",
     updFail_not_newer: "quella versione non è più recente di quella in esecuzione sulla console.",
     updFail_no_previous: "non è conservata nessuna versione precedente.",
     play: "Gioca",
@@ -5584,7 +5584,7 @@ var MSG = {
     updRetry: "다시 시도",
     updRunning: "{v}(으)로 업데이트하는 중: 다운로드한 뒤 서명을 확인합니다. 새 버전이 실행되면 페이지가 다시 로드됩니다.",
     updFailed: "업데이트 실패: {error}",
-    updTimeout: "MaxPack {v}이(가) 시작되지 않았습니다(maxpack.log 참고).",
+    updTimeout: "MaxPack {v}이(가) 시작되지 않았습니다(maxpack.log 참조). 아이콘에서 MaxPack을 다시 열거나 설정 > 시스템에서 이전 버전으로 되돌리세요.",
     updFail_not_offered: "해당 버전은 더 이상 제공되지 않습니다. 페이지를 새로 고치세요.",
     updFail_game_running: "게임이 실행 중입니다. 먼저 종료하세요.",
     updFail_update_running: "이미 업데이트가 진행 중입니다.",
@@ -6042,7 +6042,7 @@ var MSG = {
     updRetry: "إعادة المحاولة",
     updRunning: "جارٍ التحديث إلى {v}: يتم تنزيله والتحقق من توقيعه. سيُعاد تحميل الصفحة عند تشغيل الإصدار الجديد.",
     updFailed: "فشل التحديث: {error}",
-    updTimeout: "لم يبدأ MaxPack {v} (راجع maxpack.log).",
+    updTimeout: "لم يبدأ MaxPack {v} (راجع maxpack.log). افتح MaxPack مجددًا من أيقونته، أو ارجع إلى الإصدار السابق من الإعدادات > النظام.",
     updFail_not_offered: "لم يعد هذا الإصدار هو المعروض؛ أعد تحميل الصفحة.",
     updFail_game_running: "هناك لعبة قيد التشغيل: أغلقها أولًا.",
     updFail_update_running: "هناك تحديث قيد التنفيذ بالفعل.",
@@ -6084,7 +6084,7 @@ var MSG = {
     updFileHint: "لا يوجد إنترنت على الجهاز؟ على حاسوب، نزّل maxpack.elf وSHA256SUMS وSHA256SUMS.minisig من صفحة إصدارات MaxPack، وافتح هذه الصفحة هناك واختر الملفات الثلاثة. يتحقق الجهاز منها قبل أن يثبّت أي شيء.",
     updFileMissing: "اختر الملفات الثلاثة معًا: maxpack.elf وSHA256SUMS وSHA256SUMS.minisig.",
     updWorking: "جارٍ التثبيت. سيُعاد تحميل الصفحة عند تشغيل الإصدار الجديد.",
-    updFail_signature: "ليس موقّعًا من مؤلفة MaxPack: لم يُثبَّت شيء.",
+    updFail_signature: "لا يحمل توقيع MaxPack: لم يُثبَّت شيء.",
     updFail_not_newer: "هذا الإصدار ليس أحدث من الإصدار الذي يعمل على هذا الجهاز.",
     updFail_no_previous: "لا يوجد إصدار سابق محفوظ.",
     play: "العب",
@@ -7940,6 +7940,8 @@ function renderUpdSettings() {
   if (!state) return;
   setText($('updcur'), t('updCurrent', { v: state.version || '?' }));
   setHidden($('updbackrow'), !state.update_previous);
+  // Picking files is for a computer that opens the console's page: the console's own browser has none to pick.
+  setHidden($('updfilerow'), LOOPBACK);
   setDisabled($('updback'), upd.busy);
   setDisabled($('updfilebtn'), upd.busy);
 }
