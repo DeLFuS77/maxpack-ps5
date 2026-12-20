@@ -5,6 +5,11 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+### Added
+
+- **Open another console's backup** (not yet tried on a console): `POST /api/saves/open` takes an exact backup that MaxPack on the PC brought from a console without the jailbreak, mounts its save image here and writes an open backup of its files, the kind the editor and the cheats of MaxPack on the PC take. No save of this console is touched. Whether this firmware can mount an image another console sealed is not known yet; when it cannot, the job says so.
+- **Seal a changed copy back** (not yet tried on a console): `POST /api/saves/seal` puts the files of an open backup changed on the PC back into the save image of the exact backup it was opened from, and writes it as a new exact backup, for MaxPack on the PC to send to the console that save is of.
+
 ## 1.6.0-beta.1 - 2026-12-09
 
 A pre-release: parts of it have not been tried on a console yet, so it is a beta. Tried on a PS5 on firmware 13.60 with kstuff-ng 1.04: the saves of a game restored into the same game of another region, which loaded them; a save sent to a second PS5 with no jailbreak; the names, regions and icons of the games in the list of saves. Not tried yet: a backup made under another title id, and this version's start after playing a game installed from a `.pkg` (the fix was tried on the build before it was joined with the rest).

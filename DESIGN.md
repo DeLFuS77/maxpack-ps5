@@ -1431,6 +1431,26 @@ for a backup.
   spare `sdimg_sce_bu_<dir>` are never touched. At start `saves::init` deletes a `.sdimg_*.maxpack-new` a restore cut
   short left (the only name ever deleted in a user's savedata). `last` adds `auto`, the automatic backup's name, the
   target `uid`, and `transfer` (the backup came from another user's or save's slot: `is_transfer`).
+- **Open another console's backup** (`POST /api/saves/open {"drive","name"}`): an exact backup on a drive, one that
+  MaxPack on the PC brought from a retail console over Data Transfer and uploaded, is opened here: its image (CRC and
+  SHA-256 checked) goes to `.work/job/<title>/sdimg_<dir>`, is mounted as a backup's is, and its files are written as
+  an open backup beside it (`<TITLEID>_<dir>_<uid>_<date>_o.mpsave`, the uid, the account and the `console` of the
+  exact one; no `db_row`, no `meta/`). No slot of this console is read or changed, so no game needs to be closed.
+  The job is a backup's (`kind` `decrypted`, the stages `copy_image`, `mount`, `pack`); `last` names the open backup.
+  Refused: 400 `bad_request`, `no_drive`; 404 `not_found`; 422 `bad_backup` (also a PS4 save's backup without its
+  key); 409 `not_exact` (an open backup), a busy job's code; 507 `no_space`. Whether this firmware mounts an image
+  another console sealed is not known until tried: a mount that fails ends the job `failed` with the mount's code.
+  Not yet tried on a console.
+- **Seal a changed copy back** (`POST /api/saves/seal {"drive","name","with"}`): the way back of the above. `name`
+  is the exact backup of another console and `with` an open backup of the same save (same `title_id` and `dir_name`)
+  whose files the editor or a cheat changed on the PC. A copy of `name`'s image is built as a restore builds a slot's
+  new image (`build_image`, the image standing where the slot's would): mounted, every file outside `sce_sys/`
+  replaced by `with`'s, `sce_sys/keystone` and `sce_sys/param.sfo` left the image's own, read back from a fresh mount.
+  It is written as a new exact backup beside them, with `name`'s uid, account and `console`, for MaxPack on the PC to
+  send to that console. No slot of this console is read or changed. The job is a backup's (`kind` `encrypted`);
+  `last` names the new backup. Refused: 400 `bad_request`, `no_drive`; 404 `not_found`; 422 `bad_backup`; 409
+  `not_exact`, `other_game`, `incomplete_backup`, a busy job's code; 507 `no_space` (three times the image). Not yet
+  tried on a console: it rests on this firmware mounting, and writing into, an image another console sealed.
 - **Another region's game (a change of title id)**: the same game sold in another region has another title id
   (`PPSA`/`CUSA` and five digits), and its saves are another game's to the system. Nothing in a save's seal depends
   on the title id (the sealed key is the console's and the account's); the id is in the save's `sce_sys/param.sfo`
@@ -1474,6 +1494,70 @@ for a backup.
   (`receive::gate`); `/api/state` never carries the list.
 - **At start** (`saves::init`): a mount left at `/mnt/pfs/maxpack_saves` is taken down, `.work/` and every drive's
   `*.mpsave.part` deleted.
+
+## Live cheats (`src/cheats.rs`, `ps5/cheats.c`, `maxpack_logic::cheats`)
+GoldHEN/etaHEN `.json` and `.shn` cheat files switched on and off in the running game's memory, as etaHEN's cheat menu
+does on older firmware. The files are in `/data/maxpack/cheats/` (`<TID>_<version>[_<process>].json` or `.shn`;
+`maxpack_logic::cheats::safe_file_name`): the user's own, or fetched for the game when the user asks (below); nothing
+is bundled. A file fits the game running now when its title id and its version (`maxpack_logic::cheats::norm_version`:
+`1.26` = `01.026.000`) are the game's; the game's version is `contentVersion` of
+`/system_data/priv/appmeta/<TID>/param.json`, else of `/system_ex/app/<TID>/sce_sys/param.json`.
+- **Formats** (`maxpack_logic::cheats`): `.json` with `expected` (else `off`), `absolute`, `hint` (else
+  `description`); `.shn` is the Trainer XML of PS4 Cheater (`<Cheat Text Description>` of `<Cheatline>` with `Offset`,
+  `ValueOn`/`ValueOff`, optional `Absolute`; UTF-16 with a byte-order mark or UTF-8), whose `Section` is not used and
+  whose lines with an empty value are skipped, as etaHEN does. `.mc4` (encrypted) is not read.
+- **Export** (`GET /api/cheats/export?file=&as=json|shn`, `maxpack_logic::cheats::{to_json, to_shn}`): any cheat
+  file, the value finder's included, downloaded in the other format for other cheat tools. `.shn` cannot hold an
+  `expected` other than `off` nor more than one credit; those are left out. `.mc4` is not written: it is encrypted
+  with a key MaxPack does not carry.
+- **Small numbers** (`src/finder.rs`, `maxpack_logic::finder::{byte_scan, keep_bytes}`): a search looks for 32- and
+  16-bit integers and floats at once; a number some games keep in one byte (and only copy into those kinds for the
+  screen) is found by asking for it on its own (`POST /api/cheats/finder/start {value, small: true}`, 0 to 255). Its
+  first step keeps only the offsets of the matching bytes, per part of memory (4 bytes each, at most 300 million, in
+  /data/maxpack/finder/bytes.bin); the next step turns them into a usual list of `u8` places. The page offers it
+  ("search another way") once a list is down to the places shown, or to none.
+- **Value finder and pointer chains** (`src/finder.rs`, `maxpack_logic::{finder, pointers}`): a number found in the
+  game's heap moves at every load. `POST /api/cheats/finder/chains {addr}` looks, one pass over the game's writable
+  memory per level (at most 4), for 8-byte pointers landing at most 4 KiB before the place, then before those, and
+  keeps the paths that start inside the game's image (`eboot.bin`): at most 5000 chains, shortest first, kept in
+  /data/maxpack/finder/chains.json for the title and version. After the game loads again,
+  `POST .../chains/check {value}` keeps those that still lead to that number; `POST .../chains/save {name, value}`
+  writes the first one left as a cheat of MaxPack's own (`"type": "pointer"`, `"pointer": {offset, offsets, kind,
+  value}`) in `<TID>_<version>_finder.json` and drops the chains (so does `POST .../chains/forget`, and starting the
+  search again). The page shows the look as its own step (`"chaining"` in the finder state), then the count and a
+  number to check, then, after one check, the name and number to save. Switched on from the Cheats tab, such a cheat is followed and written
+  every 100 ms while the game runs (a chain leading nowhere for a moment, a load screen, is tried again); it is not
+  exported to `.shn`, and other tools do not read it.
+- **Memory** (`ps5/cheats.c`): the game is never attached or stopped. An address is turned into a physical one by
+  walking the game's page tables (after the SDK's `kernel_proc_getpaddr`) and copied through the kernel's direct map,
+  so page protection plays no part. Not `kernel_proc_copyin`: it tries mdbg first, whose writes report success without
+  writing on 8.40 and later. The base of a patch's offset is the map base of the file's `process` (`eboot.bin`) by
+  `kernel_dynlib_handle` + `kernel_dynlib_mapbase_addr`; `absolute` patches use the offset as the address.
+- **The lock**: `mp_kernel_lock` (ps5/cheats.c) is held around every kernel memory call of cheats.c and around the
+  credential swaps of ps5/saves.c (the SDK's kernel R/W is not thread-safe, and mdbg swaps the payload's authid).
+- **Switching** (`maxpack_logic::cheats::plan`): every patch of the cheat is read first; on needs each to hold its
+  `expected` bytes (else `off`), off needs each to hold `on`; all already in the asked state = `already`; anything else
+  = `mismatch` and nothing is written. Each write is read back. Nothing is remembered: a game's restart starts clean.
+- **API** (behind the receive's switch, pairing code and lockout, like the saves; open to the console's own browser):
+  `GET /api/cheats` → `{game: {title_id, version, pid}|null, dir, files: [{file, matches, name, credits, error?,
+  mods?: [{name, hint, on: bool|null}]}]}` (mods only for the files that fit the running game; `on` null = neither
+  state: another version or changed by the game). `GET /api/cheats/probe?file=` (reads only) → the base and how it was
+  found, and per patch its address, the bytes by the page walk and by mdbg, `is_expected`, `is_on`.
+  `POST /api/cheats/toggle {"file", "mod": name|index, "on": bool}` → `{ok, done: "already"|"written", writes}`, or
+  409 `other_game`/`mismatch`/`no_game`. `POST /api/cheats/upload?name=<file>.json|.shn` (the file as the body; it
+  must parse; web's 16 KiB request limit applies) and `POST /api/cheats/delete {"file"}`.
+- **Fetch** (`POST /api/cheats/fetch`): for the game running now only, reads the indexes `json.txt` and `shn.txt`
+  (lines `<file>=<game>`) of etaHEN/PS5_Cheats, then GoldHEN/GoldHEN_Cheat_Repository (both GPL-3.0, branch main), then
+  TeeKay87/HEN-Cheats-Collection (no licence stated, branch master, under `cheats/`; its names carry a mark after the
+  version), over `net::https_get` from raw.githubusercontent.com, takes the entries `maxpack_logic::cheats::index_for` picks (this
+  title id and version, safe names, `.json`/`.shn` only) from `json/` and `shn/`, and keeps each one that parses. A
+  file already there is left alone (the user's copy wins), and an earlier collection's file wins over a later one's:
+  by name, and by content too (a file whose bytes equal one already kept for this game is not kept again, and is listed in `existing`).
+  → `{ok, title_id, version, saved: [{file, source, name, mods}], existing: [file], failed: [{source, file, detail}],
+  other_versions: [version]}`; 502 `offline` when no index could be read.
+- **Page** (Cheats tab): the game running, Download cheats and Refresh, a card per file that fits with a switch per
+  cheat (a cheat whose bytes fit neither state shows "Does not fit" and cannot be switched), the other files below;
+  Delete asks first. The credit line names the collections.
 
 ## Copy a .p5z (`src/copy.rs`, `maxpack_logic::copy`)
 Install's "Copy the .p5z", offered when every game picked is a `.p5z` (Install already copies a folder or an image as

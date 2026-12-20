@@ -10,6 +10,8 @@ mod sys;
 mod i18n;
 mod ampr_index;
 mod cache;
+mod cheats;
+mod finder;
 mod config;
 mod copy;
 mod crash;

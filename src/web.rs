@@ -574,6 +574,8 @@ fn saves_route(state: &State, head: &str, method: &str, path: &str, query: &str,
         ("POST", "/api/saves/convert") => json_reply(crate::saves::convert(state, body)),
         ("POST", "/api/saves/cancel") => json_reply(crate::saves::cancel()),
         ("POST", "/api/saves/restore") => json_reply(crate::saves::restore(state, body)),
+        ("POST", "/api/saves/open") => json_reply(crate::saves::open(state, body)),
+        ("POST", "/api/saves/seal") => json_reply(crate::saves::seal(state, body)),
         ("POST", "/api/saves/upload/finish") => json_reply(crate::saves::upload_finish(body)),
         ("GET", "/api/saves/probe") => json_reply(crate::saves::probe(query)),
         ("GET", "/api/saves/icon") => match crate::saves::icon(query).and_then(|(p, _)| std::fs::read(&p)
@@ -590,6 +592,49 @@ fn saves_route(state: &State, head: &str, method: &str, path: &str, query: &str,
         ("GET", "/api/transfer/shellcore") => json_reply(crate::transfer::shellcore()),
         _ => json_reply((404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"}))),
     }
+}
+
+/// `/api/cheats*` (src/cheats.rs; DESIGN.md "Live cheats"): behind the same switch, pairing code and lockout as the
+/// saves (they write into a running game), open to the console's own browser.
+#[allow(clippy::too_many_arguments)]
+fn cheats_route(state: &State, head: &str, method: &str, path: &str, query: &str, body: &[u8], loopback: bool, peer: std::net::IpAddr) -> Reply {
+    if !loopback {
+        if let Err(r) = crate::receive::gate(state, head, query, peer) {
+            return receive_reply(r.into());
+        }
+    }
+    if (method, path) == ("GET", "/api/cheats/export") {
+        return match crate::cheats::export(query) {
+            Ok((file, len, name)) => {
+                let ctype = if name.ends_with(".shn") { "application/xml" } else { "application/json" };
+                Reply { file: Some((file, len, name)), ..reply(200, ctype, Vec::new()) }
+            }
+            Err((code, v)) => reply(code, "application/json", v.to_string()),
+        };
+    }
+    let (code, v) = match (method, path) {
+        ("GET", "/api/cheats") => crate::cheats::list(),
+        ("GET", "/api/cheats/probe") => crate::cheats::probe(query),
+        ("POST", "/api/cheats/toggle") => crate::cheats::toggle(body),
+        ("POST", "/api/cheats/upload") => crate::cheats::upload(query, body),
+        ("POST", "/api/cheats/delete") => crate::cheats::delete(body),
+        ("POST", "/api/cheats/fetch") => crate::cheats::fetch(),
+        // The value finder (src/finder.rs).
+        ("GET", "/api/cheats/finder") => crate::finder::state(),
+        ("POST", "/api/cheats/finder/start") => crate::finder::start(body),
+        ("POST", "/api/cheats/finder/step") => crate::finder::step(body),
+        ("POST", "/api/cheats/finder/cancel") => crate::finder::cancel(),
+        ("POST", "/api/cheats/finder/reset") => crate::finder::reset(),
+        ("POST", "/api/cheats/finder/set") => crate::finder::set(body),
+        ("POST", "/api/cheats/finder/unfreeze") => crate::finder::unfreeze(body),
+        ("POST", "/api/cheats/finder/save") => crate::finder::save(body),
+        ("POST", "/api/cheats/finder/chains") => crate::finder::find_chains(body),
+        ("POST", "/api/cheats/finder/chains/check") => crate::finder::check_chains(body),
+        ("POST", "/api/cheats/finder/chains/save") => crate::finder::save_chain(body),
+        ("POST", "/api/cheats/finder/chains/forget") => crate::finder::drop_chains(),
+        _ => (404, serde_json::json!({"ok": false, "code": "not_found", "detail": "no such route"})),
+    };
+    reply(code, "application/json", v.to_string())
 }
 
 /// `/api/receive/*`, the PC's routes (src/receive.rs; DESIGN.md "Receive from the PC"): each behind the switch,
@@ -630,6 +675,8 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
         (_, p) if p.starts_with("/api/receive/") => receive_route(state, head, method, path, query, body, peer),
         // Save backups (src/saves.rs; also in installer-only mode: they mount only a copy of a save).
         (_, p) if p == "/api/saves" || p.starts_with("/api/saves/") || p.starts_with("/api/transfer/") => saves_route(state, head, method, path, query, body, loopback, peer),
+        // Live cheats (src/cheats.rs).
+        (_, p) if p == "/api/cheats" || p.starts_with("/api/cheats/") => cheats_route(state, head, method, path, query, body, loopback, peer),
         // Install's "Copy the .p5z" (src/copy.rs; also in installer-only mode: a copy mounts nothing).
         ("POST", "/api/copy/start") => {
             let (status, v) = crate::copy::start(state, body);

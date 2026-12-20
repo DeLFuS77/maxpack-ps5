@@ -17,6 +17,10 @@
 #include "sqlite3.h"
 #include <ps5/kernel.h>
 
+/* ps5/cheats.c: the payload's lock around its credential swaps and kernel memory calls. */
+void mp_kernel_lock(void);
+void mp_kernel_unlock(void);
+
 typedef struct { uint8_t reserved; const char *budgetid; } mount_opt;
 typedef struct { uint8_t dummy; } umount_opt;
 int sceFsInitMountSaveDataOpt(mount_opt *opt);
@@ -51,6 +55,7 @@ int mp_saves_mount_key(const char *img, const char *keyfile, const char *mnt, in
     if (r == 0 || !keyfile)
         return r;
     pid_t pid = getpid();
+    mp_kernel_lock();
     uint64_t authid = kernel_get_ucred_authid(pid);
     uint8_t caps[16], all[16];
     kernel_get_ucred_caps(pid, caps);
@@ -60,6 +65,7 @@ int mp_saves_mount_key(const char *img, const char *keyfile, const char *mnt, in
     r = mount_once(img, keyfile, mnt);
     kernel_set_ucred_authid(pid, authid);
     kernel_set_ucred_caps(pid, caps);
+    mp_kernel_unlock();
     return r;
 }
 
@@ -230,6 +236,7 @@ int mp_saves_probe(const char *img, const char *keyfile, const char *mnt, char *
     if (own == 0)
         mp_saves_umount(mnt);
     pid_t pid = getpid();
+    mp_kernel_lock();
     uint64_t authid = kernel_get_ucred_authid(pid);
     uint8_t caps[16], all[16];
     kernel_get_ucred_caps(pid, caps);
@@ -241,6 +248,7 @@ int mp_saves_probe(const char *img, const char *keyfile, const char *mnt, char *
         mp_saves_umount(mnt);
     kernel_set_ucred_authid(pid, authid);
     kernel_set_ucred_caps(pid, caps);
+    mp_kernel_unlock();
     int w = snprintf(out, cap,
         "{\"read\":%zd,\"read_errno\":%d,\"key_version\":%u,\"pfsmgr_fd\":%d,\"ioctl\":%d,\"ioctl_errno\":%d,"
         "\"key_zero\":%d,\"buffer_changed\":%d,\"authid\":\"%016llx\",\"mount_own\":\"0x%08x\",\"elevate\":[%d,%d],"
