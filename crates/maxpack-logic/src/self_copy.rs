@@ -47,6 +47,39 @@ pub fn plan(found: Option<&[u8]>, current: Option<&[u8]>) -> Plan {
     }
 }
 
+/// `<path>.old`: where `replace_keeping_old` keeps the previous version. No loader lists it (not a `.elf`
+/// name).
+pub fn old_of(path: &std::path::Path) -> std::path::PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(".old");
+    s.into()
+}
+
+/// Puts `new` at `path` (temp file, fsync, rename: whole at every moment), first keeping what was there as
+/// `old_of(path)` when it differs (written the same way). Err: `path` is as it was. The self-update saves
+/// with it, and going back swaps the two the same way.
+pub fn replace_keeping_old(path: &std::path::Path, new: &[u8]) -> std::io::Result<()> {
+    fn write(p: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+        let mut t = p.as_os_str().to_owned();
+        t.push(".tmp");
+        let t = std::path::PathBuf::from(t);
+        let r = std::fs::File::create(&t)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, data).and_then(|()| f.sync_all()))
+            .and_then(|()| std::fs::rename(&t, p));
+        if r.is_err() {
+            let _ = std::fs::remove_file(&t);
+        }
+        r
+    }
+    match std::fs::read(path) {
+        Ok(cur) if cur != new => write(&old_of(path), &cur)?,
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    write(path, new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +117,51 @@ mod tests {
         assert_eq!(plan(Some(b"new"), Some(b"new")), Plan::Same);
         assert_eq!(plan(Some(b"new"), Some(b"old")), Plan::Write);
         assert_eq!(plan(Some(b"new"), None), Plan::Write);
+    }
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("maxpack-selfcopy-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_replace_keeps_the_previous_version_and_going_back_swaps_them() {
+        let d = dir("swap");
+        let p = d.join("maxpack.elf");
+        // Nothing there yet: written, nothing kept.
+        replace_keeping_old(&p, b"v1").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"v1");
+        assert!(!old_of(&p).exists());
+        // The update: v1 is kept.
+        replace_keeping_old(&p, b"v2").unwrap();
+        assert_eq!((std::fs::read(&p).unwrap(), std::fs::read(old_of(&p)).unwrap()), (b"v2".to_vec(), b"v1".to_vec()));
+        // The same bytes again: the kept version is not lost.
+        replace_keeping_old(&p, b"v2").unwrap();
+        assert_eq!(std::fs::read(old_of(&p)).unwrap(), b"v1");
+        // Going back puts the kept one in place, and keeps the newer one.
+        let old = std::fs::read(old_of(&p)).unwrap();
+        replace_keeping_old(&p, &old).unwrap();
+        assert_eq!((std::fs::read(&p).unwrap(), std::fs::read(old_of(&p)).unwrap()), (b"v1".to_vec(), b"v2".to_vec()));
+        // No temp file is left behind.
+        let names: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert_eq!(old_of(&p).file_name().unwrap(), "maxpack.elf.old");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_replace_that_cannot_write_leaves_the_file_as_it_was() {
+        let d = dir("fail");
+        // The kept copy cannot be written (a directory is in its way): the file stays as it was.
+        let p = d.join("maxpack.elf");
+        std::fs::write(&p, b"v1").unwrap();
+        std::fs::create_dir(d.join("maxpack.elf.old.tmp")).unwrap();
+        assert!(replace_keeping_old(&p, b"v2").is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), b"v1");
+        // A folder that does not exist.
+        assert!(replace_keeping_old(&d.join("none").join("maxpack.elf"), b"v2").is_err());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

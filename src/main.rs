@@ -38,7 +38,7 @@ use scan::{Kind, Source};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use web::State;
 
@@ -624,6 +624,15 @@ fn find_own_elf() -> Option<(PathBuf, Vec<u8>)> {
     None
 }
 
+/// The file this build was started from in a payload loader's folder (find_own_elf, looked for at start):
+/// the self-update replaces it too (src/update.rs). None: not found (sent over the network), or not looked
+/// for yet.
+static OWN_ELF: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub(crate) fn own_elf() -> Option<PathBuf> {
+    OWN_ELF.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Writes `elf` to SELF_COPY: temp file, fsync, rename.
 pub(crate) fn write_self_copy(elf: &[u8]) -> std::io::Result<()> {
     let tmp = format!("{SELF_COPY}.tmp");
@@ -635,10 +644,11 @@ pub(crate) fn write_self_copy(elf: &[u8]) -> std::io::Result<()> {
 /// Copies this build's ELF from a loader's folder to SELF_COPY when the bytes differ. One ELF is built (no
 /// second copy embedded: a 9.5 MB ELF hung elfldr after a fake-PKG game, maxpack_logic::self_copy).
 /// ponytail: the last started build found wins, no version order; one sent over the network is not found
-/// (the self-update writes its own, update::download_and_send).
+/// (the self-update saves its own, update::save).
 fn save_self_copy() {
     use maxpack_logic::self_copy::{plan, Plan};
     let found = find_own_elf();
+    *OWN_ELF.lock().unwrap_or_else(|e| e.into_inner()) = found.as_ref().map(|(p, _)| p.clone());
     let current = std::fs::read(SELF_COPY).ok();
     match (plan(found.as_ref().map(|(_, b)| b.as_slice()), current.as_deref()), found) {
         (Plan::Write, Some((from, elf))) => match write_self_copy(&elf) {
