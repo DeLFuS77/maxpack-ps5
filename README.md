@@ -41,9 +41,10 @@
 - **A page made for the TV**, new in 1.5.0: every screen fits it, L1/R1 and L2/R2 move between screens and sections,
   several games install one after the other in a layer with their covers, and a `.p5z` can be copied or moved to
   another drive as it is ([more](#an-installer-with-space-checks-and-resume)).
+- **Saves, cheats and signed updates**, new in 1.6.0: backups and restores of saves, also into the same game of another region and to a console with no jailbreak, with MaxPack for the PC ([more](#saves)); a Cheats tab with a value finder; and a self-update that takes only releases signed by MaxPack's author ([more](#updates)).
 
 > [!NOTE]
-> **Status: early release, help us test.** MaxPack 1.5.0 is the current release (1.0.0 was the first public one). It has
+> **Status: early release, help us test.** MaxPack 1.6.0 is the current release (1.0.0 was the first public one). It has
 > been tested on one console (firmware 13.60) with a handful of games, so expect rough edges. Testing
 > on other firmwares, games and drives is the most useful help right now:
 > [here is how](#help-test-maxpack).
@@ -77,7 +78,7 @@ of [why MaxPack exists](https://github.com/DeLFuS77/maxpack#why-maxpack-exists).
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [The MaxPack family](#the-maxpack-family)
-- [Features](#features), with [saves (beta)](#saves-beta)
+- [Features](#features), with [saves](#saves) and [cheats](#cheats)
 - [Fakelib per game](#fakelib-per-game)
 - [Recommended settings](#recommended-settings)
 - [Trust and updates](#trust-and-updates)
@@ -450,19 +451,22 @@ the game, excluded paths and the `payloads.json` catalog for ps5-payload-manager
   checked against their `SHA256SUMS`, and only after the console has proved it refuses forged
   certificates.
 
-### Saves (beta)
+### Saves
 
-In the pre-release [1.6.0-beta.1](https://github.com/DeLFuS77/maxpack-ps5/releases/tag/v1.6.0-beta.1), with [MaxPack for the PC 1.7.0-beta.2](https://github.com/DeLFuS77/maxpack/releases/tag/v1.7.0-beta.2), which has the page for it (**Saves**, under **Console**):
+Since 1.6.0, with [MaxPack for the PC](https://github.com/DeLFuS77/maxpack/releases/latest) 1.7.0 or later, which has the page for it (**Saves**, under **Console**):
 
 - **Backups** of each user's saves, PS5 and PS4 games: an exact backup, which goes back only to its own save, and a copy for another user, which the console signs again for the user it is restored into.
 - **Restore and undo.** Before a restore writes over a save, the console keeps that save as an automatic backup, so the restore can be undone. Every backup is checked before it counts and before it is restored.
 - **The same game of another region.** A game has another title id in each region; a copy for another user can be restored into the same game of another region. For a console that has the other region's game, a PS5 save can also be backed up under the other title id.
 - **To another console, with no jailbreak.** MaxPack for the PC poses as a PS5 in the other console's own Data Transfer (Settings › System › System Software › Data Transfer) and sends it the game's saves.
 - **Names, regions and icons** of the games in the list, also of a game that is no longer installed.
+- **Another console's backup, opened and sealed again** (not tried on a console yet): an exact backup brought from a console with no jailbreak is opened here for the editor and the cheats of MaxPack for the PC, and the changed files are sealed back into a backup for that console.
 
 Tried on a PS5 on firmware 13.60 with kstuff-ng 1.04: the saves of a game restored into the same game of another region, which loaded them; a save sent to a second PS5 with no jailbreak, where the game loaded it; the games' names, regions and icons. Not tried yet: a backup made under another title id. Keep a cloud backup of a console's saves before you send anything to it. Step by step: [the saves guide](https://github.com/DeLFuS77/maxpack/blob/main/docs/saves.md).
 
-The pre-release is not what the self-update or the **Latest** download give: download its `maxpack.elf` from [its release page](https://github.com/DeLFuS77/maxpack-ps5/releases/tag/v1.6.0-beta.1) and send it by hand. It also fixes a hang: on firmware 13.60 with kstuff-ng 1.04, starting MaxPack from the payload manager after playing a game installed from a `.pkg` froze the console. That fix was tried on the build that made it, not yet on 1.6.0-beta.1 itself.
+### Cheats
+
+The **Cheats** tab of the page, new in 1.6.0, switches the GoldHEN/etaHEN `.json` and `.shn` cheats that fit the running game, and writes nothing unless the game holds the bytes a cheat expects. **Download cheats** fetches the game's files from the etaHEN, GoldHEN and HEN Cheats Collection repositories, and any cheat file can be downloaded as `.shn` or `.json` for other cheat tools. The **value finder** searches a number the game shows, narrows it down step by step as it changes, and sets, freezes or saves it as a cheat, with pointer chains for a number that moves at every load.
 
 ### On the PC
 
@@ -522,8 +526,8 @@ what Fakelib is.
   that proves they were built by this repository's workflow from the tagged commit:
   `gh attestation verify maxpack.elf -R DeLFuS77/maxpack-ps5` checks a download. Releases are
   immutable once published: their files cannot be replaced.
-- **The self-update** only takes this repository's releases, checks the `maxpack.elf` it downloads
-  against that release's `SHA256SUMS`, and stays off until the console has passed **Check secure
+- **The self-update** only takes this repository's releases whose `SHA256SUMS` is signed by MaxPack's author
+  (`SHA256SUMS.minisig`, since 1.6.0), checks the `maxpack.elf` it downloads against it, and stays off until the console has passed **Check secure
   connections** (it must refuse forged certificates).
 - **The ampr-emu-ng updater** (off by default) only takes DeLFuS77/ampr-emu-ng's releases, installs
   their `libSceAmpr.sprx` only when it matches that release's `SHA256SUMS`, and waits for the same
@@ -537,8 +541,10 @@ what Fakelib is.
 
 At start, MaxPack looks at the latest release of this repository. When a newer one is out, the page
 shows "MaxPack &lt;version&gt; is available": **Update** downloads its `maxpack.elf`, checks it against
-that release's `SHA256SUMS` (nothing is sent when it does not match) and hands over to the new copy.
-Close the running game first.
+that release's signed `SHA256SUMS` (nothing is sent when it does not match) and hands over to the new copy.
+Close the running game first. Since 1.6.0, Settings > System > Updates also checks now, goes back to the previous
+version, and updates a console with no internet from a release's three files (`maxpack.elf`, `SHA256SUMS`,
+`SHA256SUMS.minisig`).
 
 Before its first update, press **Check secure connections** in Settings: the console must refuse three
 test sites with bad certificates at badssl.com and still reach badssl.com and GitHub. Until that has
@@ -554,7 +560,7 @@ does not change the manager's copy, so if the manager starts MaxPack at boot, up
 | Document | What is in it |
 |---|---|
 | [User guide](https://github.com/DeLFuS77/maxpack/blob/main/docs/guide.md) | The complete guide, PC and console, from download to playing, with common problems. |
-| [Saves guide](https://github.com/DeLFuS77/maxpack/blob/main/docs/saves.md) | Saves (beta), step by step: backups, restore and undo, another region, another console. |
+| [Saves guide](https://github.com/DeLFuS77/maxpack/blob/main/docs/saves.md) | Saves, step by step: backups, restore and undo, another region, another console. |
 | [docs/compatibility.md](docs/compatibility.md) | Games tested, with firmware, mounter and result. Add yours. |
 | [docs/console-tests.md](docs/console-tests.md) | The full checklist for testing MaxPack on a PS5. |
 | [DESIGN.md](DESIGN.md) | How it works: sources, caches, registering, launching, the web API, the installer. |
@@ -568,7 +574,7 @@ does not change the manager's copy, so if the manager starts MaxPack at boot, up
 <details>
 <summary><b>Does MaxPack touch my saves or trophies?</b></summary>
 
-Playing and installing games does not. Saves and trophies are kept by the console's own services, outside the game files. Registering a game sets up its trophy data on the system the same way ShadowMountPlus does, and **Delete** in a game's sheet removes only the game and its cache. From 1.6.0-beta.1, MaxPack also works with saves, but only when you ask it to from the **Saves** section of MaxPack for the PC: it makes backups of them, and a restore writes a backup over a save after it keeps that save as an automatic backup ([saves (beta)](#saves-beta)). Back up your saves anyway: see the [disclaimer](#legal-and-disclaimer).
+Playing and installing games does not. Saves and trophies are kept by the console's own services, outside the game files. Registering a game sets up its trophy data on the system the same way ShadowMountPlus does, and **Delete** in a game's sheet removes only the game and its cache. From 1.6.0, MaxPack also works with saves, but only when you ask it to from the **Saves** section of MaxPack for the PC: it makes backups of them, and a restore writes a backup over a save after it keeps that save as an automatic backup ([saves](#saves)). Back up your saves anyway: see the [disclaimer](#legal-and-disclaimer).
 </details>
 
 <details>
@@ -639,7 +645,7 @@ PFS image, one level deep).
 
 ## Status
 
-MaxPack for the console **1.5.0** is the current release (1.0.0 was the first public one). Honestly, this
+MaxPack for the console **1.6.0** is the current release (1.0.0 was the first public one). Honestly, this
 is where it stands:
 
 | Area | State |
@@ -657,8 +663,10 @@ is where it stands:
 | The page of 1.5.0 (screens that fit the TV, several installs in a queue, copying or moving a `.p5z`) | The page **used on a real PS5** (firmware 13.60) while it was made, and a 1 GB `.p5z` moved from an M.2 drive to the internal SSD. Installing from the queue, Cancel and a copy that keeps its original are still to test (console checklist, section 18). |
 | Stepping aside when the console installs a `.pkg` MaxPack has | **Tested on a real PS5** (firmware 13.60): a `.pkg` MaxPack had registered was installed over it from Package Installer onto an M.2 drive; MaxPack stepped aside and took back its mount, and the installed game started. An install that starts while MaxPack is still preparing the same game is still to test (console checklist, B.12b). |
 | The library, Play, hide, Copy report, installer, excluded paths, living with ShadowMountPlus and Kraken Mount, the tile, the self-update | Done and tested on the PC; their pass through the console checklist is still under way. |
-| Saves (1.6.0-beta.1, a pre-release) | **Partly tried on a real PS5** (firmware 13.60, kstuff-ng 1.04): a game's saves restored into the same game of another region, which loaded them; a save sent to a second PS5 with no jailbreak, where the game loaded it; the games' names, regions and icons. Not tried yet: a backup made under another title id ([details](#saves-beta)). |
-| The start after playing a game installed from a `.pkg` (1.6.0-beta.1) | Fixed: on firmware 13.60 with kstuff-ng 1.04 it no longer hangs the console. Tried on the build that made the fix, not yet on 1.6.0-beta.1 itself. |
+| Saves (1.6.0) | **Partly tried on a real PS5** (firmware 13.60, kstuff-ng 1.04): a game's saves restored into the same game of another region, which loaded them; a save sent to a second PS5 with no jailbreak, where the game loaded it; the games' names, regions and icons. Not tried yet: a backup made under another title id ([details](#saves)). |
+| The start after playing a game installed from a `.pkg` (1.6.0) | Fixed: on firmware 13.60 with kstuff-ng 1.04 it no longer hangs the console. Tried on the build that made the fix. |
+| Cheats and the value finder (1.6.0) | Done and tested on the PC (`cargo test`, the page in the mock); their pass on a console is still to do. |
+| The signed self-update, going back and updating from files (1.6.0) | Done and tested on the PC, with the release keys checked on a real signature; not tried on a console yet. |
 | Everything inherited from Kraken Mount 0.3.1 | Kept as in Kraken Mount, a released mounter; MaxPack's own pass through that part of the checklist (section B) is still to do. |
 
 The full console checklist is [docs/console-tests.md](docs/console-tests.md), and every game tried
