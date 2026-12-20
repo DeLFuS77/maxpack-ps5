@@ -626,6 +626,16 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
     match (method, path) {
         // The installer's routes (also in installer-only mode: never gated on the mounter state).
         (_, p) if p.starts_with("/api/inst/") => installer(state, head, method, target, body, loopback),
+        // SPIKE, not for release (src/netprobe.rs): the console's own browser, or the PC with the pairing code.
+        ("GET", "/api/netprobe") => {
+            if !loopback {
+                if let Err(r) = crate::receive::gate(state, head, query, peer) {
+                    return receive_reply(r.into());
+                }
+            }
+            let (code, body) = crate::netprobe::handle(query);
+            reply(code, "application/json", body)
+        }
         // The PC's routes to send a .p5z here (also in installer-only mode: they mount nothing).
         (_, p) if p.starts_with("/api/receive/") => receive_route(state, head, method, path, query, body, peer),
         // Save backups (src/saves.rs; also in installer-only mode: they mount only a copy of a save).

@@ -18,6 +18,7 @@ mod installer;
 mod jobs;
 mod launch;
 mod net;
+mod netprobe;
 mod p5z;
 mod receive;
 mod saves;
