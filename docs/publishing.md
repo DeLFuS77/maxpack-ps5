@@ -47,9 +47,30 @@ one's README and Corresponding Source links point at the others.
    editable until they are published.
 1. Push the tag `v1.0.0`. CI builds the payload and the release job creates a **draft** release with
    `maxpack.elf`, `SHA256SUMS` and `payloads.json`.
-2. Publish the draft by hand, as a normal release (not a pre-release): GitHub's `releases/latest`,
+2. **Sign `SHA256SUMS`** on your own computer, with the release key (the same one that signs the PC's releases,
+   kept as its key ID and Ed25519 seed), with the PC repository's `tools/releasesign` in its console mode. From the
+   `gui` folder of DeLFuS77/maxpack, with `gh` signed in, giving the folder of this repository where the tag was made:
+
+   ```
+   go run ./tools/releasesign -console -dir C:\path\to\maxpack-ps5 1.0.0
+   ```
+
+   It checks that the tag here and on GitHub point to the same commit, downloads the draft and checks each file
+   against `SHA256SUMS` (`payloads.json`, which the list does not name, must name the SHA-256 of the listed
+   `maxpack.elf`), checks the attestation of `maxpack.elf` by this repository's `.github/workflows/build.yml`, asks
+   for the private key (never shown, written nor kept), signs as minisign does (`ED`, prehashed) with the trusted
+   comment exactly `MaxPack for the console 1.0.0`, checks the signature with the release keys, and uploads
+   `SHA256SUMS.minisig` to the draft (`-publish` also publishes it). Anyone can check it with either public key:
+   `minisign -Vm SHA256SUMS -P <key>` prints `Trusted comment: MaxPack for the console 1.0.0`.
+
+   The signature is in the draft then. The console takes a release only when that signature is
+   one of the two release keys' (`maxpack_logic::update::RELEASE_KEYS`) and its comment names that release's version;
+   a release without it is offered to no console that checks signatures (every version after 1.6.0-beta.1; older consoles, which check only `SHA256SUMS`, still
+   take it). Do this before publishing: with immutable releases (step 0) a published release takes no new asset. CI
+   never sees the private key.
+3. Publish the draft by hand, as a normal release (not a pre-release): GitHub's `releases/latest`,
    which the self-update and ps5-payload-manager read, skips drafts and pre-releases.
-3. Check `https://github.com/DeLFuS77/maxpack-ps5/releases/latest/download/payloads.json` downloads
+4. Check `https://github.com/DeLFuS77/maxpack-ps5/releases/latest/download/payloads.json` downloads
    and names this release's `maxpack.elf` and its SHA-256.
 
 ## The self-update
@@ -59,4 +80,6 @@ gets a 404: the log has one line (`update: no published release of DeLFuS77/maxp
 page offers nothing. Once `v1.0.0` is published, a 1.0.0 console logs `update: the latest release is
 v1.0.0, running 1.0.0: nothing to offer`; the next release is the first one the page offers. On each
 console it is offered only after Settings > "Check secure connections" has passed there once; until then the
-notice asks for that check instead of showing Update.
+notice asks for that check instead of showing Update. After 1.6.0-beta.1, a release is offered only with a valid
+`SHA256SUMS.minisig` (step 2 above); a console with no internet takes the same three files from Settings > System >
+Updates > "Update from files", or pushed by the PC, and checks them the same way.

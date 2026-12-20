@@ -1,0 +1,2 @@
+# Signed release files: their bytes must stay as published (a CRLF checkout would break the signature).
+crates/maxpack-logic/src/testdata/* -text

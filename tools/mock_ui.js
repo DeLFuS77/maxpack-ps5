@@ -179,8 +179,13 @@ const UPDATE_FAILS = {
   no_elfldr: [503, 'elfldr does not answer: 127.0.0.1:9021: connection refused'],
   download: [502, 'download failed: GET https://github.com/DeLFuS77/maxpack-ps5/releases/download/v1.0.3/maxpack.elf: HTTP status 404'],
   checksum: [502, 'not the released maxpack.elf, not sent: SHA-256 0a1b... is not the 9f8e... that SHA256SUMS lists'],
-  send: [502, 'sending it to elfldr failed: 3456789 bytes to 127.0.0.1:9021: broken pipe'],
+  send: [502, "sending it to elfldr failed (it is saved; MaxPack's icon starts it): 3456789 bytes to 127.0.0.1:9021: broken pipe"],
+  signature: [502, 'not signed by the author, nothing installed: SHA256SUMS.minisig is signed with a key that is not a release key'],
+  not_newer: [409, 'v1.0.2 is not newer than the running copy'],
+  no_previous: [404, 'no previous version is kept'],
 };
+// The version before the last update is kept (state.update_previous): after an Update, a Go back or a push.
+let previous = null;
 
 const GB = 1024 * 1024 * 1024;
 const MB = 1024 * 1024;
@@ -443,7 +448,7 @@ function savesList() {
 
 function apiState(req) {
   return {
-    version, update: updateValue(), tls_check: tlsCheckValue(), busy: false, paused: runningNow().length > 0, waiting: waitingValue(), running: runningNow(),
+    version, update: updateValue(), update_previous: !!previous, tls_check: tlsCheckValue(), busy: false, paused: runningNow().length > 0, waiting: waitingValue(), running: runningNow(),
     games: games(),
     // Settings > "Add the bundled emulators" (src/web.rs api_state): the reset line names the PlayGo stub only with it on.
     add_emulators: settings.add_emulators,
@@ -1332,8 +1337,28 @@ http.createServer((req, res) => {
       if (runningNow().length) return fail('game_running');
       if (UPDATE_FAILS[mock.update_fail]) return fail(mock.update_fail);
       // Sent: the "new copy" answers with its version a little later, as a real take-over does.
-      setTimeout(() => { version = v.replace(/^v/, ''); }, 3000);
+      setTimeout(() => { previous = version; version = v.replace(/^v/, ''); }, 3000);
       return json(res, 200, {});
+    }
+    // Check for updates (src/update.rs check_now): a second, then what --update says.
+    if (req.method === 'POST' && p === '/api/self_update/check') {
+      return setTimeout(() => {
+        const u = updateValue();
+        json(res, 200, { result: u ? 'newer' : 'latest', tag: u ? u.version : 'v' + version, update: u });
+      }, 1000);
+    }
+    // Go back: the kept version and the running one swap places.
+    if (req.method === 'POST' && p === '/api/self_update/back') {
+      if (!previous) return json(res, 404, { code: 'no_previous', detail: UPDATE_FAILS.no_previous[1] });
+      setTimeout(() => { [previous, version] = [version, previous]; }, 3000);
+      return json(res, 200, {});
+    }
+    // Update from files: --update-fail signature or not_newer answers with that error, else v1.0.9 "installs".
+    if (req.method === 'PUT' && p === '/api/self_update/file') {
+      const code = ['signature', 'not_newer', 'checksum'].includes(mock.update_fail) ? mock.update_fail : null;
+      if (code) return json(res, UPDATE_FAILS[code][0], { code, detail: UPDATE_FAILS[code][1] });
+      setTimeout(() => { previous = version; version = '1.0.9'; }, 3000);
+      return json(res, 200, { version: 'v1.0.9' });
     }
     if (req.method === 'POST' && p === '/api/ampr/update') {
       // maxpack_logic::ampr::Fail: the self-update's gate first, then the SHA256SUMS check.

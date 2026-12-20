@@ -366,6 +366,8 @@ fn handle(state: &State, mut conn: TcpStream) -> std::io::Result<()> {
                 if path == "/api/saves/upload" {
                     let (code, v) = crate::saves::upload_put(state, &head, query, &pre, len, &mut conn, peer);
                     reply(code, "application/json", v.to_string())
+                } else if path == "/api/self_update/file" {
+                    self_update_file(state, query, pre, len, &mut conn)
                 } else {
                     receive_reply(crate::receive::put(state, &head, query, &pre, len, &mut conn, peer))
                 }
@@ -439,12 +441,13 @@ enum Request {
     Stream { head: String, pre: Vec<u8>, len: Option<u64> },
 }
 
-/// The routes whose body is not held in memory, by their request line: the receive's data and a save's upload.
+/// The routes whose body is not read with the head, by their request line: the receive's data, a save's upload
+/// and a pushed self-update (read by its own route, up to maxpack_logic::update::PUSH_MAX).
 fn streams(head: &str) -> bool {
     let line = head.lines().next().unwrap_or("");
     let mut parts = line.split(' ');
     parts.next() == Some("PUT")
-        && parts.next().is_some_and(|t| matches!(t.split('?').next(), Some("/api/receive/data" | "/api/saves/upload")))
+        && parts.next().is_some_and(|t| matches!(t.split('?').next(), Some("/api/receive/data" | "/api/saves/upload" | "/api/self_update/file")))
 }
 
 /// Request line + headers, and the body by Content-Length; Err(status) when the head exceeds
@@ -734,6 +737,10 @@ fn route(state: &State, head: &str, body: &[u8], loopback: bool, peer: std::net:
             reply(409, "text/plain", "a game is running")
         }
         ("POST", "/api/self_update") => self_update(state, body),
+        ("POST", "/api/self_update/check") => reply(200, "application/json", crate::update::check_now().to_string()),
+        ("POST", "/api/self_update/back") => {
+            fail_reply(crate::update::go_back(&|| state.paused(), &|| state.work.try_lock().is_ok(), &crate::installer::idle).map(|()| serde_json::json!({})))
+        }
         // Settings' "Check secure connections" (src/tls.rs): answered when every probe is done.
         ("POST", "/api/selftest/tls") => match crate::tls::run() {
             Ok(v) => reply(200, "application/json", v.to_string()),
@@ -962,13 +969,48 @@ fn self_update(state: &State, body: &[u8]) -> Reply {
     };
     // The new copy's quit waits for a pass and take_port gives up after 5 s: install holds new
     // passes off (update::holding) and checks that none runs.
-    match crate::update::install(version, &|| state.paused(), &|| state.work.try_lock().is_ok(), &crate::installer::idle) {
-        Ok(()) => reply(200, "application/json", "{}"),
-        Err(f) => {
-            let body = serde_json::json!({"code": f.code(), "detail": f.detail()}).to_string();
-            reply(f.status(), "application/json", body)
+    fail_reply(crate::update::install(version, &|| state.paused(), &|| state.work.try_lock().is_ok(), &crate::installer::idle).map(|()| serde_json::json!({})))
+}
+
+/// 200 with `ok`, else `{code, detail}` with the failure's status (maxpack_logic::update::Fail).
+fn fail_reply(r: Result<serde_json::Value, maxpack_logic::update::Fail>) -> Reply {
+    match r {
+        Ok(v) => reply(200, "application/json", v.to_string()),
+        Err(f) => reply(f.status(), "application/json", serde_json::json!({"code": f.code(), "detail": f.detail()}).to_string()),
+    }
+}
+
+/// PUT /api/self_update/file?sums=<n>&sig=<m>: an update pushed when the console has no internet (by the PC,
+/// or files the page picked): SHA256SUMS, SHA256SUMS.minisig and maxpack.elf one after the other
+/// (maxpack_logic::update::split_push), read whole (up to PUSH_MAX) and checked by update::install_pushed
+/// before anything is saved or run. 200 `{version}`, else `{code, detail}`.
+fn self_update_file(state: &State, query: &str, pre: Vec<u8>, len: Option<u64>, conn: &mut TcpStream) -> Reply {
+    use maxpack_logic::update::{split_push, PUSH_MAX};
+    let len = match len.and_then(|n| usize::try_from(n).ok()) {
+        None => return reply(411, "text/plain", "Content-Length required"),
+        Some(n) if n > PUSH_MAX => return reply(413, "text/plain", "too large"),
+        Some(n) => n,
+    };
+    let mut body = pre;
+    body.truncate(len);
+    let mut chunk = vec![0u8; 64 << 10];
+    while body.len() < len {
+        let want = chunk.len().min(len - body.len());
+        match conn.read(&mut chunk[..want]) {
+            Ok(0) => return reply(400, "text/plain", "the body ended early"),
+            Ok(n) => body.extend_from_slice(&chunk[..n]),
+            Err(e) => {
+                log!("update: pushed file: read: {e}");
+                return reply(400, "text/plain", "the body could not be read");
+            }
         }
     }
+    let (sums, sig, elf) = match split_push(query, &body) {
+        Ok(parts) => parts,
+        Err(e) => return reply(400, "text/plain", e),
+    };
+    let r = crate::update::install_pushed(elf, sums, sig, &|| state.paused(), &|| state.work.try_lock().is_ok(), &crate::installer::idle);
+    fail_reply(r.map(|tag| serde_json::json!({"version": tag})))
 }
 
 fn post_settings(state: &State, body: &[u8]) -> Reply {
@@ -1273,6 +1315,7 @@ fn api_state(state: &State, loopback: bool) -> Vec<u8> {
         // {version, size, tls_passed} of a newer release found at start (the page offers Update
         // once tls_passed), else null.
         "update": crate::update::available(),
+        "update_previous": crate::update::previous_kept(),
         // The secure-connection self-test: {passed, at, version} of its last conclusive run ({}:
         // never), and running.
         "tls_check": crate::tls::summary(),

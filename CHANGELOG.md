@@ -3,12 +3,26 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
-## Unreleased
+## 1.6.0 - 2026-12-20
+
+Everything in the pre-release 1.6.0-beta.1 below, plus cheats, a value finder and a signed self-update. Not tried on a console yet: opening and sealing another console's backup, and the signed self-update.
 
 ### Added
 
-- **Open another console's backup** (not yet tried on a console): `POST /api/saves/open` takes an exact backup that MaxPack on the PC brought from a console without the jailbreak, mounts its save image here and writes an open backup of its files, the kind the editor and the cheats of MaxPack on the PC take. No save of this console is touched. Whether this firmware can mount an image another console sealed is not known yet; when it cannot, the job says so.
-- **Seal a changed copy back** (not yet tried on a console): `POST /api/saves/seal` puts the files of an open backup changed on the PC back into the save image of the exact backup it was opened from, and writes it as a new exact backup, for MaxPack on the PC to send to the console that save is of.
+- **Cheats.** A Cheats tab switches the GoldHEN/etaHEN `.json` and `.shn` cheats that fit the running game; nothing is written unless every patch finds the bytes it expects. **Download cheats** fetches the game's files from the etaHEN, GoldHEN and HEN Cheats Collection repositories, and any cheat file can be downloaded as `.shn` or `.json` for other cheat tools.
+- **Value finder.** In the Cheats tab: type a number the game shows, change it in the game and narrow the places down step by step, then set, freeze or save one as a cheat. It also finds a number kept in one byte, and pointer chains for a number that moves at every load.
+- **Open another console's backup**: `POST /api/saves/open` mounts the save image of an exact backup that MaxPack for the PC brought from a console with no jailbreak and writes an open backup of its files, for the editor and the cheats of MaxPack for the PC. No save of this console is touched; when the firmware cannot mount the image, the job says so.
+- **Seal a changed copy back**: `POST /api/saves/seal` puts the files of an open backup changed on the PC back into the save image it was opened from, as a new exact backup for MaxPack for the PC to send to that console.
+- **Check for updates, go back, and update with no internet.** Settings > System > Updates shows the running version and a Check for updates button. The version an update replaces is kept, and **Go back to the previous version** puts it back. A console with no internet takes the three files of a release (`maxpack.elf`, `SHA256SUMS`, `SHA256SUMS.minisig`) from a computer that opens its page, or from MaxPack for the PC (Console > Update MaxPack for the console), and checks them as it checks a download.
+
+### Changed
+
+- **Updates are taken only when signed by MaxPack's author.** A release is offered and installed only once its `SHA256SUMS` carries the author's minisign signature (`SHA256SUMS.minisig`, the same release keys as the PC's) naming that very version; `maxpack.elf` must then match the signed SHA-256. Releases up to 1.6.0-beta.1 carry no signature, so this version is offered none of them.
+- **An update is saved before it starts.** The checked ELF replaces the home-screen tile's copy and the file the payload manager started, keeping the previous version beside each, so a payload manager no longer brings back the old version at the next start.
+
+### Fixed
+
+- A save whose name has a dot inside (`GriffinSave.6`) is listed and backed up as a save.
 
 ## 1.6.0-beta.1 - 2026-12-09
 
