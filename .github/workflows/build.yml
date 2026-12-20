@@ -188,9 +188,12 @@ jobs:
           sha256sum -c SHA256SUMS
           # The ps5-payload-manager catalog; SHA256SUMS does not list it.
           bash ps5/make-payloads-json.sh maxpack.elf payloads.json
+          # The console takes the release only once SHA256SUMS.minisig is added to the draft: the author signs
+          # SHA256SUMS offline before publishing (docs/publishing.md, step 2). CI never holds the key.
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" \
             --draft \
             --generate-notes \
             maxpack.elf SHA256SUMS payloads.json
+          echo "::notice::Before publishing: sign SHA256SUMS (minisign -S -m SHA256SUMS -t \"MaxPack for the console ${TAG#v}\") and add SHA256SUMS.minisig to the draft."

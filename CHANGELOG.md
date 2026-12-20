@@ -5,6 +5,17 @@ What changed in each version of MaxPack for the console. The format follows
 
 ## Unreleased
 
+Not tried on a console yet.
+
+### Added
+
+- **Check for updates, go back, and update with no internet.** Settings > System > Updates shows the version the console runs and a Check for updates button (MaxPack still looks once at start). When an update is installed, the version it replaces is kept, and **Go back to the previous version** puts it back. A console with no internet can be updated from the three files of a release (`maxpack.elf`, `SHA256SUMS` and `SHA256SUMS.minisig`) picked on a computer that opens the console's page, or pushed by MaxPack for the PC; the console checks them itself, as it checks a download.
+
+### Changed
+
+- **Updates are taken only when signed by MaxPack's author.** A release is offered and installed only once its `SHA256SUMS` carries the author's signature (`SHA256SUMS.minisig`, minisign, made with the same release keys as the PC's releases) naming that very version; only then is `maxpack.elf` downloaded, and its SHA-256 must be the one the signed list gives. Releases up to 1.6.0-beta.1 carry no signature, so this version is offered none of them.
+- **An update is saved before it starts.** The checked ELF replaces the home-screen tile's copy and the file the payload manager started, keeping the previous version beside each; if the new version cannot be started at once, it starts from MaxPack's icon. A payload manager no longer brings back the old version at the next start.
+
 ## 1.6.0-beta.1 - 2026-12-09
 
 A pre-release: parts of it have not been tried on a console yet, so it is a beta. Tried on a PS5 on firmware 13.60 with kstuff-ng 1.04: the saves of a game restored into the same game of another region, which loaded them; a save sent to a second PS5 with no jailbreak; the names, regions and icons of the games in the list of saves. Not tried yet: a backup made under another title id, and this version's start after playing a game installed from a `.pkg` (the fix was tried on the build before it was joined with the rest).

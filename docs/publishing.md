@@ -47,9 +47,22 @@ one's README and Corresponding Source links point at the others.
    editable until they are published.
 1. Push the tag `v1.0.0`. CI builds the payload and the release job creates a **draft** release with
    `maxpack.elf`, `SHA256SUMS` and `payloads.json`.
-2. Publish the draft by hand, as a normal release (not a pre-release): GitHub's `releases/latest`,
+2. **Sign `SHA256SUMS`** on your own computer, with the release key (the same one that signs the PC's releases),
+   and add the signature to the draft. Download the draft's `SHA256SUMS`, check that it lists the draft's
+   `maxpack.elf`, and sign it with the trusted comment `MaxPack for the console` and the version, exactly:
+
+   ```
+   minisign -S -m SHA256SUMS -t "MaxPack for the console 1.0.0"
+   ```
+
+   Upload the `SHA256SUMS.minisig` it writes to the draft. The console takes a release only when that signature is
+   one of the two release keys' (`maxpack_logic::update::RELEASE_KEYS`) and its comment names that release's version;
+   a release without it is offered to no console that checks signatures (every version after 1.6.0-beta.1; older consoles, which check only `SHA256SUMS`, still
+   take it). Do this before publishing: with immutable releases (step 0) a published release takes no new asset. CI
+   never sees the private key.
+3. Publish the draft by hand, as a normal release (not a pre-release): GitHub's `releases/latest`,
    which the self-update and ps5-payload-manager read, skips drafts and pre-releases.
-3. Check `https://github.com/DeLFuS77/maxpack-ps5/releases/latest/download/payloads.json` downloads
+4. Check `https://github.com/DeLFuS77/maxpack-ps5/releases/latest/download/payloads.json` downloads
    and names this release's `maxpack.elf` and its SHA-256.
 
 ## The self-update
@@ -59,4 +72,6 @@ gets a 404: the log has one line (`update: no published release of DeLFuS77/maxp
 page offers nothing. Once `v1.0.0` is published, a 1.0.0 console logs `update: the latest release is
 v1.0.0, running 1.0.0: nothing to offer`; the next release is the first one the page offers. On each
 console it is offered only after Settings > "Check secure connections" has passed there once; until then the
-notice asks for that check instead of showing Update.
+notice asks for that check instead of showing Update. After 1.6.0-beta.1, a release is offered only with a valid
+`SHA256SUMS.minisig` (step 2 above); a console with no internet takes the same three files from Settings > System >
+Updates > "Update from files", or pushed by the PC, and checks them the same way.

@@ -1132,9 +1132,21 @@ minute):
   Before exiting, the installer is stopped in order (`installer::stop`); the same when another copy took the port.
 - `POST /api/self_update`, body `{"version":"<tag>"}` -> see Self-update: 200 `{}` once the checked ELF went to
   elfldr, else `{code, detail}` (`maxpack_logic::update::Fail`): 400 `not_offered`, 409 `game_running`,
-  `update_running`, `scan_running` or `install_running`, 503 `no_elfldr`, 502 `download`, `checksum` or `send`;
-  400 text for a body without a string `version`. Behind the same Host and Origin checks as every POST.
-  409 `tls_unchecked` until the secure-connection self-test has passed on this console (Self-update, below).
+  `update_running`, `scan_running` or `install_running`, 503 `no_elfldr`, 502 `download`, `signature`, `checksum` or
+  `send` (the checked ELF is saved then: the tile starts it); 400 text for a body without a string `version`. Behind
+  the same Host and Origin checks as every POST. 409 `tls_unchecked` until the secure-connection self-test has passed
+  on this console (Self-update, below).
+- `POST /api/self_update/check` -> one look at the latest release now, one try: 200 `{result:"newer"|"latest"|"none"|
+  "offline", tag?, update}` (`update` as in `/api/state`; `none`: no published release, or the latest is not offered).
+- `POST /api/self_update/back` -> the version kept before the last update goes back in place and to elfldr: 200 `{}`,
+  else `{code, detail}`: 404 `no_previous`, 409 `game_running`, `update_running`, `scan_running` or `install_running`,
+  503 `no_elfldr`, 502 `send`.
+- `PUT /api/self_update/file?sums=<n>&sig=<m>`, body `SHA256SUMS`, `SHA256SUMS.minisig` and `maxpack.elf` one after
+  the other (`maxpack_logic::update::split_push`, at most `PUSH_MAX`): an update pushed to a console with no internet,
+  by the PC or from files the page picked. Checked as a download is (`update::check_pushed`), then saved and sent: 200
+  `{version}`, else `{code, detail}`: 502 `signature` or `checksum`, 409 `not_newer` and the waits of `/back`; 411
+  without a Content-Length, 413 over `PUSH_MAX`, 400 text for a body its lengths do not split. No secure-connection
+  check: nothing is downloaded.
 - `POST /api/selftest/tls` -> the secure-connection self-test (`src/tls.rs`, `maxpack_logic::tls`), answered when it
   ends (up to about a minute): 200 `{verdict:"passed"|"broken"|"inconclusive", passed, verify_option:"set"|"0x...",
   probes:[{url, expect:"refused"|"connects", check:"ok"|"accepted"|"unproven", status?, code?, ssl_detail?, error?}]}`;
@@ -1199,17 +1211,41 @@ minute):
   3 tries in all; any other status (a 403 rate limit), or an answer over its size limit (`net::too_large`), is logged
   once. Only one log line says how the look ended.
 - A release is offered (`maxpack_logic::update::latest`) when its tag is `vX.Y.Z` (no pre-release suffix), newer
-  than `Cargo.toml`'s version by numbers, not a draft or a pre-release, and it has exactly one `maxpack.elf` and one
-  `SHA256SUMS` asset, each at `https://github.com/DeLFuS77/maxpack-ps5/releases/download/<tag>/<name>` and within the
-  read limits (32 MiB, 64 KiB). Anything else is logged and not offered. The offer is `update` in `/api/state`.
+  than `Cargo.toml`'s version by numbers, not a draft or a pre-release, and it has exactly one `maxpack.elf`, one
+  `SHA256SUMS` and one `SHA256SUMS.minisig` asset, each at
+  `https://github.com/DeLFuS77/maxpack-ps5/releases/download/<tag>/<name>` and within the read limits (32 MiB, 64 KiB,
+  4 KiB). Anything else is logged and not offered (every release up to 1.6.0-beta.1 has no signature, so a console that
+  checks signatures is offered none of them). The offer is `update` in `/api/state`. The page's "Check for updates"
+  (`POST /api/self_update/check`) looks again, once.
+- The author's signature (`maxpack_logic::update::signed_version`, the `minisign-verify` crate: Ed25519 and BLAKE2b,
+  no dependencies). `SHA256SUMS.minisig` must be a minisign signature of `SHA256SUMS`, prehashed (the legacy form is
+  refused), made with one of `RELEASE_KEYS` (the author's main release key and a spare one, the same that sign the
+  PC's releases; a key ID that is neither is refused), both its signatures valid, and its trusted comment exactly
+  `MaxPack for the console X.Y.Z` with the release's own version (`check_list`): a signed list of an older release
+  under a newer tag, or a PC release's (`MaxPack X.Y.Z`), is refused. The signature is checked before the ELF is
+  downloaded. The release job cannot sign: the author signs `SHA256SUMS` on her own computer and adds the signature
+  to the draft before publishing it (docs/publishing.md).
 - `POST /api/self_update` (`update::install`): refused when the version is not the offer, while a game runs, while
   another update runs or one was sent less than 90 s ago, while a scan pass holds `State::work`, or while the
   installer runs a job (`installer::idle`: quitting would pause it), or until the secure-connection self-test has
   passed (below). Otherwise it probes elfldr
-  (`127.0.0.1:9021`), downloads `SHA256SUMS` and `maxpack.elf` (one try each), and sends the ELF to elfldr only
-  when its size is the asset's, it starts with the ELF (or SELF) magic and its SHA-256
-  (`maxpack_logic::sha256`, FIPS 180-4, tested on the host) is the one `SHA256SUMS` lists for `maxpack.elf`
-  (`update::verify`). A game or an install started during the download refuses the send. Every outcome is logged.
+  (`127.0.0.1:9021`), downloads `SHA256SUMS` and `SHA256SUMS.minisig`, checks the signature (above), then downloads
+  `maxpack.elf` (one try each), and takes the ELF only when its size is the asset's, it starts with the ELF (or SELF)
+  magic and its SHA-256 (`maxpack_logic::sha256`, FIPS 180-4, tested on the host) is the one the signed `SHA256SUMS`
+  lists for `maxpack.elf` (`update::verify`). A game or an install started during the download refuses it. The checked
+  ELF is then saved (`update::save`): the tile's copy (`/data/maxpack/maxpack.elf`) and, when this build was started
+  from a payload loader's folder (`own_elf`, found at start by its build mark), that file too, so the loader starts the
+  new version and the old build does not put itself back as the tile's copy. Each is replaced with
+  `maxpack_logic::self_copy::replace_keeping_old` (temp file, fsync, rename), keeping what it held as `<name>.old`,
+  which no loader lists. Only then does the ELF go to elfldr; a failed send leaves the checked ELF saved. Every outcome
+  is logged.
+- Going back (`POST /api/self_update/back`, `update::go_back`): `/data/maxpack/maxpack.elf.old` (an ELF or SELF) is
+  saved the same way, so the two swap and going back can itself be undone, and sent to elfldr. `/api/state`
+  `update_previous` says whether one is kept; the page's Go back shows only then.
+- A pushed update (`PUT /api/self_update/file`, `update::install_pushed`), for a console with no internet: the PC (or
+  the page, from three files picked on a computer) sends the release's three files; the console checks the signature
+  and the ELF exactly as for a download (`maxpack_logic::update::check_pushed`; the version is the one the signature
+  names, which must be newer than the running one), then saves and sends it. The PC is not trusted.
 - The secure-connection self-test (`src/tls.rs`, `maxpack_logic::tls`). `SHA256SUMS` comes over the same HTTPS
   channel as the ELF, so the checksum stops a network attacker only if the console checks certificates.
   `net::https_get` loads 4 root CAs and sets `SERVER_VERIFY | CN_CHECK | NOT_AFTER_CHECK | KNOWN_CA_CHECK` on every
@@ -1229,8 +1265,10 @@ minute):
 - While an update runs, and for 90 s after its ELF was sent (`HOLD_MS`), the scan loop starts no pass
   (`update::holding`), so the new copy finds none to wait for. The new copy takes the port as any newer copy
   (`web::take_port`, above) and saves its own self copy; the hold runs out by itself if it never starts.
-- The page shows the offer above the library ("MaxPack <version> is available", Update and Later; Later hides it
-  until the page reloads). While it runs the notice says the ELF is downloaded and checked; the saved copy is not
+- The page shows the offer above the library ("There is a new version: MaxPack <version>", Update and Later; Later
+  hides it until the page reloads). Settings > System > Updates shows the running version, Check for updates, Go back
+  (when a previous version is kept) and Update from files. While it runs the notice says the ELF is downloaded and its
+  signature checked; the saved copy is not
   started from the console's browser meanwhile; once `/api/state` answers with another version the page reloads,
   and after 2 minutes without that it says the new version did not start. Each error code has its own text.
 - Releases carry `payloads.json` for ps5-payload-manager (`ps5/make-payloads-json.sh`, run by the release job and
