@@ -1,8 +1,13 @@
 //! Self-update of the payload (src/update.rs): the latest release of DeLFuS77/maxpack-ps5 on
-//! GitHub, looked at once per start, and, when the page asks, its `maxpack.elf`, checked against
-//! the release's `SHA256SUMS` before it goes to elfldr. Here: which release is offered and with
-//! which assets, what a failed look means, the checksum check, and the state that keeps scan passes
-//! and a second update off while one runs. Nothing here touches the network.
+//! GitHub, looked at once per start or when the page asks, and, when the page asks, its
+//! `maxpack.elf`, taken only once its author's signature is checked. The release's `SHA256SUMS` must
+//! be signed (`SHA256SUMS.minisig`, minisign, Ed25519 over its BLAKE2b-512) by one of the two release
+//! keys built in, with the trusted comment `MaxPack for the console X.Y.Z` naming the release's own
+//! version; only then is the ELF downloaded, and its SHA-256 must be the one the signed list gives.
+//! The PC (or the page, from a file) may push the same three files instead: checked the same way.
+//! Here: which release is offered and with which assets, what a failed look means, the signature
+//! and checksum checks, and the state that keeps scan passes and a second update off while one runs.
+//! Nothing here touches the network.
 
 /// The repository whose releases are looked at.
 pub const REPO: &str = "DeLFuS77/maxpack-ps5";
@@ -12,10 +17,25 @@ pub const LATEST_URL: &str = "https://api.github.com/repos/DeLFuS77/maxpack-ps5/
 /// The release assets: the payload, and the checksums the release job writes (`sha256sum`).
 pub const ELF_ASSET: &str = "maxpack.elf";
 pub const SUMS_ASSET: &str = "SHA256SUMS";
+/// The author's signature of SHA256SUMS (`minisign -S`, prehashed).
+pub const SIG_ASSET: &str = "SHA256SUMS.minisig";
+/// What the signature's trusted comment says before the version: `MaxPack for the console 1.7.0`.
+/// The PC's releases sign `MaxPack 1.7.0`, so a PC list is never taken here.
+pub const SIGNED_PREFIX: &str = "MaxPack for the console ";
+/// The public keys the releases are signed with (minisign, the second line of minisign.pub): the
+/// author's main key and a spare one kept apart, which signs if the first is lost. The same keys sign
+/// the PC's releases.
+pub const RELEASE_KEYS: [&str; 2] = [
+    "RWTyAEn0BgMwZEHfYfKbB2GIONHfe8HIu2rAcGUFe2fss7QzuqAIx0JO",
+    "RWSwZ/WBGJKQcKPQwd4YxKTuNHbKzkUcqCgpbTKm5MYhUqhdxbbv6UZj",
+];
 /// Read limits: the API answer, SHA256SUMS and the ELF.
 pub const LATEST_MAX: usize = 1 << 20;
 pub const SUMS_MAX: usize = 64 << 10;
+pub const SIG_MAX: usize = 4 << 10;
 pub const ELF_MAX: usize = 32 << 20;
+/// The most a push (`split_push`) may carry: the three files.
+pub const PUSH_MAX: usize = ELF_MAX + SUMS_MAX + SIG_MAX;
 /// The start-up look: at most this many tries, this far apart, and only after no answer or a server
 /// error (`look_failed`).
 pub const LOOK_TRIES: u32 = 3;
@@ -32,22 +52,23 @@ pub struct Asset {
     pub size: usize,
 }
 
-/// A newer release the page offers: its tag and both assets.
+/// A newer release the page offers: its tag and the three assets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
     pub version: String,
     pub elf: Asset,
     pub sums: Asset,
+    pub sig: Asset,
 }
 
 /// What the latest release is to the running copy.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Latest {
-    /// Newer, with both assets: offered.
+    /// Newer, with the three assets: offered (the signature is checked once downloaded).
     Newer(Offer),
     /// The running version or older (its tag): nothing offered.
     NotNewer(String),
-    /// Not offered, and why (for the log): no ELF or no SHA256SUMS, an asset elsewhere, a tag that is
+    /// Not offered, and why (for the log): no ELF, SHA256SUMS or signature, an asset elsewhere, a tag that is
     /// not `vX.Y.Z`, a draft or a pre-release, an answer that does not parse.
     Unusable(String),
 }
@@ -71,6 +92,12 @@ fn running_version(v: &str) -> Option<((u32, u32, u32), bool)> {
         }
         Some(_) => None,
     }
+}
+
+/// Whether release `new` (X.Y.Z) is newer than the running `cur`: a pre-release running is offered
+/// its own final version too.
+fn is_newer(new: (u32, u32, u32), (cur, pre): ((u32, u32, u32), bool)) -> bool {
+    new > cur || (new == cur && pre)
 }
 
 /// The asset `name` of release `tag` of `repo`: exactly one, at that repository's download URL for
@@ -104,16 +131,97 @@ pub fn latest(body: &[u8], running: &str) -> Latest {
     let (Some(new), Some((cur, pre))) = (plain_version(tag), running_version(running)) else {
         return Latest::Unusable(format!("{tag} or the running {running} is not X.Y.Z"));
     };
-    // a pre-release running is offered its own final version too
-    if new < cur || (new == cur && !pre) {
+    if !is_newer(new, (cur, pre)) {
         return Latest::NotNewer(tag.to_string());
     }
     let assets = j["assets"].as_array().map_or(&[][..], |a| a.as_slice());
-    let picked = pick(assets, REPO, tag, ELF_ASSET, ELF_MAX).and_then(|elf| Ok((elf, pick(assets, REPO, tag, SUMS_ASSET, SUMS_MAX)?)));
+    let picked = (|| {
+        let elf = pick(assets, REPO, tag, ELF_ASSET, ELF_MAX)?;
+        let sums = pick(assets, REPO, tag, SUMS_ASSET, SUMS_MAX)?;
+        let sig = pick(assets, REPO, tag, SIG_ASSET, SIG_MAX)?;
+        Ok::<_, String>(Offer { version: tag.to_string(), elf, sums, sig })
+    })();
     match picked {
-        Ok((elf, sums)) => Latest::Newer(Offer { version: tag.to_string(), elf, sums }),
+        Ok(o) => Latest::Newer(o),
         Err(why) => Latest::Unusable(why),
     }
+}
+
+/// The version (`X.Y.Z`) that `sig`, a `.minisig` of `sums`, names, once it is checked: made by one of
+/// `keys` (base64 minisign public keys; one that does not parse is skipped), prehashed (the legacy form
+/// is refused), both signatures valid, and the trusted comment exactly SIGNED_PREFIX and a final
+/// version. Err says why not; nothing in `sums` is trusted then.
+pub fn signed_version(sums: &[u8], sig: &[u8], keys: &[&str]) -> Result<String, String> {
+    use minisign_verify::{Error, PublicKey, Signature};
+    if sig.len() > SIG_MAX {
+        return Err(format!("{SIG_ASSET} is over {SIG_MAX} bytes"));
+    }
+    let text = std::str::from_utf8(sig).map_err(|_| format!("{SIG_ASSET} is not text"))?;
+    let sig = Signature::decode(text).map_err(|e| format!("{SIG_ASSET} is not a minisign signature: {e}"))?;
+    let mut checked = false;
+    for key in keys.iter().filter_map(|k| PublicKey::from_base64(k).ok()) {
+        match key.verify(sums, &sig, false) {
+            Ok(()) => {
+                checked = true;
+                break;
+            }
+            Err(Error::UnexpectedKeyId) => continue,
+            Err(Error::UnexpectedAlgorithm) => return Err(format!("{SIG_ASSET} is a legacy signature (not prehashed)")),
+            Err(e) => return Err(format!("{SIG_ASSET} does not match {SUMS_ASSET}: {e}")),
+        }
+    }
+    if !checked {
+        return Err(format!("{SIG_ASSET} is signed with a key that is not a release key"));
+    }
+    let comment = sig.trusted_comment();
+    let version = comment.strip_prefix(SIGNED_PREFIX).filter(|v| plain_version(v).is_some() && !v.starts_with('v'));
+    version.map(str::to_string).ok_or_else(|| format!("the signed list is of {comment:?}, not {SIGNED_PREFIX}X.Y.Z"))
+}
+
+/// `sums` is release `tag`'s (`v1.0.1` or `1.0.1`) signed list: `signed_version` names that version.
+pub fn check_list(sums: &[u8], sig: &[u8], tag: &str, keys: &[&str]) -> Result<(), String> {
+    let signed = signed_version(sums, sig, keys)?;
+    let want = tag.strip_prefix('v').unwrap_or(tag);
+    if signed != want {
+        return Err(format!("the signed list is of {SIGNED_PREFIX}{signed}, not of release {tag}"));
+    }
+    Ok(())
+}
+
+/// A pushed update (the PC's, or a file the page sends): the release tag (`v1.0.1`) it installs, once
+/// `sums` is signed as a release's list (`signed_version`), that version is newer than `running`, and
+/// `elf` is the maxpack.elf the list gives. The same checks as a download; the PC is not trusted.
+pub fn check_pushed(elf: &[u8], sums: &[u8], sig: &[u8], running: &str, keys: &[&str]) -> Result<String, Fail> {
+    let version = signed_version(sums, sig, keys).map_err(Fail::Signature)?;
+    let tag = format!("v{version}");
+    match (plain_version(&version), running_version(running)) {
+        (Some(new), Some(cur)) if is_newer(new, cur) => {}
+        _ => return Err(Fail::NotNewer(tag)),
+    }
+    if elf.is_empty() || elf.len() > ELF_MAX {
+        return Err(Fail::Verify(format!("{} bytes, not 1..={ELF_MAX}", elf.len())));
+    }
+    verify_asset(elf, ELF_ASSET, elf.len(), sums).map_err(Fail::Verify)?;
+    Ok(tag)
+}
+
+/// A push's body: SHA256SUMS, then SHA256SUMS.minisig, then maxpack.elf, their first two lengths in the
+/// query (`sums=<n>&sig=<m>`). Err: a length missing, not a number, zero, over its limit or past the body.
+pub fn split_push<'a>(query: &str, body: &'a [u8]) -> Result<(&'a [u8], &'a [u8], &'a [u8]), String> {
+    let num = |name: &str, max: usize| {
+        let v = query.split('&').find_map(|kv| kv.strip_prefix(name).and_then(|r| r.strip_prefix('=')));
+        match v.filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())).and_then(|v| v.parse::<usize>().ok()) {
+            Some(n) if (1..=max).contains(&n) => Ok(n),
+            _ => Err(format!("{name}: expected 1..={max}")),
+        }
+    };
+    let (n, m) = (num("sums", SUMS_MAX)?, num("sig", SIG_MAX)?);
+    if n + m >= body.len() {
+        return Err(format!("{} bytes do not hold {n} + {m} and an ELF", body.len()));
+    }
+    let (sums, rest) = body.split_at(n);
+    let (sig, elf) = rest.split_at(m);
+    Ok((sums, sig, elf))
 }
 
 /// What a failed look at LATEST_URL means; `status` is the HTTP status, None when no answer came.
@@ -220,8 +328,14 @@ pub enum Fail {
     Download(String),
     /// The ELF is not the release's: size, magic or SHA-256.
     Verify(String),
-    /// Sending it to elfldr failed.
+    /// Sending it to elfldr failed (the verified file is saved: the tile starts it).
     Send(String),
+    /// SHA256SUMS is not signed by a release key, or the signature names another version.
+    Signature(String),
+    /// A pushed update that is not newer than the running copy (its tag).
+    NotNewer(String),
+    /// Going back: no previous version is kept.
+    NoPrevious,
 }
 
 impl Fail {
@@ -231,7 +345,9 @@ impl Fail {
             Fail::TlsUnchecked => 409,
             Fail::GameRunning | Fail::UpdateRunning | Fail::ScanRunning | Fail::InstallRunning => 409,
             Fail::NoElfldr(_) => 503,
-            Fail::Download(_) | Fail::Verify(_) | Fail::Send(_) => 502,
+            Fail::Download(_) | Fail::Verify(_) | Fail::Send(_) | Fail::Signature(_) => 502,
+            Fail::NotNewer(_) => 409,
+            Fail::NoPrevious => 404,
         }
     }
 
@@ -248,6 +364,9 @@ impl Fail {
             Fail::Download(_) => "download",
             Fail::Verify(_) => "checksum",
             Fail::Send(_) => "send",
+            Fail::Signature(_) => "signature",
+            Fail::NotNewer(_) => "not_newer",
+            Fail::NoPrevious => "no_previous",
         }
     }
 
@@ -263,7 +382,10 @@ impl Fail {
             Fail::NoElfldr(e) => format!("elfldr does not answer: {e}"),
             Fail::Download(e) => format!("download failed: {e}"),
             Fail::Verify(e) => format!("not the released {ELF_ASSET}, not sent: {e}"),
-            Fail::Send(e) => format!("sending it to elfldr failed: {e}"),
+            Fail::Send(e) => format!("sending it to elfldr failed (it is saved; MaxPack's icon starts it): {e}"),
+            Fail::Signature(e) => format!("not signed by the author, nothing installed: {e}"),
+            Fail::NotNewer(v) => format!("{v} is not newer than the running copy"),
+            Fail::NoPrevious => "no previous version is kept".into(),
         }
     }
 }
@@ -312,6 +434,13 @@ impl Updater {
     pub fn begin(&mut self, version: &str, tls_passed: bool, game_running: bool, now_ms: u64) -> Result<Offer, Fail> {
         let offer = self.offer.as_ref().filter(|o| o.version == version).ok_or(Fail::NotOffered)?.clone();
         tls_gate(tls_passed)?;
+        self.begin_local(game_running, now_ms)?;
+        Ok(offer)
+    }
+
+    /// Starts an update that downloads nothing (a push, or going back to the previous version): no
+    /// game running and no other update.
+    pub fn begin_local(&mut self, game_running: bool, now_ms: u64) -> Result<(), Fail> {
         if game_running {
             return Err(Fail::GameRunning);
         }
@@ -319,7 +448,7 @@ impl Updater {
             return Err(Fail::UpdateRunning);
         }
         self.updating = true;
-        Ok(offer)
+        Ok(())
     }
 
     /// The update ended; `sent`: its ELF went to elfldr (then HOLD_MS of hold).
@@ -349,7 +478,12 @@ mod tests {
     }
 
     fn both(tag: &str) -> Vec<u8> {
-        release(tag, vec![asset(tag, "maxpack.elf", 3_456_789), asset(tag, "SHA256SUMS", 78), asset(tag, "payloads.json", 600)])
+        release(tag, vec![
+            asset(tag, "maxpack.elf", 3_456_789),
+            asset(tag, "SHA256SUMS", 78),
+            asset(tag, "SHA256SUMS.minisig", 330),
+            asset(tag, "payloads.json", 600),
+        ])
     }
 
     fn offer() -> Offer {
@@ -358,6 +492,7 @@ mod tests {
             version: "v1.0.1".into(),
             elf: Asset { url: format!("{dl}maxpack.elf"), size: ELF.len() },
             sums: Asset { url: format!("{dl}SHA256SUMS"), size: 78 },
+            sig: Asset { url: format!("{dl}SHA256SUMS.minisig"), size: 330 },
         }
     }
 
@@ -372,6 +507,7 @@ mod tests {
             version: "v1.0.1".into(),
             elf: Asset { url: format!("{dl}maxpack.elf"), size: 3_456_789 },
             sums: Asset { url: format!("{dl}SHA256SUMS"), size: 78 },
+            sig: Asset { url: format!("{dl}SHA256SUMS.minisig"), size: 330 },
         }));
         assert!(matches!(latest(&both("v2.0.0"), "1.9.9"), Latest::Newer(o) if o.version == "v2.0.0"));
         // Numbers, not text: 1.10.0 is newer than 1.9.0.
@@ -390,6 +526,13 @@ mod tests {
         // No SHA256SUMS: the ELF could not be checked.
         assert!(unusable(release("v1.0.1", vec![asset("v1.0.1", "maxpack.elf", 100)])));
         assert!(unusable(release("v1.0.1", vec![asset("v1.0.1", "SHA256SUMS", 78)])));
+        // No signature: an unsigned list (every release up to 1.6.0) is never offered.
+        assert!(unusable(release("v1.0.1", vec![asset("v1.0.1", "maxpack.elf", 100), asset("v1.0.1", "SHA256SUMS", 78)])));
+        assert!(unusable(release("v1.0.1", vec![
+            asset("v1.0.1", "maxpack.elf", 100),
+            asset("v1.0.1", "SHA256SUMS", 78),
+            asset("v1.0.1", "SHA256SUMS.minisig", SIG_MAX + 1),
+        ])));
         // An asset whose URL is not this repository's download of this tag.
         let mut moved = asset("v1.0.1", "maxpack.elf", 100);
         moved["browser_download_url"] = json!("https://example.com/maxpack.elf");
@@ -498,6 +641,9 @@ mod tests {
             (Fail::Download("HTTP status 404".into()), 502, "download"),
             (Fail::Verify("SHA-256".into()), 502, "checksum"),
             (Fail::Send("broken pipe".into()), 502, "send"),
+            (Fail::Signature("signed with another key".into()), 502, "signature"),
+            (Fail::NotNewer("v1.0.0".into()), 409, "not_newer"),
+            (Fail::NoPrevious, 404, "no_previous"),
         ];
         for (f, status, code) in all {
             assert_eq!((f.status(), f.code()), (status, code), "{f:?}");
@@ -536,5 +682,134 @@ mod tests {
         assert_eq!(u.begin("v1.0.1", true, false, 4000 + HOLD_MS - 1), Err(Fail::UpdateRunning));
         assert!(!u.holding(4000 + HOLD_MS));
         assert_eq!(u.begin("v1.0.1", true, false, 4000 + HOLD_MS), Ok(offer()));
+    }
+
+    // Signatures made by an independent signer (Go's crypto/ed25519 and the PC's BLAKE2b, as `minisign -S`
+    // writes them) with throwaway keys whose seeds are 32 bytes of 0x01 (A), 0x41 (B) and 0x81 (C).
+    const KEY_A: &str = "RWQBAgMEBQYHCIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c";
+    const KEY_B: &str = "RWRBQkNERUZHSNuZX+JRadFByrm7upK6oB+fLh7OffTLKsBRkPN/zB+d";
+    const KEY_C: &str = "RWSBgoOEhYaHiJPbny7g9+OelC+1lEEZC/ILnEPPzIoFGhUkmc85K3o3";
+    const SUMS: &str = "041090824e718959e8a27a8e9dc12db2dbc8f77fcf6d738521edf73b8a1a8532  maxpack.elf\n";
+    const SIG_A: &str = "untrusted comment: signature from minisign secret key\nRUQBAgMEBQYHCBmeou5nsCSeDGDSqgGbRRCS0xbBLpoEYWFOfbuFXM8wKb8D1LUFR/mHt3jgqJmbngYOdBxenVQ7ycb/oXcpSAk=\ntrusted comment: MaxPack for the console 1.0.1\nXyBZx0ipWCxhcZr+EZYdOUWsrDwfwAEx5S5LOyqGbIbM9/swKcypljiFp+KPOmKBRrSAw+WHrrYL2fo2r9KzCA==\n";
+    const SIG_B: &str = "untrusted comment: signature from minisign secret key\nRURBQkNERUZHSLKt4Mb27eo98qlJTceYSYwOG4fMYuHvfbw2t5ocbHwpq1BOgJss3mhDFPzJiFlb7YpeTqcuCWMZ88KZkLKKSQg=\ntrusted comment: MaxPack for the console 1.0.1\nb/KuLPKw+CT3Dn2D+3PT+Sp1UYykZXNpbbDJzoy5tDdkdCHcrwl3h+DxyzI4RrIflNkKSfEuodD6azKAS17YBQ==\n";
+    const SIG_C: &str = "untrusted comment: signature from minisign secret key\nRUSBgoOEhYaHiPAU+YRez4XlD6JB6MIMDEo3UmIMqrdH1nVAY02AhzeqWo942LrlYG1fy+CMeErrDUWU2Ldoih0auRhZjP4kuwg=\ntrusted comment: MaxPack for the console 1.0.1\nrbsrS97k/Ib9o4XD4oP0PrmojLNCDPOfXcbgwRovOYX7R4DlUGRIVJyTJoxQxgVg8OMy9Sz2s6zv7i7Z8o50CA==\n";
+    const SIG_A_OLDVER: &str = "untrusted comment: signature from minisign secret key\nRUQBAgMEBQYHCBmeou5nsCSeDGDSqgGbRRCS0xbBLpoEYWFOfbuFXM8wKb8D1LUFR/mHt3jgqJmbngYOdBxenVQ7ycb/oXcpSAk=\ntrusted comment: MaxPack for the console 1.0.0\nTDUnI6Kp3qvVRk/InV4ubCrCJBcZFTZIhOJGfBKacfsBcX66jsq0Bc4GKgCG+5U2Y5qYYBGwZmpmnEdOhiayCg==\n";
+    const SIG_A_PC: &str = "untrusted comment: signature from minisign secret key\nRUQBAgMEBQYHCBmeou5nsCSeDGDSqgGbRRCS0xbBLpoEYWFOfbuFXM8wKb8D1LUFR/mHt3jgqJmbngYOdBxenVQ7ycb/oXcpSAk=\ntrusted comment: MaxPack 1.0.1\nPaZS0DSBYTpQfQX7J9jKAPTNK0Bw9Fq55YVJI2VVwzNuAzonEhec9++YneGdBqlqqV6dvnmhLGPMjpqA2ZvfDQ==\n";
+    const SIG_A_LEGACY: &str = "untrusted comment: signature from minisign secret key\nRWQBAgMEBQYHCK1sKkPJcYvfU+V4f7zNYqUZSGrHYa9i23nmNKXHkypqHUCeB5RxIzwSsG0PsDk0xOXtr3ydkppPNW3mWx8Z4g8=\ntrusted comment: MaxPack for the console 1.0.1\n9fuyy7tdxSpOL5L/Yenadtnfn2AqSc23NRPzyHcr1NMRWlb5jfECEiYWYWkeSmpGR5SFHn3lLLsZpM1qCeSWCQ==\n";
+    const SIG_A_BETA: &str = "untrusted comment: signature from minisign secret key\nRUQBAgMEBQYHCBmeou5nsCSeDGDSqgGbRRCS0xbBLpoEYWFOfbuFXM8wKb8D1LUFR/mHt3jgqJmbngYOdBxenVQ7ycb/oXcpSAk=\ntrusted comment: MaxPack for the console 1.0.1-beta.1\nOzbch7ixh8UqA9Wg01SG+QGcSIzGA7BC/y6aN6GztFOLNgOtRmhskpCDgdvzBuafISJPhdB03gn+lApmMiPrCQ==\n";
+
+    #[test]
+    fn the_stand_in_sums_list_its_elf() {
+        assert_eq!(SUMS.as_bytes(), sums_for(ELF).as_slice());
+    }
+
+    #[test]
+    fn a_list_signed_by_either_release_key_names_its_version() {
+        let keys = [KEY_A, KEY_B];
+        assert_eq!(signed_version(SUMS.as_bytes(), SIG_A.as_bytes(), &keys), Ok("1.0.1".into()));
+        // The spare key signs too.
+        assert_eq!(signed_version(SUMS.as_bytes(), SIG_B.as_bytes(), &keys), Ok("1.0.1".into()));
+        assert_eq!(signed_version(SUMS.as_bytes(), SIG_B.as_bytes(), &[KEY_B]), Ok("1.0.1".into()));
+        // CRLF, as a download through Windows may turn it.
+        assert_eq!(signed_version(SUMS.as_bytes(), SIG_A.replace('\n', "\r\n").as_bytes(), &keys), Ok("1.0.1".into()));
+        assert_eq!(check_list(SUMS.as_bytes(), SIG_A.as_bytes(), "v1.0.1", &keys), Ok(()));
+    }
+
+    #[test]
+    fn a_list_not_signed_by_a_release_key_is_refused() {
+        let keys = [KEY_A, KEY_B];
+        let refused = |sums: &[u8], sig: &str| signed_version(sums, sig.as_bytes(), &keys).is_err();
+        // Another key.
+        assert!(refused(SUMS.as_bytes(), SIG_C));
+        assert!(signed_version(SUMS.as_bytes(), SIG_A.as_bytes(), &[KEY_C]).is_err());
+        // No keys at all: nothing is ever taken.
+        assert!(signed_version(SUMS.as_bytes(), SIG_A.as_bytes(), &[]).is_err());
+        // The list changed by one byte (another SHA-256).
+        let mut sums = SUMS.as_bytes().to_vec();
+        sums[0] = b'1';
+        assert!(refused(&sums, SIG_A));
+        // The trusted comment changed after signing (the global signature no longer matches).
+        assert!(refused(SUMS.as_bytes(), &SIG_A.replace("console 1.0.1", "console 9.0.1")));
+        // Legacy signatures (no BLAKE2b prehash) are not taken: the release tool signs prehashed.
+        assert!(refused(SUMS.as_bytes(), SIG_A_LEGACY));
+        // A PC release's comment, a pre-release's, and what is not a signature.
+        assert!(refused(SUMS.as_bytes(), SIG_A_PC));
+        assert!(refused(SUMS.as_bytes(), SIG_A_BETA));
+        assert!(refused(SUMS.as_bytes(), ""));
+        assert!(refused(SUMS.as_bytes(), "not a signature\n"));
+        assert!(signed_version(SUMS.as_bytes(), b"\xff\xfe", &keys).is_err());
+        // A key that is not a key is skipped, not taken.
+        assert_eq!(signed_version(SUMS.as_bytes(), SIG_A.as_bytes(), &["nonsense", KEY_A]), Ok("1.0.1".into()));
+        assert!(signed_version(SUMS.as_bytes(), SIG_A.as_bytes(), &["nonsense"]).is_err());
+    }
+
+    #[test]
+    fn a_signed_list_of_another_version_is_refused() {
+        let keys = [KEY_A, KEY_B];
+        // An older release's signed list put under a newer tag.
+        assert!(check_list(SUMS.as_bytes(), SIG_A_OLDVER.as_bytes(), "v1.0.1", &keys).unwrap_err().contains("1.0.0"));
+        assert!(check_list(SUMS.as_bytes(), SIG_A.as_bytes(), "v1.0.2", &keys).is_err());
+        assert!(check_list(SUMS.as_bytes(), SIG_A.as_bytes(), "1.0.1", &keys).is_ok());
+    }
+
+    #[test]
+    fn the_release_keys_are_the_authors_two() {
+        assert_eq!(RELEASE_KEYS.len(), 2);
+        for k in RELEASE_KEYS {
+            assert!(minisign_verify::PublicKey::from_base64(k).is_ok(), "{k}");
+        }
+        // Neither throwaway test key is one of them.
+        assert!(!RELEASE_KEYS.contains(&KEY_A) && !RELEASE_KEYS.contains(&KEY_B));
+    }
+
+    #[test]
+    fn a_pushed_update_is_checked_as_a_downloaded_one() {
+        let keys = [KEY_A, KEY_B];
+        let sums = SUMS.as_bytes();
+        assert_eq!(check_pushed(ELF, sums, SIG_A.as_bytes(), "1.0.0", &keys), Ok("v1.0.1".into()));
+        // A pre-release running is given its final version.
+        assert_eq!(check_pushed(ELF, sums, SIG_A.as_bytes(), "1.0.1-beta.2", &keys), Ok("v1.0.1".into()));
+        // The same version or an older one: not newer.
+        assert_eq!(check_pushed(ELF, sums, SIG_A.as_bytes(), "1.0.1", &keys), Err(Fail::NotNewer("v1.0.1".into())));
+        assert_eq!(check_pushed(ELF, sums, SIG_A.as_bytes(), "1.2.0", &keys), Err(Fail::NotNewer("v1.0.1".into())));
+        // Not signed by a release key.
+        assert!(matches!(check_pushed(ELF, sums, SIG_C.as_bytes(), "1.0.0", &keys), Err(Fail::Signature(_))));
+        assert!(matches!(check_pushed(ELF, sums, b"", "1.0.0", &keys), Err(Fail::Signature(_))));
+        // Signed, but the ELF is not the one listed: one byte changed, cut short, or empty.
+        let mut changed = ELF.to_vec();
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(matches!(check_pushed(&changed, sums, SIG_A.as_bytes(), "1.0.0", &keys), Err(Fail::Verify(_))));
+        assert!(matches!(check_pushed(&ELF[..10], sums, SIG_A.as_bytes(), "1.0.0", &keys), Err(Fail::Verify(_))));
+        assert!(matches!(check_pushed(b"", sums, SIG_A.as_bytes(), "1.0.0", &keys), Err(Fail::Verify(_))));
+    }
+
+    #[test]
+    fn a_push_waits_for_no_game_and_no_other_update() {
+        let mut u = Updater::new();
+        assert_eq!(u.begin_local(true, 1000), Err(Fail::GameRunning));
+        assert!(!u.holding(1000));
+        assert_eq!(u.begin_local(false, 1000), Ok(()));
+        assert!(u.holding(1000));
+        assert_eq!(u.begin_local(false, 1001), Err(Fail::UpdateRunning));
+        assert_eq!(u.begin("v1.0.1", true, false, 1001), Err(Fail::NotOffered));
+        u.set_offer(Some(offer()));
+        assert_eq!(u.begin("v1.0.1", true, false, 1001), Err(Fail::UpdateRunning));
+        u.end(true, 2000);
+        assert_eq!(u.begin_local(false, 2000 + HOLD_MS - 1), Err(Fail::UpdateRunning));
+        assert_eq!(u.begin_local(false, 2000 + HOLD_MS), Ok(()));
+    }
+
+    #[test]
+    fn a_push_body_is_split_by_its_lengths() {
+        let body = [SUMS.as_bytes(), SIG_A.as_bytes(), ELF].concat();
+        let q = format!("sums={}&sig={}", SUMS.len(), SIG_A.len());
+        assert_eq!(split_push(&q, &body), Ok((SUMS.as_bytes(), SIG_A.as_bytes(), ELF)));
+        for bad in ["", "sums=1", "sig=1", "sums=x&sig=1", "sums=999999&sig=1", "sums=0&sig=1", &format!("sums={}&sig={}", SUMS.len(), body.len())] {
+            assert!(split_push(bad, &body).is_err(), "{bad:?}");
+        }
+        // Over the limits.
+        assert!(split_push(&format!("sums={}&sig=1", SUMS_MAX + 1), &body).is_err());
+        assert!(split_push(&format!("sums=1&sig={}", SIG_MAX + 1), &body).is_err());
+        assert!(PUSH_MAX >= ELF_MAX + SUMS_MAX + SIG_MAX);
     }
 }
