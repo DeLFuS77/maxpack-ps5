@@ -9,7 +9,7 @@ Not tried on a console yet.
 
 ### Added
 
-- **Check for updates, go back, and update with no internet.** Settings > System > Updates shows the version the console runs and a Check for updates button (MaxPack still looks once at start). When an update is installed, the version it replaces is kept, and **Go back to the previous version** puts it back. A console with no internet can be updated from the three files of a release (`maxpack.elf`, `SHA256SUMS` and `SHA256SUMS.minisig`) picked on a computer that opens the console's page, or pushed by MaxPack for the PC; the console checks them itself, as it checks a download.
+- **Check for updates, go back, and update with no internet.** Settings > System > Updates shows the version the console runs and a Check for updates button (MaxPack still looks once at start). When an update is installed, the version it replaces is kept, and **Go back to the previous version** puts it back. A console with no internet can be updated from the three files of a release (`maxpack.elf`, `SHA256SUMS` and `SHA256SUMS.minisig`) picked on a computer that opens the console's page, or pushed by MaxPack for the PC (Console > Update MaxPack for the console); the console checks them itself, as it checks a download.
 
 ### Changed
 

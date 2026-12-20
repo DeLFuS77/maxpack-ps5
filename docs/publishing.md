@@ -48,15 +48,22 @@ one's README and Corresponding Source links point at the others.
 1. Push the tag `v1.0.0`. CI builds the payload and the release job creates a **draft** release with
    `maxpack.elf`, `SHA256SUMS` and `payloads.json`.
 2. **Sign `SHA256SUMS`** on your own computer, with the release key (the same one that signs the PC's releases,
-   kept as its key ID and Ed25519 seed), and add the signature to the draft. The signature is made as minisign
-   makes it (`ED`, prehashed) over the draft's `SHA256SUMS`, after checking that it lists the draft's `maxpack.elf`,
-   with the trusted comment exactly `MaxPack for the console` and the version: `MaxPack for the console 1.0.0`.
-   The PC's `tools/releasesign` makes such signatures but, as it is today, signs only the PC's releases with the
-   comment `MaxPack X.Y.Z`; it needs a mode for this repository (its draft also carries `payloads.json`, which
-   `SHA256SUMS` does not list) before the first signed console release. Check the signature with either public key:
+   kept as its key ID and Ed25519 seed), with the PC repository's `tools/releasesign` in its console mode. From the
+   `gui` folder of DeLFuS77/maxpack, with `gh` signed in, giving the folder of this repository where the tag was made:
+
+   ```
+   go run ./tools/releasesign -console -dir C:\path\to\maxpack-ps5 1.0.0
+   ```
+
+   It checks that the tag here and on GitHub point to the same commit, downloads the draft and checks each file
+   against `SHA256SUMS` (`payloads.json`, which the list does not name, must name the SHA-256 of the listed
+   `maxpack.elf`), checks the attestation of `maxpack.elf` by this repository's `.github/workflows/build.yml`, asks
+   for the private key (never shown, written nor kept), signs as minisign does (`ED`, prehashed) with the trusted
+   comment exactly `MaxPack for the console 1.0.0`, checks the signature with the release keys, and uploads
+   `SHA256SUMS.minisig` to the draft (`-publish` also publishes it). Anyone can check it with either public key:
    `minisign -Vm SHA256SUMS -P <key>` prints `Trusted comment: MaxPack for the console 1.0.0`.
 
-   Upload `SHA256SUMS.minisig` to the draft. The console takes a release only when that signature is
+   The signature is in the draft then. The console takes a release only when that signature is
    one of the two release keys' (`maxpack_logic::update::RELEASE_KEYS`) and its comment names that release's version;
    a release without it is offered to no console that checks signatures (every version after 1.6.0-beta.1; older consoles, which check only `SHA256SUMS`, still
    take it). Do this before publishing: with immutable releases (step 0) a published release takes no new asset. CI
