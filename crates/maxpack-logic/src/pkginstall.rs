@@ -63,9 +63,21 @@ pub struct Sample {
     pub state: String,
     pub done: u64,
     pub total: u64,
-    /// The percent of the local copy.
+    /// The installer's own percent of the local copy, as it says it (for a local install it may stay 0).
     pub copy: i32,
+    pub copy_only: bool,
     pub code: i32,
+}
+
+impl Sample {
+    /// Every byte the installer was told about is done (a local install's `done` and `total` end equal).
+    pub fn all_bytes(&self) -> bool {
+        self.total > 0 && self.done >= self.total
+    }
+    /// The local copy is whole by what the installer says: its flag or its percent, or every byte done.
+    pub fn copied(&self) -> bool {
+        self.copy_only || self.copy >= 100 || self.all_bytes()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,12 +91,21 @@ pub enum Verdict {
 
 /// How long a task may stay unlisted at the start before it counts as one that never began.
 pub const NONE_MS: u64 = 60_000;
+/// Polls in a row (one a second) in which every byte is done and nothing else changes, after which the install counts as
+/// over even if the installer never says "completed" (seen on a console: a game installed and playable, every byte done,
+/// the status staying as it was for minutes). It is a weaker ending than "completed": the package is kept.
+pub const SETTLED_POLLS: u32 = 15;
 
 /// What a sample means. `seen`: this package has been listed as working before; `waited_ms`: since it was accepted.
 /// An update's task may vanish ("none") once it ends, so after it was seen it counts as done (the caller checks the
 /// package is on the console); a game's or a DLC's not. An error code fails it; the installer's task is never cancelled
 /// from here (cancelling a local update can delete the game under it).
 pub fn judge(s: &Sample, seen: bool, waited_ms: u64) -> Verdict {
+    judge_settled(s, seen, waited_ms, 0)
+}
+
+/// `judge` with `settled`: the polls in a row with every byte done and nothing changed (SETTLED_POLLS ends it).
+pub fn judge_settled(s: &Sample, seen: bool, waited_ms: u64, settled: u32) -> Verdict {
     if s.code != 0 || s.state == "error" {
         return Verdict::Failed(format!("the installer's error {:#x}", s.code as u32));
     }
@@ -95,8 +116,9 @@ pub fn judge(s: &Sample, seen: bool, waited_ms: u64) -> Verdict {
             _ => Verdict::Waiting,
         },
         _ => match s.state.as_str() {
-            "completed" if s.copy >= 100 => Verdict::Done,
-            "playable" if s.copy >= 100 && s.total > 0 && s.done >= s.total => Verdict::Done,
+            "completed" if s.copied() => Verdict::Done,
+            "playable" if s.copied() && s.all_bytes() => Verdict::Done,
+            _ if s.kind == 0 && s.all_bytes() && settled >= SETTLED_POLLS && !matches!(s.state.as_str(), "none" | "") => Verdict::Done,
             "none" | "" if seen && s.kind == 2 => Verdict::Done,
             "none" | "" if waited_ms > NONE_MS => Verdict::Failed("the installer never listed it".into()),
             "none" | "" => Verdict::Waiting,
@@ -116,7 +138,7 @@ mod tests {
     use super::*;
 
     fn s(kind: i32, state: &str, done: u64, total: u64, copy: i32, code: i32) -> Sample {
-        Sample { kind, state: state.into(), done, total, copy, code }
+        Sample { kind, state: state.into(), done, total, copy, copy_only: false, code }
     }
 
     #[test]
@@ -135,15 +157,15 @@ mod tests {
         assert_eq!(judge(&s(0, "none", 0, 0, 0, 0), false, 1000), Verdict::Waiting);
         assert!(matches!(judge(&s(0, "none", 0, 0, 0, 0), false, NONE_MS + 1), Verdict::Failed(_)));
         assert_eq!(judge(&s(0, "downloading", 10, 100, 5, 0), false, 1000), Verdict::Working);
-        // completed, but its local copy is not whole yet
-        assert_eq!(judge(&s(0, "completed", 100, 100, 50, 0), true, 1000), Verdict::Working);
+        // completed, but not every byte is done and the copy is not whole yet
+        assert_eq!(judge(&s(0, "completed", 50, 100, 50, 0), true, 1000), Verdict::Working);
     }
 
     #[test]
     fn done_and_failed() {
         assert_eq!(judge(&s(0, "completed", 100, 100, 100, 0), true, 1000), Verdict::Done);
         assert_eq!(judge(&s(0, "playable", 100, 100, 100, 0), true, 1000), Verdict::Done);
-        assert_eq!(judge(&s(0, "playable", 50, 100, 100, 0), true, 1000), Verdict::Working);
+        assert_eq!(judge(&s(0, "playable", 50, 100, 0, 0), true, 1000), Verdict::Working);
         assert_eq!(judge(&s(0, "none", 0, 0, 0, 0), true, 1000), Verdict::Waiting);
         // an update's task goes once it ends
         assert_eq!(judge(&s(2, "none", 0, 0, 0, 0), true, 1000), Verdict::Done);
@@ -153,6 +175,24 @@ mod tests {
         assert!(matches!(judge(&s(1, "pending", 0, 0, 0, 0), false, 2 * NONE_MS + 1), Verdict::Failed(_)));
         assert!(matches!(judge(&s(0, "downloading", 1, 100, 0, 0x80990001u32 as i32), true, 1), Verdict::Failed(m) if m.contains("0x80990001")));
         assert!(matches!(judge(&s(0, "error", 1, 100, 0, 0), true, 1), Verdict::Failed(_)));
+    }
+
+    // What a console did (PPSA25907, FW 13.60): every byte done, the installer's own copy percent left at 0.
+    #[test]
+    fn a_local_install_whose_copy_percent_stays_zero() {
+        assert_eq!(judge(&s(0, "completed", 7190478848, 7190478848, 0, 0), true, 1000), Verdict::Done);
+        assert_eq!(judge(&s(0, "playable", 7190478848, 7190478848, 0, 0), true, 1000), Verdict::Done);
+        let mut copy_only = s(0, "completed", 0, 0, 0, 0);
+        copy_only.copy_only = true;
+        assert_eq!(judge(&copy_only, true, 1000), Verdict::Done);
+        // a state this code does not know, every byte done: it counts only once it has stayed so SETTLED_POLLS polls
+        let unknown = s(0, "installing", 100, 100, 0, 0);
+        assert_eq!(judge_settled(&unknown, true, 1000, SETTLED_POLLS - 1), Verdict::Working);
+        assert_eq!(judge_settled(&unknown, true, 1000, SETTLED_POLLS), Verdict::Done);
+        // never while bytes are missing, never for an error, never for an update or DLC by this rule
+        assert_eq!(judge_settled(&s(0, "installing", 99, 100, 0, 0), true, 1000, 99), Verdict::Working);
+        assert!(matches!(judge_settled(&s(0, "installing", 100, 100, 0, 5), true, 1000, 99), Verdict::Failed(_)));
+        assert_eq!(judge_settled(&s(2, "installing", 100, 100, 0, 0), true, 1000, 99), Verdict::Working);
     }
 
     #[test]

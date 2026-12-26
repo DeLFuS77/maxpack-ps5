@@ -122,13 +122,15 @@ int mp_pkg_begin(const char *path, const char *title, char *content_id, int *typ
 
 /* How the install of `content_id` of `type` is going: 0 with `state` (text of up to 15 characters: the installer's own
  * word, "pending" for a DLC the system does not list yet, "installed" for a DLC that is), `done` and `total` bytes,
- * `copy` percent of the local copy, `code` the installer's error code (0: none); else -1 when the call is not found, or
+ * `copy` the installer's own local copy percent (as it says it, which may stay 0), `copy_only` its flag, `code` the installer's error code (0: none); else -1 when the call is not found, or
  * the system's code. */
-int mp_pkg_status(const char *content_id, int type, char *state, uint64_t *done, uint64_t *total, int *copy, int *code) {
+int mp_pkg_status(const char *content_id, int type, char *state, uint64_t *done, uint64_t *total, int *copy, int *code,
+                  int *copy_only) {
     memset(state, 0, 16);
     *done = *total = 0;
     *copy = 0;
     *code = 0;
+    *copy_only = 0;
     pid_t pid = getpid();
     if (type == 1) {
         static addcont_fn add;
@@ -172,7 +174,9 @@ int mp_pkg_status(const char *content_id, int type, char *state, uint64_t *done,
     memcpy(state, st.status, 15);
     *done = st.downloaded;
     *total = st.total;
-    *copy = st.copy_only || st.local_copy_percent >= 100 ? 100 : st.local_copy_percent;
+    /* the raw fields: what a "whole" copy is is decided in maxpack_logic::pkginstall (the field may stay 0 for a local install) */
+    *copy = st.local_copy_percent;
+    *copy_only = st.copy_only;
     *code = st.error.code;
     return 0;
 }

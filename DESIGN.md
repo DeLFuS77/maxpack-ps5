@@ -2149,5 +2149,10 @@ an extra one, changes a `{placeholder}` or keeps the English text.
   `GetAddcontInstalledStatus` (DLC); credentials of authid `0x4800000000000006` for the call, put back after. Structure sizes are
   `_Static_assert`ed.
 - **Rules.** The scan loop's lock (`State::work`) is held for the whole run. A task is never cancelled. A package that fails
-  skips the later ones of its title. A package is done when its copy is whole and the installer says completed (an update's task may
-  vanish once it ends, which counts after it was seen working); stuck for 15 minutes is a failure.
+  skips the later ones of its title. A package is done when the installer says `completed` (or `playable` with every byte done) and its copy is whole
+  by its flag, its percent or every byte done (on a console the percent stayed 0 for a local install while every byte was done and
+  the game was installed); a game whose bytes are all done and nothing else changes for 15 polls also counts, but then its
+  package is kept. An update's task may vanish once it ends, which counts after it was seen working. Stuck for 15 minutes is a
+  failure. The log gets the installer's status text, bytes, percent, `copy_only` and error code each time they change. A package
+  the installer said completed is deleted from `pkg-install/` (the installer made its own copy); one that failed, or whose end was
+  only guessed, stays.

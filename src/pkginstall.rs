@@ -18,7 +18,8 @@ pub use maxpack_logic::pkginstall::FOLDER;
 
 extern "C" {
     fn mp_pkg_begin(path: *const c_char, title: *const c_char, content_id: *mut c_char, kind: *mut c_int) -> c_int;
-    fn mp_pkg_status(content_id: *const c_char, kind: c_int, state: *mut c_char, done: *mut u64, total: *mut u64, copy: *mut c_int, code: *mut c_int) -> c_int;
+    fn mp_pkg_status(content_id: *const c_char, kind: c_int, state: *mut c_char, done: *mut u64, total: *mut u64, copy: *mut c_int, code: *mut c_int,
+        copy_only: *mut c_int) -> c_int;
 }
 
 static STATE: OnceLock<Arc<State>> = OnceLock::new();
@@ -150,8 +151,22 @@ fn work(state: Arc<State>, folder: PathBuf, items: Vec<Item>) {
             continue;
         }
         set(i, |p| p.state = "installing");
-        match install_one(i, &folder.join(&item.name), &item.name) {
-            Ok(()) => set(i, |p| p.state = "done"),
+        let path = folder.join(&item.name);
+        match install_one(i, &path, &item.name) {
+            Ok(strong) => {
+                set(i, |p| p.state = "done");
+                // The installer made its own copy: what the PC sent is taken away to free the room, but only when the
+                // installer itself said it was completed. A package that failed, or whose end was only guessed from the bytes
+                // standing still, stays.
+                if strong {
+                    match std::fs::remove_file(&path) {
+                        Ok(()) => log!("pkg-install: {}: installed; deleted {}", item.name, path.display()),
+                        Err(e) => log!("pkg-install: {}: installed; could not delete {}: {e}", item.name, path.display()),
+                    }
+                } else {
+                    log!("pkg-install: {}: counted as installed without the installer saying completed; {} is kept", item.name, path.display());
+                }
+            }
             Err(why) => {
                 log!("pkg-install: {}: {why}", item.name);
                 set(i, |p| (p.state, p.error) = ("failed", Some(why)));
@@ -167,7 +182,8 @@ fn work(state: Arc<State>, folder: PathBuf, items: Vec<Item>) {
     log!("pkg-install: over");
 }
 
-fn install_one(i: usize, path: &std::path::Path, name: &str) -> Result<(), String> {
+/// Ok(true): the installer said it was completed; Ok(false): it counts as over by the bytes standing still.
+fn install_one(i: usize, path: &std::path::Path, name: &str) -> Result<bool, String> {
     let cpath = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "NUL in the path".to_string())?;
     let title = CString::new(name.trim_end_matches(".pkg")).map_err(|_| "NUL in the name".to_string())?;
     let mut cid = [0 as c_char; 48];
@@ -187,11 +203,13 @@ fn install_one(i: usize, path: &std::path::Path, name: &str) -> Result<(), Strin
     let mut last_change = Instant::now();
     let mut last = (String::new(), 0u64, 0i32);
     let mut seen = false;
+    let mut settled = 0u32;
+    let mut logged = None;
     loop {
         std::thread::sleep(POLL);
         let mut state = [0 as c_char; 16];
-        let (mut done, mut total, mut copy, mut code) = (0u64, 0u64, 0 as c_int, 0 as c_int);
-        let rc = unsafe { mp_pkg_status(ccid.as_ptr(), kind, state.as_mut_ptr(), &mut done, &mut total, &mut copy, &mut code) };
+        let (mut done, mut total, mut copy, mut code, mut copy_only) = (0u64, 0u64, 0 as c_int, 0 as c_int, 0 as c_int);
+        let rc = unsafe { mp_pkg_status(ccid.as_ptr(), kind, state.as_mut_ptr(), &mut done, &mut total, &mut copy, &mut code, &mut copy_only) };
         if rc == -1 {
             return Err("this firmware does not have the installer's status call (not found)".into());
         }
@@ -199,10 +217,25 @@ fn install_one(i: usize, path: &std::path::Path, name: &str) -> Result<(), Strin
             return Err(format!("the installer's status: {:#x}", rc as u32));
         }
         let text = unsafe { CStr::from_ptr(state.as_ptr()) }.to_string_lossy().into_owned();
-        let sample = Sample { kind, state: text.clone(), done, total, copy, code };
-        set(i, |p| (p.done, p.total, p.copy) = (done, total, copy));
-        match logic::judge(&sample, seen, begun.elapsed().as_millis() as u64) {
-            Verdict::Done => return Ok(()),
+        let sample = Sample { kind, state: text.clone(), done, total, copy, copy_only: copy_only != 0, code };
+        // What the installer says, each time it changes (to see how an install ends on a console): its status text, bytes,
+        // local copy percent, copy_only flag and error code.
+        let raw = (text.clone(), done, total, copy, copy_only, code);
+        if logged.as_ref() != Some(&raw) {
+            log!("pkg-install: {name}: status {text:?} done {done} of {total}, local_copy_percent {copy}, copy_only {copy_only}, error {code:#x}");
+            logged = Some(raw);
+        }
+        // Every byte done and nothing else changing: counted in whole polls.
+        settled = if sample.all_bytes() && last == (text.clone(), done, copy) { settled + 1 } else { 0 };
+        set(i, |p| (p.done, p.total, p.copy) = (done, total, if sample.copied() { 100 } else { copy }));
+        let strong = matches!(text.as_str(), "completed" | "playable");
+        match logic::judge_settled(&sample, seen, begun.elapsed().as_millis() as u64, settled) {
+            Verdict::Done => {
+                if !strong {
+                    log!("pkg-install: {name}: ends by its bytes standing still ({settled} polls), status {text:?}");
+                }
+                return Ok(strong);
+            }
             Verdict::Failed(why) => return Err(why),
             Verdict::Working => seen = true,
             Verdict::Waiting => {}
