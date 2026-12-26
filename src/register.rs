@@ -338,6 +338,16 @@ fn dlerror_str() -> String {
     }
 }
 
+/// The two service inits the installer's calls need, once per process (what resolve_symbol does before its first look).
+pub fn app_inst_ready() {
+    APP_INST_INIT.get_or_init(|| {
+        let rc = unsafe { sceUserServiceInitialize(ptr::null()) };
+        log!("sceUserServiceInitialize: {:#x}", rc as u32);
+        let rc = unsafe { sceAppInstUtilInitialize() };
+        log!("sceAppInstUtilInitialize: {:#x}", rc as u32);
+    });
+}
+
 fn resolve_symbol(nid: &[u8], name: &[u8], label: &str) -> Result<*mut c_void, String> {
     APP_INST_INIT.get_or_init(|| {
         let rc = unsafe { sceUserServiceInitialize(ptr::null()) };

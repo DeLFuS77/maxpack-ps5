@@ -21,6 +21,7 @@ mod jobs;
 mod launch;
 mod net;
 mod p5z;
+mod pkginstall;
 mod receive;
 mod saves;
 mod transfer;
@@ -1211,6 +1212,7 @@ fn main() {
     installer::start(state.clone(), BUNDLED_AMPR, BUNDLED_AMPR_VERSION);
     // The receive from the PC wakes the scan loop once a .p5z is in place.
     receive::init(state.clone());
+    pkginstall::init(state.clone());
     // Copies of a .p5z to another drive (src/copy.rs): what one cut short by a crash left goes now.
     copy::init(state.clone());
     saves::init(state.clone());

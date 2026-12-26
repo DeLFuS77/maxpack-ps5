@@ -661,6 +661,10 @@ fn receive_route(state: &State, head: &str, method: &str, path: &str, query: &st
         ("POST", "/api/receive/discard") => rx::discard(state, body),
         // The contract's v3.1: the PC stopped the send and kept what arrived (the receive pauses, reason left).
         ("POST", "/api/receive/leave") => rx::leave(query),
+        // The packages received (`<drive>/homebrew/pkg-install/`) installed one after another, in the order given, and how it goes.
+        ("POST", "/api/receive/install") => crate::pkginstall::start(state, body),
+        ("GET", "/api/receive/install") => crate::pkginstall::status(),
+        ("POST", "/api/receive/install/stop") => crate::pkginstall::stop(),
         _ => return reply(404, "application/json", serde_json::json!({"error": "not_found", "detail": "no such route"}).to_string()),
     };
     receive_reply(a)

@@ -260,13 +260,16 @@ pub enum RecvKind {
     Ffpkg,
     Ffpfs,
     Ffpfsc,
+    /// A PS5 package (`.pkg`) the console installs (src/pkginstall.rs): kept in `<drive>/homebrew/pkg-install/`, checked by
+    /// its whole-file SHA-256 like an image, and never read as a game.
+    Pkg,
 }
 
 impl RecvKind {
     /// The filesystem of an image kind; None for a `.p5z`.
     pub fn image(self) -> Option<crate::images::ImageFs> {
         match self {
-            RecvKind::P5z => None,
+            RecvKind::P5z | RecvKind::Pkg => None,
             RecvKind::Exfat => Some(crate::images::ImageFs::Exfat),
             RecvKind::Ffpkg => Some(crate::images::ImageFs::Ufs2),
             RecvKind::Ffpfs => Some(crate::images::ImageFs::Pfs),
@@ -279,6 +282,8 @@ impl RecvKind {
 pub fn kind_of(name: &str) -> Option<RecvKind> {
     if crate::p5z::is_p5z_name(name) {
         Some(RecvKind::P5z)
+    } else if name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".pkg") {
+        Some(RecvKind::Pkg)
     } else {
         match crate::images::ImageFs::of_name(name)? {
             crate::images::ImageFs::Exfat => Some(RecvKind::Exfat),
@@ -293,7 +298,7 @@ pub fn kind_of(name: &str) -> Option<RecvKind> {
 pub fn min_size(kind: RecvKind) -> u64 {
     match kind {
         RecvKind::P5z => MIN_SIZE,
-        RecvKind::Exfat | RecvKind::Ffpkg | RecvKind::Ffpfs | RecvKind::Ffpfsc => MIN_SIZE_EXFAT,
+        RecvKind::Exfat | RecvKind::Ffpkg | RecvKind::Ffpfs | RecvKind::Ffpfsc | RecvKind::Pkg => MIN_SIZE_EXFAT,
     }
 }
 
@@ -894,7 +899,7 @@ pub fn parse_finish(body: &[u8], kind: RecvKind) -> Result<Option<String>, Refus
         }
     };
     match (sha, kind) {
-        (None, RecvKind::Exfat | RecvKind::Ffpkg | RecvKind::Ffpfs | RecvKind::Ffpfsc) => Err(Refusal::BadSha256),
+        (None, RecvKind::Exfat | RecvKind::Ffpkg | RecvKind::Ffpfs | RecvKind::Ffpfsc | RecvKind::Pkg) => Err(Refusal::BadSha256),
         (sha, _) => Ok(sha),
     }
 }
@@ -1119,7 +1124,7 @@ mod tests {
     #[test]
     fn leftovers_are_partial_files_of_plain_names() {
         assert_eq!(leftover_name("Game [PPSA01234].p5z.maxpack-recv"), Some("Game [PPSA01234].p5z"));
-        for no in ["Game.p5z", "Game.maxpack-recv", ".p5z.maxpack-recv", "x.pkg.maxpack-recv", "a..b.p5z.maxpack-recv",
+        for no in ["Game.p5z", "Game.maxpack-recv", ".p5z.maxpack-recv", "x.txt.maxpack-recv", "a..b.p5z.maxpack-recv",
             "Game.p5z.maxpack-recv.tmp", "Game.p5z.MAXPACK-RECV", ""] {
             assert_eq!(leftover_name(no), None, "{no:?}");
         }
@@ -1234,7 +1239,7 @@ mod tests {
         let long_ok = format!("{}.p5z", "a".repeat(MAX_NAME - 4));
         assert!(valid_name(&long_ok));
         let too_long = format!("{}.p5z", "a".repeat(MAX_NAME - 3));
-        for bad in ["", ".p5z", "game.pkg", "game.p5z.txt", "game", "../game.p5z", "..\\game.p5z", "a/b.p5z", "a\\b.p5z",
+        for bad in ["", ".p5z", "game.txt", "game.p5z.txt", "game", "../game.p5z", "..\\game.p5z", "a/b.p5z", "a\\b.p5z",
             "a..b.p5z", "..p5z", ".hidden.p5z", "a\u{0}.p5z", "a\n.p5z", "a\u{7f}.p5z", "a\u{85}.p5z", "a:b.p5z", "a*.p5z",
             "a?.p5z", "a<b>.p5z", "a\"b.p5z", "a|b.p5z", "/data/x.p5z", too_long.as_str(),
             // Format characters: a bidi override or a zero-width one would show a name that is not the file's.
@@ -1862,7 +1867,7 @@ mod tests {
     fn exfat_names_and_sizes() {
         for n in ["Copper Vale [PPSA01234].exfat", "A.EXFAT", "a.b.exfat"] { assert!(valid_name(n), "{n}"); assert_eq!(kind_of(n), Some(RecvKind::Exfat)); }
         for n in [".exfat", "exfat", "a.exfat.maxpack-recv", "a.exfat.tmp", "a/b.exfat", "a\u{202e}.exfat"] { assert!(!valid_name(n), "{n:?}"); }
-        assert_eq!((kind_of("x.P5Z"), kind_of("x.pkg")), (Some(RecvKind::P5z), None));
+        assert_eq!((kind_of("x.P5Z"), kind_of("x.pkg"), kind_of("x.ffpkg"), kind_of(".pkg")), (Some(RecvKind::P5z), Some(RecvKind::Pkg), Some(RecvKind::Ffpkg), None));
         assert_eq!(leftover_name("Copper Vale [PPSA01234].exfat.maxpack-recv"), Some("Copper Vale [PPSA01234].exfat"));
         assert_eq!((min_size(RecvKind::P5z), min_size(RecvKind::Exfat)), (96, 1 << 20));
         let gate = |name: &str, size: u64| start_gate(&StartFacts { req: StartReq { name: name.into(), size, drive: "usb0".into() }, ..facts() });
@@ -2140,5 +2145,16 @@ mod tests {
             let Arrival::Failed { from_zero, unread, .. } = exfat_arrival(name, size, &f) else { panic!("a verdict") };
             assert_eq!((from_zero, unread), (true, false));
         }
+    }
+
+    #[test]
+    fn a_pkg_is_a_kind_that_needs_its_sha256() {
+        for n in ["Game [PPSA01234].pkg", "A.PKG", "a.b.pkg"] { assert!(valid_name(n), "{n}"); assert_eq!(kind_of(n), Some(RecvKind::Pkg)); }
+        assert!(!valid_name(".pkg") && !valid_name("x.pkg.txt"));
+        assert_eq!(leftover_name("x.pkg.maxpack-recv"), Some("x.pkg"));
+        assert_eq!((min_size(RecvKind::Pkg), RecvKind::Pkg.image()), (1 << 20, None));
+        let sha = "a".repeat(64);
+        assert_eq!(parse_finish(b"{}", RecvKind::Pkg), Err(Refusal::BadSha256));
+        assert_eq!(parse_finish(format!(r#"{{"sha256":"{sha}"}}"#).as_bytes(), RecvKind::Pkg), Ok(Some(sha)));
     }
 }

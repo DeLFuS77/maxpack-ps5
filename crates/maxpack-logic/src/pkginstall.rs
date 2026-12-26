@@ -1,0 +1,167 @@
+//! Installing the `.pkg` the PC sent (src/pkginstall.rs, ps5/pkginstall.c; DESIGN.md "Install packages from the PC"): the request,
+//! what each answer of the system's installer means, and which packages go after one that did not. The calls were
+//! read from ShadowMountPlus's public source as facts of the system's interface and have not been tried on a console.
+use crate::receive::{kind_of, valid_name, RecvKind};
+use serde_json::Value;
+
+/// The folder of `<drive>/homebrew/` where the packages received wait to be installed.
+pub const FOLDER: &str = "pkg-install";
+/// The most packages one request installs.
+pub const MAX_ITEMS: usize = 200;
+
+/// One package of a request: its file name in the folder, and the title it belongs to ("" when the PC does not say).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub name: String,
+    pub title: String,
+}
+
+/// `POST /api/receive/install`: `{"drive":"internal","packages":[{"name":"01-game.pkg","title":"PPSA01234"},...]}`, in the
+/// order they are installed in (a plain name is taken as `{"name"}`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Req {
+    pub drive: String,
+    pub items: Vec<Item>,
+}
+
+pub fn parse_req(body: &[u8]) -> Result<Req, String> {
+    let v: Value = serde_json::from_slice(body).map_err(|e| format!("expected {{\"drive\",\"packages\"}}: {e}"))?;
+    let drive = v.get("drive").and_then(Value::as_str).unwrap_or("internal").to_string();
+    if crate::receive::drive_mount(&drive).is_none() {
+        return Err("no such drive".into());
+    }
+    let list = v.get("packages").and_then(Value::as_array).ok_or("expected a list of packages")?;
+    if list.is_empty() || list.len() > MAX_ITEMS {
+        return Err(format!("between 1 and {MAX_ITEMS} packages"));
+    }
+    let mut items: Vec<Item> = Vec::new();
+    for p in list {
+        let (name, title) = match p {
+            Value::String(n) => (n.as_str(), ""),
+            Value::Object(_) => (p.get("name").and_then(Value::as_str).unwrap_or(""), p.get("title").and_then(Value::as_str).unwrap_or("")),
+            _ => return Err("a package is a name or {\"name\",\"title\"}".into()),
+        };
+        if !valid_name(name) || kind_of(name) != Some(RecvKind::Pkg) {
+            return Err(format!("{name:?} is not a plain .pkg name"));
+        }
+        if title.len() > 16 || !title.bytes().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(format!("{title:?} is not a title id"));
+        }
+        if items.iter().any(|i| i.name.eq_ignore_ascii_case(name)) {
+            return Err(format!("{name:?} is listed twice"));
+        }
+        items.push(Item { name: name.into(), title: title.into() });
+    }
+    Ok(Req { drive, items })
+}
+
+/// What the installer says of one package now (`mp_pkg_status`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sample {
+    /// 0 a game, 1 additional content, 2 an update.
+    pub kind: i32,
+    pub state: String,
+    pub done: u64,
+    pub total: u64,
+    /// The percent of the local copy.
+    pub copy: i32,
+    pub code: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// Nothing to say yet: the installer has not listed it (it says "none" for a while at the start).
+    Waiting,
+    Working,
+    Done,
+    Failed(String),
+}
+
+/// How long a task may stay unlisted at the start before it counts as one that never began.
+pub const NONE_MS: u64 = 60_000;
+
+/// What a sample means. `seen`: this package has been listed as working before; `waited_ms`: since it was accepted.
+/// An update's task may vanish ("none") once it ends, so after it was seen it counts as done (the caller checks the
+/// package is on the console); a game's or a DLC's not. An error code fails it; the installer's task is never cancelled
+/// from here (cancelling a local update can delete the game under it).
+pub fn judge(s: &Sample, seen: bool, waited_ms: u64) -> Verdict {
+    if s.code != 0 || s.state == "error" {
+        return Verdict::Failed(format!("the installer's error {:#x}", s.code as u32));
+    }
+    match s.kind {
+        1 => match s.state.as_str() {
+            "installed" => Verdict::Done,
+            _ if waited_ms > 2 * NONE_MS => Verdict::Failed("the DLC never showed as installed".into()),
+            _ => Verdict::Waiting,
+        },
+        _ => match s.state.as_str() {
+            "completed" if s.copy >= 100 => Verdict::Done,
+            "playable" if s.copy >= 100 && s.total > 0 && s.done >= s.total => Verdict::Done,
+            "none" | "" if seen && s.kind == 2 => Verdict::Done,
+            "none" | "" if waited_ms > NONE_MS => Verdict::Failed("the installer never listed it".into()),
+            "none" | "" => Verdict::Waiting,
+            _ => Verdict::Working,
+        },
+    }
+}
+
+/// Whether the package at `index` is skipped because an earlier one of its title did not go (the PC says the title; without it
+/// nothing is skipped by this rule). `failed` are the titles of the packages that failed.
+pub fn skipped(item: &Item, failed: &[String]) -> bool {
+    !item.title.is_empty() && failed.iter().any(|t| *t == item.title)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(kind: i32, state: &str, done: u64, total: u64, copy: i32, code: i32) -> Sample {
+        Sample { kind, state: state.into(), done, total, copy, code }
+    }
+
+    #[test]
+    fn the_request() {
+        let r = parse_req(br#"{"drive":"usb0","packages":[{"name":"01-a.pkg","title":"PPSA01234"},"02-b.PKG"]}"#).unwrap();
+        assert_eq!((r.drive.as_str(), r.items.len(), r.items[0].title.as_str(), r.items[1].title.as_str()), ("usb0", 2, "PPSA01234", ""));
+        assert_eq!(parse_req(br#"{"packages":["a.pkg"]}"#).unwrap().drive, "internal");
+        for bad in [&br#"{"packages":[]}"#[..], br#"{"packages":["a.p5z"]}"#, br#"{"packages":["../a.pkg"]}"#, br#"{"drive":"x","packages":["a.pkg"]}"#,
+            br#"{"packages":["a.pkg","A.PKG"]}"#, br#"{"packages":[{"name":"a.pkg","title":"P P"}]}"#, br#"{"packages":[1]}"#, b"nope", br#"{}"#] {
+            assert!(parse_req(bad).is_err(), "{}", String::from_utf8_lossy(bad));
+        }
+    }
+
+    #[test]
+    fn a_game_is_done_when_it_is_copied_and_completed() {
+        assert_eq!(judge(&s(0, "none", 0, 0, 0, 0), false, 1000), Verdict::Waiting);
+        assert!(matches!(judge(&s(0, "none", 0, 0, 0, 0), false, NONE_MS + 1), Verdict::Failed(_)));
+        assert_eq!(judge(&s(0, "downloading", 10, 100, 5, 0), false, 1000), Verdict::Working);
+        // completed, but its local copy is not whole yet
+        assert_eq!(judge(&s(0, "completed", 100, 100, 50, 0), true, 1000), Verdict::Working);
+    }
+
+    #[test]
+    fn done_and_failed() {
+        assert_eq!(judge(&s(0, "completed", 100, 100, 100, 0), true, 1000), Verdict::Done);
+        assert_eq!(judge(&s(0, "playable", 100, 100, 100, 0), true, 1000), Verdict::Done);
+        assert_eq!(judge(&s(0, "playable", 50, 100, 100, 0), true, 1000), Verdict::Working);
+        assert_eq!(judge(&s(0, "none", 0, 0, 0, 0), true, 1000), Verdict::Waiting);
+        // an update's task goes once it ends
+        assert_eq!(judge(&s(2, "none", 0, 0, 0, 0), true, 1000), Verdict::Done);
+        assert_eq!(judge(&s(2, "none", 0, 0, 0, 0), false, 1000), Verdict::Waiting);
+        assert_eq!(judge(&s(1, "pending", 0, 0, 0, 0), false, 1000), Verdict::Waiting);
+        assert_eq!(judge(&s(1, "installed", 0, 0, 0, 0), false, 1000), Verdict::Done);
+        assert!(matches!(judge(&s(1, "pending", 0, 0, 0, 0), false, 2 * NONE_MS + 1), Verdict::Failed(_)));
+        assert!(matches!(judge(&s(0, "downloading", 1, 100, 0, 0x80990001u32 as i32), true, 1), Verdict::Failed(m) if m.contains("0x80990001")));
+        assert!(matches!(judge(&s(0, "error", 1, 100, 0, 0), true, 1), Verdict::Failed(_)));
+    }
+
+    #[test]
+    fn what_follows_a_failure() {
+        let a = Item { name: "a.pkg".into(), title: "PPSA00001".into() };
+        let none = Item { name: "n.pkg".into(), title: String::new() };
+        let failed = vec!["PPSA00001".to_string()];
+        assert!(skipped(&a, &failed));
+        assert!(!skipped(&none, &failed));
+        assert!(!skipped(&Item { name: "b.pkg".into(), title: "PPSA00002".into() }, &failed));
+    }
+}

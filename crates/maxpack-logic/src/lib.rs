@@ -19,6 +19,7 @@ pub mod lang;
 pub mod mounter;
 pub mod overlay;
 pub mod p5z;
+pub mod pkginstall;
 pub mod play;
 pub mod presence;
 pub mod receive;

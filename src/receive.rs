@@ -326,7 +326,12 @@ fn start_once(state: &State, req: &logic::StartReq, writer: bool) -> Option<Answ
     let homebrew = mount.as_ref().map(|m| PathBuf::from(m).join("homebrew"));
     // Paths are made of the name only once it is known to be plain (start_gate refuses it otherwise).
     let (dest, partial) = match (&homebrew, logic::valid_name(&req.name)) {
-        (Some(h), true) => (Some(h.join(&req.name)), Some(h.join(format!("{}{}", req.name, logic::PARTIAL_SUFFIX)))),
+        // A package to install waits in its own folder, which the scan does not list: it must never be played as a game
+        // by being mounted while the console installs it.
+        (Some(h), true) => {
+            let folder = if logic::kind_of(&req.name) == Some(RecvKind::Pkg) { h.join(crate::pkginstall::FOLDER) } else { h.clone() };
+            (Some(folder.join(&req.name)), Some(h.join(format!("{}{}", req.name, logic::PARTIAL_SUFFIX))))
+        }
         _ => (None, None),
     };
     let dest_exists = dest.as_ref().is_some_and(|d| !matches!(fs::symlink_metadata(d), Err(e) if e.kind() == ErrorKind::NotFound));
@@ -688,6 +693,12 @@ fn delete(partial: &Path) -> Result<(), String> {
 /// What arrived and checked out, renamed to its name for the library's next pass: only onto nothing, then its folder
 /// flushed, and the receive is done. false when it could not be: the receive failed, and its error and the log say why.
 fn settle(r: &mut Recv, partial: &Path, dest: &Path) -> bool {
+    if let Some(dir) = dest.parent() {
+        // only a package's folder is not there already
+        if let Err(e) = fs::create_dir_all(dir) {
+            log!("receive: {}: {e}", dir.display());
+        }
+    }
     // Renamed only onto nothing. ponytail: checked, then renamed; a file put there in between is replaced
     // (rename(2) has no no-replace flag here, and exFAT has no link(2) to do it with).
     if fs::symlink_metadata(dest).is_ok() {
@@ -723,6 +734,10 @@ fn verify_received(id: &str) {
     let before = fs::metadata(&partial).ok();
     if logic::kind_of(&name).and_then(RecvKind::image).is_some() {
         exfat_received(id, &partial, &dest, &name, t0, before);
+        return;
+    }
+    if logic::kind_of(&name) == Some(RecvKind::Pkg) {
+        pkg_received(id, &partial, &dest, &name, t0);
         return;
     }
     let outcome = crate::verify::engine_quick(&partial, on_verify, verify_stopped, std::ptr::null_mut());
@@ -782,6 +797,48 @@ fn stopped(r: &mut Recv, partial: &Path) {
         }
     } else {
         pause(r, PauseReason::Stopped, None, "stopped while verifying");
+    }
+}
+
+/// The check of a package that arrived: its length and the SHA-256 of the whole file, read back with the engine's SHA,
+/// against the one the PC sent with the finish. Nothing else is read of it (the console's installer reads the package;
+/// MaxPack never opens it). A mismatch fails the receive and the file stays as `<name>.maxpack-recv`; the next start of it
+/// begins from 0 (FAILED).
+fn pkg_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64) {
+    let Some((size, sent)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.size, r.sha256.clone())) else { return };
+    let Some(sent) = sent else { return };
+    let hashed = if fs::metadata(partial).ok().map(|m| m.len()) == Some(size) {
+        crate::verify::engine_sha256(partial, size, on_verify, verify_stopped, std::ptr::null_mut())
+    } else {
+        Err(format!("the file on the console is not {size} bytes long"))
+    };
+    let mut g = recv();
+    let Some(r) = g.as_mut().filter(|r| r.id == id) else { return };
+    let now = crate::sys::uptime_ms();
+    r.ended_ms = Some(now);
+    match hashed {
+        Ok(Hashed::Sha256(found)) if r.stop.is_none() => match logic::sha_verdict(name, size, &sent, &found) {
+            Ok(verify) => {
+                r.verify = Some(verify);
+                if !settle(r, partial, dest) {
+                    return;
+                }
+                log!("receive: {name}: checks out (the whole file's SHA-256 is the PC's) in {} s in all: now {}", (now - t0) / 1000, dest.display());
+            }
+            Err((verify, error)) => {
+                r.verify = Some(verify);
+                (r.stage, r.error) = (Stage::Failed, Some(error));
+                FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
+                log!("receive: {name}: damaged: {}; it stays as {}", r.error.as_deref().unwrap_or(""), partial.display());
+            }
+        },
+        Err(why) if r.stop.is_none() => {
+            r.stage = Stage::Failed;
+            r.error = Some(why);
+            FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(partial.to_path_buf());
+            log!("receive: {name}: could not be read back: {}; it stays as {}", r.error.as_deref().unwrap_or(""), partial.display());
+        }
+        _ => stopped(r, partial),
     }
 }
 

@@ -28,6 +28,8 @@ done
 "$cc" -O2 -Wall -Wextra -Werror -I/opt/sqlite -c ps5/saves.c -o "$out/shim/saves.o"
 # src/cheats.rs's side: a running game's memory through its page tables, and the payload's kernel lock (ps5/cheats.c).
 "$cc" -O2 -Wall -Wextra -Werror -c ps5/cheats.c -o "$out/shim/cheats.o"
+# src/pkginstall.rs's side: the console's installer asked to install a .pkg that is on a drive (ps5/pkginstall.c).
+"$cc" -O2 -Wall -Wextra -Werror -c ps5/pkginstall.c -o "$out/shim/pkginstall.o"
 # src/transfer.rs's side: derive a Data Transfer session key pair via /dev/ncdt (ps5/transfer.c).
 "$cc" -O2 -Wall -Wextra -Werror -c ps5/transfer.c -o "$out/shim/transfer.o"
 # The SQLite amalgamation (Dockerfile) is third-party code: no -Werror.
