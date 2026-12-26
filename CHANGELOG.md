@@ -3,6 +3,12 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
+## 1.6.1 - 2026-12-26
+
+### Fixed
+
+- MaxPack for the console starts on firmware 14.20 and 14.22 (payload SDK v0.50). Thanks to ZigZagBoi1.
+
 ## 1.6.0 - 2026-12-20
 
 Everything in the pre-release 1.6.0-beta.1 below, plus cheats, a value finder and a signed self-update. Not tried on a console yet: opening and sealing another console's backup, and the signed self-update.
