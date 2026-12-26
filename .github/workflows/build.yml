@@ -192,7 +192,7 @@ jobs:
           # SHA256SUMS offline before publishing (docs/publishing.md, step 2). CI never holds the key.
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "$TAG" \
+            --title "MaxPack for the console ${TAG#v}" \
             --draft \
             --generate-notes \
             maxpack.elf SHA256SUMS payloads.json
