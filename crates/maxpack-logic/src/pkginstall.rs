@@ -133,6 +133,66 @@ pub fn skipped(item: &Item, failed: &[String]) -> bool {
     !item.title.is_empty() && failed.iter().any(|t| *t == item.title)
 }
 
+/// What a package is, from its headers (as the PC's `pkginfo` reads them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PkgKind {
+    Game,
+    Dlc,
+    Update,
+}
+
+/// The kind of a `.pkg` and the title ID its content ID says ("" when there is none to read), from its first bytes: an `FIH`
+/// package has a CNT header (where its header says) with the content type, an `LIH` one (an update) has an inner CNT header
+/// at 0x30. None when it is neither.
+pub fn peek<R: std::io::Read + std::io::Seek>(r: &mut R, len: u64) -> Option<(PkgKind, String)> {
+    use std::io::SeekFrom;
+    let mut h = [0u8; 0x60];
+    r.seek(SeekFrom::Start(0)).ok()?;
+    r.read_exact(&mut h).ok()?;
+    let le64 = |b: &[u8]| u64::from_le_bytes(b[..8].try_into().unwrap());
+    let mut cnt = |off: u64| -> Option<[u8; 0x80]> {
+        if off.checked_add(0x80)? > len {
+            return None;
+        }
+        let mut c = [0u8; 0x80];
+        r.seek(SeekFrom::Start(off)).ok()?;
+        r.read_exact(&mut c).ok()?;
+        (&c[..4] == b"\x7FCNT").then_some(c)
+    };
+    let title_of = |c: &[u8; 0x80]| -> String {
+        let t = &c[0x40 + 7..0x40 + 16];
+        if t.iter().enumerate().all(|(i, x)| if i < 4 { x.is_ascii_uppercase() } else { x.is_ascii_digit() }) {
+            String::from_utf8_lossy(t).into_owned()
+        } else {
+            String::new()
+        }
+    };
+    if &h[..4] == b"\x7FLIH" {
+        let title = cnt(le64(&h[0x30..])).map(|c| title_of(&c)).unwrap_or_default();
+        return Some((PkgKind::Update, title));
+    }
+    if &h[..4] == b"\x7FFIH" {
+        let c = cnt(le64(&h[0x58..]))?;
+        let kind = match u32::from_be_bytes(c[0x74..0x78].try_into().unwrap()) {
+            0x20 => PkgKind::Game,
+            0x21 => PkgKind::Dlc,
+            _ => return None,
+        };
+        return Some((kind, title_of(&c)));
+    }
+    None
+}
+
+/// Why an update or additional content cannot go in now, or None when it can: its game (`title`) has to be installed first,
+/// by this run or before. A game, or a title that is not known, is not held up by this.
+pub fn base_missing(kind: PkgKind, title: &str, installed: bool) -> Option<String> {
+    if kind == PkgKind::Game || title.is_empty() || installed {
+        return None;
+    }
+    let what = if kind == PkgKind::Update { "update" } else { "additional content" };
+    Some(format!("this {what} is for {title}, which is not installed: install its game first"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +263,40 @@ mod tests {
         assert!(skipped(&a, &failed));
         assert!(!skipped(&none, &failed));
         assert!(!skipped(&Item { name: "b.pkg".into(), title: "PPSA00002".into() }, &failed));
+    }
+
+    fn pkg(magic: &[u8], cnt_off_at: usize, ctype: u32, cid: &[u8; 36]) -> Vec<u8> {
+        let mut v = vec![0u8; 0x400];
+        v[..4].copy_from_slice(magic);
+        v[cnt_off_at..cnt_off_at + 8].copy_from_slice(&0x200u64.to_le_bytes());
+        v[0x200..0x204].copy_from_slice(b"\x7FCNT");
+        v[0x240..0x264].copy_from_slice(cid);
+        v[0x274..0x278].copy_from_slice(&ctype.to_be_bytes());
+        v
+    }
+
+    #[test]
+    fn what_a_package_is() {
+        let id = b"UB2134-PPSA34579_00-0622032276386943";
+        let pk = |v: Vec<u8>| peek(&mut std::io::Cursor::new(&v), v.len() as u64);
+        assert_eq!(pk(pkg(b"\x7FFIH", 0x58, 0x20, id)), Some((PkgKind::Game, "PPSA34579".into())));
+        assert_eq!(pk(pkg(b"\x7FFIH", 0x58, 0x21, id)), Some((PkgKind::Dlc, "PPSA34579".into())));
+        assert_eq!(pk(pkg(b"\x7FFIH", 0x58, 0x1A, id)), None);
+        // an update names its game through the inner CNT header its LIH header points to
+        assert_eq!(pk(pkg(b"\x7FLIH", 0x30, 0, id)), Some((PkgKind::Update, "PPSA34579".into())));
+        // one whose inner header cannot be read is still an update, with no title
+        let mut v = pkg(b"\x7FLIH", 0x30, 0, id);
+        v[0x30..0x38].copy_from_slice(&0xFFFF_FFFFu64.to_le_bytes());
+        assert_eq!(pk(v), Some((PkgKind::Update, String::new())));
+        assert_eq!(pk(vec![0u8; 0x400]), None);
+    }
+
+    #[test]
+    fn an_update_or_dlc_needs_its_game() {
+        assert!(base_missing(PkgKind::Update, "PPSA34579", false).unwrap().contains("PPSA34579"));
+        assert!(base_missing(PkgKind::Dlc, "PPSA34579", false).unwrap().contains("additional content"));
+        assert_eq!(base_missing(PkgKind::Update, "PPSA34579", true), None);
+        assert_eq!(base_missing(PkgKind::Game, "PPSA34579", false), None);
+        assert_eq!(base_missing(PkgKind::Update, "", false), None);
     }
 }

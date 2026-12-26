@@ -1,9 +1,11 @@
 //! Installs the `.pkg` the PC sent, one after another in the order it gave, with the console's own installer
-//! (ps5/pkginstall.c; maxpack_logic::pkginstall; DESIGN.md "Install packages from the PC"). Not tried on a console yet.
+//! (ps5/pkginstall.c; maxpack_logic::pkginstall; DESIGN.md "Install packages from the PC"). Tried on a console with a base game
+//! (it installed and started); an update and additional content are not tried yet.
 //!
 //! While it runs the scan loop waits (`State::work` is held), so nothing is registered or mounted beside the installer. The
 //! installer's tasks are never cancelled from here: cancelling a local update can delete the game under it. Stop only keeps
-//! the rest from starting. The packages stay in `<drive>/homebrew/pkg-install/` afterwards (the installer copies them).
+//! the rest from starting. A package the installer said was completed is deleted from `<drive>/homebrew/pkg-install/` (the
+//! installer made its own copy); one that failed, or whose end was only guessed, stays there.
 use crate::receive::Answer;
 use crate::web::State;
 use maxpack_logic::pkginstall::{self as logic, Item, Sample, Verdict};
@@ -141,6 +143,8 @@ fn work(state: Arc<State>, folder: PathBuf, items: Vec<Item>) {
     let _work = state.work.lock().unwrap_or_else(|e| e.into_inner());
     crate::register::app_inst_ready();
     let mut failed: Vec<String> = Vec::new();
+    // The titles of the games this run installed.
+    let mut installed_now: Vec<String> = Vec::new();
     for (i, item) in items.iter().enumerate() {
         if STOP.load(Ordering::SeqCst) {
             set(i, |p| (p.state, p.error) = ("skipped", Some("stopped".into())));
@@ -150,11 +154,31 @@ fn work(state: Arc<State>, folder: PathBuf, items: Vec<Item>) {
             set(i, |p| (p.state, p.error) = ("skipped", Some("an earlier package of its game did not install".into())));
             continue;
         }
-        set(i, |p| p.state = "installing");
         let path = folder.join(&item.name);
+        // An update or additional content goes in only over its game: told before the installer is called.
+        let kind = std::fs::File::open(&path).ok().and_then(|mut f| {
+            let len = f.metadata().ok()?.len();
+            logic::peek(&mut f, len)
+        });
+        if let Some((k, title)) = &kind {
+            let title = if title.is_empty() { item.title.as_str() } else { title.as_str() };
+            let here = installed_now.iter().any(|t| t == title) || crate::register::installed_copy(title).is_some();
+            if let Some(why) = logic::base_missing(*k, title, here) {
+                log!("pkg-install: {}: {why}", item.name);
+                set(i, |p| (p.state, p.error) = ("failed", Some(why)));
+                if !item.title.is_empty() {
+                    failed.push(item.title.clone());
+                }
+                continue;
+            }
+        }
+        set(i, |p| p.state = "installing");
         match install_one(i, &path, &item.name) {
             Ok(strong) => {
                 set(i, |p| p.state = "done");
+                if let Some((logic::PkgKind::Game, title)) = &kind {
+                    installed_now.push(title.clone());
+                }
                 // The installer made its own copy: what the PC sent is taken away to free the room, but only when the
                 // installer itself said it was completed. A package that failed, or whose end was only guessed from the bytes
                 // standing still, stays.

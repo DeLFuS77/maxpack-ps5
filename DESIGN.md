@@ -2135,7 +2135,13 @@ an extra one, changes a `{placeholder}` or keeps the English text.
 
 ## Install packages from the PC
 
-`src/pkginstall.rs`, `ps5/pkginstall.c`, `crates/maxpack-logic/src/pkginstall.rs`. Not tried on a console.
+`src/pkginstall.rs`, `ps5/pkginstall.c`, `crates/maxpack-logic/src/pkginstall.rs`. Tried on a console with a base game only (it installed and started); updates and
+additional content are not tried.
+
+- **Over its game.** Before the installer is called, the package's header is read (`peek`: an `FIH` package's CNT content type says
+  game or additional content, an `LIH` update's inner CNT header, at 0x30, gives its content ID). An update or additional
+  content whose game is neither installed (`register::installed_copy`) nor installed earlier in the same run fails at once with
+  "this update is for PPSA..., which is not installed: install its game first", and its later packages of that title are skipped.
 
 - **Receive.** A `.pkg` name is a receive kind (`RecvKind::Pkg`): at least 1 MiB, its finish must carry the SHA-256 (as an
   image's), and it is only hashed (never opened). It is kept as `<drive>/homebrew/pkg-install/<name>`, a folder the scan does not
