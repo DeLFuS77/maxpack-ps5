@@ -35,6 +35,7 @@
   the `.ffpfs` and `.ffpfsc` images new in 1.4.0): MaxPack for the PC sends a `.p5z` or an image (`.exfat`, `.ffpkg`,
   `.ffpfs`, `.ffpfsc`) straight to a drive of the console, which checks it
   as it arrives ([more](#send-games-from-the-pc-checked-when-they-arrive)).
+- **Install several `.pkg` from the PC**, new in 1.7.0: MaxPack for the PC (1.8.0 or later) sends PS5 debug `.pkg` files (a game, its updates, its DLC) and the console installs them one after another in that order, with the system's own installer; a DLC or update whose game is not installed is refused, saying so.
 - **Verify on the console**, new in 1.1.0 (the `.exfat` images too, new in 1.2.0, the `.ffpkg` images new in 1.3.0,
   the `.ffpfs` and `.ffpfsc` images new in 1.4.0): a `.p5z` or an image game's sheet checks the file
   ([more](#check-a-p5z-or-an-image-on-the-console)).
@@ -44,7 +45,7 @@
 - **Saves, cheats and signed updates**, new in 1.6.0: backups and restores of saves, also into the same game of another region and to a console with no jailbreak, with MaxPack for the PC ([more](#saves)); a Cheats tab with a value finder; and a self-update that takes only releases signed by MaxPack's author ([more](#updates)).
 
 > [!NOTE]
-> **Status: early release, help us test.** MaxPack 1.6.2 is the current release (1.0.0 was the first public one). It has
+> **Status: early release, help us test.** MaxPack 1.7.0 is the current release (1.0.0 was the first public one). It has
 > been tested on one console (firmware 13.60) with a handful of games, so expect rough edges. Testing
 > on other firmwares, games and drives is the most useful help right now:
 > [here is how](#help-test-maxpack).
@@ -646,7 +647,7 @@ PFS image, one level deep).
 
 ## Status
 
-MaxPack for the console **1.6.2** is the current release (1.0.0 was the first public one). Honestly, this
+MaxPack for the console **1.7.0** is the current release (1.0.0 was the first public one). Honestly, this
 is where it stands:
 
 | Area | State |
@@ -664,6 +665,7 @@ is where it stands:
 | The page of 1.5.0 (screens that fit the TV, several installs in a queue, copying or moving a `.p5z`) | The page **used on a real PS5** (firmware 13.60) while it was made, and a 1 GB `.p5z` moved from an M.2 drive to the internal SSD. Installing from the queue, Cancel and a copy that keeps its original are still to test (console checklist, section 18). |
 | Stepping aside when the console installs a `.pkg` MaxPack has | **Tested on a real PS5** (firmware 13.60): a `.pkg` MaxPack had registered was installed over it from Package Installer onto an M.2 drive; MaxPack stepped aside and took back its mount, and the installed game started. An install that starts while MaxPack is still preparing the same game is still to test (console checklist, B.12b). |
 | The library, Play, hide, Copy report, installer, excluded paths, living with ShadowMountPlus and Kraken Mount, the tile, the self-update | Done and tested on the PC; their pass through the console checklist is still under way. |
+| Installing `.pkg` sent from the PC (1.7.0) | **Partly tried on a real PS5** (firmware 13.60): one base game installed and started, and a DLC without its game was refused. A full run of game, update and DLC in one go, and an update alone, are not tried yet. |
 | Saves (1.6.0) | **Partly tried on a real PS5** (firmware 13.60, kstuff-ng 1.04): a game's saves restored into the same game of another region, which loaded them; a save sent to a second PS5 with no jailbreak, where the game loaded it; the games' names, regions and icons. Not tried yet: a backup made under another title id ([details](#saves)). |
 | The start after playing a game installed from a `.pkg` (1.6.0) | Fixed: on firmware 13.60 with kstuff-ng 1.04 it no longer hangs the console. Tried on the build that made the fix. |
 | Cheats and the value finder (1.6.0) | Done and tested on the PC (`cargo test`, the page in the mock); their pass on a console is still to do. |

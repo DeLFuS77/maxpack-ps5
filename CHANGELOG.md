@@ -3,7 +3,9 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
-## Unreleased
+## 1.7.0 - 2026-12-26
+
+The `.pkg` install queue: MaxPack for the PC 1.8.0 sends the packages and this version installs them in order. Tried on a console (firmware 13.60) with one base game, which installed and started, and with a DLC whose game was not installed, which was refused. Not tried yet: a full run of game, update and DLC together, and an update on its own.
 
 ### Added
 
