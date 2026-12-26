@@ -9,6 +9,12 @@ What changed in each version of MaxPack for the console. The format follows
 
 - **Install packages from the PC.** The PC sends `.pkg` files to `<drive>/homebrew/pkg-install/` (checked by their whole-file SHA-256; the scan does not list that folder) and asks the console, with `POST /api/receive/install`, to install them one after another in the order given, with the system's own installer (`sceAppInstUtilInstallByPackage`, found by its NID; a call that is not found is an error the PC shows, never a guess). The scan waits while it runs, nothing is cancelled once started (cancelling a local update can delete the game under it), and a game that is running refuses it. **Not tried on a console yet**: the calls and structures come from the public source of ShadowMountPlus, and the build only proves that they compile and link.
 
+## 1.6.2 - 2026-12-26
+
+### Changed
+
+- Built with the payload SDK's support for firmware 14.23, 14.40 and 14.42 (the SDK built from source at its commit dfcd88c with clang-18, as its releases are, since no release has them yet). Tested on 13.60 only; not tried on 14.xx yet.
+
 ## 1.6.1 - 2026-12-26
 
 ### Fixed
