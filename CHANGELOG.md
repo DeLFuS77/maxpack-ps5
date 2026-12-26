@@ -7,7 +7,7 @@ What changed in each version of MaxPack for the console. The format follows
 
 ### Changed
 
-- Built with the payload SDK's support for firmware 14.23, 14.40 and 14.42 (the SDK built from source at its commit dfcd88c, as no release has them yet). Tested on 13.60 only; not tried on 14.xx yet.
+- Built with the payload SDK's support for firmware 14.23, 14.40 and 14.42 (the SDK built from source at its commit dfcd88c with clang-18, as its releases are, since no release has them yet). Tested on 13.60 only; not tried on 14.xx yet.
 
 ## 1.6.1 - 2026-12-26
 

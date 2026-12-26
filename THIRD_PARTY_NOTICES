@@ -26,6 +26,10 @@ below, whose terms require these notices to accompany binary distributions.
   Corresponding Source: https://github.com/ps5-payload-dev/sdk/tree/dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
   ps5/cheats.c's page-table walk follows its crt/kernel_procio.c (kernel_proc_getpaddr; John Tornblom,
   idlesauce, sleirsgoevy), under the same licence.
+- libunwind and libc++ (with libc++abi) of the LLVM Project 18.1.8, built from LLVM's released sources by
+  the SDK's libcxx.sh in ps5/Dockerfile; maxpack.elf is linked with libunwind: Apache-2.0 WITH
+  LLVM-exception.
+  Source: https://github.com/llvm/llvm-project/tree/llvmorg-18.1.8
 - Cheat files of etaHEN/PS5_Cheats and GoldHEN/GoldHEN_Cheat_Repository (by their many authors, named in
   each file): GPL-3.0. Not shipped: the console downloads a game's files from them only when the user asks
   (src/cheats.rs fetch), as data, unchanged.
