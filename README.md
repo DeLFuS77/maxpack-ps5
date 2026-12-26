@@ -681,7 +681,7 @@ ps5/build.sh
 
 It needs Docker. It builds in two stages (the first is the copy the tile starts, the second embeds it)
 and leaves `target/ps5/maxpack.elf`. The Docker image is `maxpack-ps5` and uses the PS5 payload SDK
-v0.45. Quick checks on the PC, without Docker:
+v0.50. Quick checks on the PC, without Docker:
 
 ```
 cargo check --workspace --locked --target x86_64-unknown-freebsd
