@@ -44,7 +44,7 @@
 - **Saves, cheats and signed updates**, new in 1.6.0: backups and restores of saves, also into the same game of another region and to a console with no jailbreak, with MaxPack for the PC ([more](#saves)); a Cheats tab with a value finder; and a self-update that takes only releases signed by MaxPack's author ([more](#updates)).
 
 > [!NOTE]
-> **Status: early release, help us test.** MaxPack 1.6.1 is the current release (1.0.0 was the first public one). It has
+> **Status: early release, help us test.** MaxPack 1.6.2 is the current release (1.0.0 was the first public one). It has
 > been tested on one console (firmware 13.60) with a handful of games, so expect rough edges. Testing
 > on other firmwares, games and drives is the most useful help right now:
 > [here is how](#help-test-maxpack).
@@ -171,8 +171,8 @@ Where the `.p5z` sits decides how fast the game can read it:
 ## Requirements
 
 - A **jailbroken PS5** with **kstuff** loaded and an **ELF loader on port 9021** (elfldr, etaHEN or a
-  payload manager). Tested so far on firmware 13.60. Since 1.6.1 it is built for 14.20 and 14.22 too (not
-  tried on a console on those yet); 14.23 and later are not supported.
+  payload manager). Tested so far on firmware 13.60. It is built for 14.20, 14.22, 14.23, 14.40 and 14.42 too,
+  but not tried on a console on those yet; later firmwares are not supported.
 - Games you own: dump folders, debug FPKGs, or `.p5z` files made by
   [MaxPack for the PC](https://github.com/DeLFuS77/maxpack).
 - For a `.p5z`, a fast drive: the internal SSD, or an SSD on a 10 Gbps USB port, formatted **exFAT** for
@@ -646,7 +646,7 @@ PFS image, one level deep).
 
 ## Status
 
-MaxPack for the console **1.6.1** is the current release (1.0.0 was the first public one). Honestly, this
+MaxPack for the console **1.6.2** is the current release (1.0.0 was the first public one). Honestly, this
 is where it stands:
 
 | Area | State |
@@ -682,7 +682,7 @@ ps5/build.sh
 
 It needs Docker. It builds in two stages (the first is the copy the tile starts, the second embeds it)
 and leaves `target/ps5/maxpack.elf`. The Docker image is `maxpack-ps5` and uses the PS5 payload SDK
-v0.50. Quick checks on the PC, without Docker:
+built from source at commit dfcd88c (v0.50 plus firmware 14.23, 14.40 and 14.42). Quick checks on the PC, without Docker:
 
 ```
 cargo check --workspace --locked --target x86_64-unknown-freebsd

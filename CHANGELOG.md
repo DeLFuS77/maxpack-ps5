@@ -3,6 +3,12 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
+## 1.6.2 - 2026-12-26
+
+### Changed
+
+- Built with the payload SDK's support for firmware 14.23, 14.40 and 14.42 (the SDK built from source at its commit dfcd88c, as no release has them yet). Tested on 13.60 only; not tried on 14.xx yet.
+
 ## 1.6.1 - 2026-12-26
 
 ### Fixed
