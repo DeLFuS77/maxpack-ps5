@@ -2132,3 +2132,22 @@ an extra one, changes a `{placeholder}` or keeps the English text.
   limits, errors logged with the title id and the path.
 - UI: plain JS and CSS in one file that works in the PS5 browser (old WebKit, D-pad, 1920x1080) and on phones, with
   no external requests.
+
+## Install packages from the PC
+
+`src/pkginstall.rs`, `ps5/pkginstall.c`, `crates/maxpack-logic/src/pkginstall.rs`. Not tried on a console.
+
+- **Receive.** A `.pkg` name is a receive kind (`RecvKind::Pkg`): at least 1 MiB, its finish must carry the SHA-256 (as an
+  image's), and it is only hashed (never opened). It is kept as `<drive>/homebrew/pkg-install/<name>`, a folder the scan does not
+  list, so it is never mounted as a game while it waits.
+- **Install.** `POST /api/receive/install` `{"drive","packages":[{"name","title"}]}` (202, then `GET /api/receive/install` for
+  `{"state":"running|done","packages":[{"name","state":"queued|installing|done|failed|skipped","error","done","total","copy"}]}`;
+  `POST /api/receive/install/stop` keeps the packages not started from starting). Refused: 409 `busy` (another job or
+  an install), 409 `game_running`, 404 `missing` (a package not in the folder), 400 `bad_request`. All behind the pairing code.
+- **Calls** (`ps5/pkginstall.c`, each found by its NID): `sceAppInstUtilInstallByPackage(meta, info, playgo)` with the file's path
+  as `uri` (`/data/...` as `/user/data/...`), then each second `GetInstallStatus` (a game), `GetPatchInstallStatus` (an update) or
+  `GetAddcontInstalledStatus` (DLC); credentials of authid `0x4800000000000006` for the call, put back after. Structure sizes are
+  `_Static_assert`ed.
+- **Rules.** The scan loop's lock (`State::work`) is held for the whole run. A task is never cancelled. A package that fails
+  skips the later ones of its title. A package is done when its copy is whole and the installer says completed (an update's task may
+  vanish once it ends, which counts after it was seen working); stuck for 15 minutes is a failure.
