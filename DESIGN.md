@@ -2138,6 +2138,10 @@ an extra one, changes a `{placeholder}` or keeps the English text.
 `src/pkginstall.rs`, `ps5/pkginstall.c`, `crates/maxpack-logic/src/pkginstall.rs`. Tried on a console with a base game only (it installed and started); updates and
 additional content are not tried.
 
+- **With room.** Before the installer is called (`no_room`): a fifth more than the package plus 2 GB free on the
+  internal or the extended storage, or it fails with how much is asked for. Which drive the console installs to is its
+  own setting, not readable here, so only a package that fits on none is refused; the installer's own codes are told in
+  words where their meaning has a source (`installer_code`).
 - **Over its game.** Before the installer is called, the package's header is read (`peek`: an `FIH` package's CNT content type says
   game or additional content, an `LIH` update's inner CNT header, at 0x30, gives its content ID). An update or additional
   content whose game is neither installed (`register::installed_copy`) nor installed earlier in the same run fails at once with

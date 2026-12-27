@@ -172,6 +172,15 @@ fn work(state: Arc<State>, folder: PathBuf, items: Vec<Item>) {
                 continue;
             }
         }
+        // And only with room for it: told before the installer is called (after the run's earlier packages took theirs).
+        if let Some(why) = std::fs::metadata(&path).ok().and_then(|m| logic::no_room(m.len(), &install_drives_free())) {
+            log!("pkg-install: {}: {why}", item.name);
+            set(i, |p| (p.state, p.error) = ("failed", Some(why)));
+            if !item.title.is_empty() {
+                failed.push(item.title.clone());
+            }
+            continue;
+        }
         set(i, |p| p.state = "installing");
         match install_one(i, &path, &item.name) {
             Ok(strong) => {
@@ -206,6 +215,12 @@ fn work(state: Arc<State>, folder: PathBuf, items: Vec<Item>) {
     log!("pkg-install: over");
 }
 
+/// The free space of each drive the console can install to: the internal storage and the extended storage present
+/// (/mnt/ext0 on USB, /mnt/ext1 the M.2), never a plain USB drive.
+fn install_drives_free() -> Vec<u64> {
+    crate::storage::drives().into_iter().filter(|d| d.kind == "internal" || d.kind == "ext").filter(|d| d.total > 0).map(|d| d.free).collect()
+}
+
 /// Ok(true): the installer said it was completed; Ok(false): it counts as over by the bytes standing still.
 fn install_one(i: usize, path: &std::path::Path, name: &str) -> Result<bool, String> {
     let cpath = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "NUL in the path".to_string())?;
@@ -218,7 +233,7 @@ fn install_one(i: usize, path: &std::path::Path, name: &str) -> Result<bool, Str
         return Err("this firmware does not have the installer's call (not found)".into());
     }
     if rc != 0 {
-        return Err(format!("the installer refused it: {:#x}", rc as u32));
+        return Err(format!("the installer refused it: {}", logic::installer_code(rc as u32)));
     }
     let content = unsafe { CStr::from_ptr(cid.as_ptr()) }.to_string_lossy().into_owned();
     log!("pkg-install: {name}: accepted as {content} (type {kind})");
@@ -238,7 +253,7 @@ fn install_one(i: usize, path: &std::path::Path, name: &str) -> Result<bool, Str
             return Err("this firmware does not have the installer's status call (not found)".into());
         }
         if rc != 0 {
-            return Err(format!("the installer's status: {:#x}", rc as u32));
+            return Err(format!("the installer's status: {}", logic::installer_code(rc as u32)));
         }
         let text = unsafe { CStr::from_ptr(state.as_ptr()) }.to_string_lossy().into_owned();
         let sample = Sample { kind, state: text.clone(), done, total, copy, copy_only: copy_only != 0, code };

@@ -107,7 +107,7 @@ pub fn judge(s: &Sample, seen: bool, waited_ms: u64) -> Verdict {
 /// `judge` with `settled`: the polls in a row with every byte done and nothing changed (SETTLED_POLLS ends it).
 pub fn judge_settled(s: &Sample, seen: bool, waited_ms: u64, settled: u32) -> Verdict {
     if s.code != 0 || s.state == "error" {
-        return Verdict::Failed(format!("the installer's error {:#x}", s.code as u32));
+        return Verdict::Failed(format!("the installer's error: {}", installer_code(s.code as u32)));
     }
     match s.kind {
         1 => match s.state.as_str() {
@@ -191,6 +191,36 @@ pub fn base_missing(kind: PkgKind, title: &str, installed: bool) -> Option<Strin
     }
     let what = if kind == PkgKind::Update { "update" } else { "additional content" };
     Some(format!("this {what} is for {title}, which is not installed: install its game first"))
+}
+
+/// The free space the PS5's installer asks for before it takes a package of `size` bytes: the size, a fifth of it again and
+/// 2 GB (as other PS5 install tools report from refusals with 0x80B21104; not measured here).
+pub fn room_needed(size: u64) -> u64 {
+    size.saturating_add(size / 5).saturating_add(2_000_000_000)
+}
+
+/// Why a package of `size` bytes cannot be installed for want of room, or None when it may go. `free` is the free space of
+/// each drive the console installs to: which one it uses is its own setting, not readable from here, so it is refused only
+/// when none has the room. The console counts less than the file system does, so it can still refuse one that passes.
+pub fn no_room(size: u64, free: &[u64]) -> Option<String> {
+    let need = room_needed(size);
+    let most = free.iter().copied().max()?;
+    let gb = |b: u64| format!("{:.1} GB", b as f64 / 1e9);
+    (most < need).then(|| {
+        format!("not enough free space to install: the PS5 asks for {} free (the package, a fifth more and 2 GB), and no drive \
+            it installs to has more than {}", gb(need), gb(most))
+    })
+}
+
+/// A code of the console's installer in words, for the codes whose meaning other PS5 install tools have
+/// reported; any other is told as it is.
+pub fn installer_code(code: u32) -> String {
+    let what = match code {
+        0x80B2_1104 => "not enough free space on the drive the PS5 installs to (it counts less than the file system shows)",
+        0x80B2_1121 => "the PS5 needs a network connection to install it",
+        _ => return format!("code {code:#010x}"),
+    };
+    format!("{what} (code {code:#010x})")
 }
 
 #[cfg(test)]
@@ -298,5 +328,32 @@ mod tests {
         assert_eq!(base_missing(PkgKind::Update, "PPSA34579", true), None);
         assert_eq!(base_missing(PkgKind::Game, "PPSA34579", false), None);
         assert_eq!(base_missing(PkgKind::Update, "", false), None);
+    }
+
+    #[test]
+    fn a_package_that_cannot_fit_is_refused_before_the_installer() {
+        // What the PS5 asks for: the package, a fifth more and 2 GB.
+        assert_eq!(room_needed(10_000_000_000), 14_000_000_000);
+        assert_eq!(no_room(10_000_000_000, &[14_000_000_000]), None);
+        // One drive with room is enough: which one the console installs to is its own setting.
+        assert_eq!(no_room(10_000_000_000, &[1_000_000_000, 20_000_000_000]), None);
+        let why = no_room(216_000_000_000, &[30_800_000_000, 12_000_000_000]).unwrap();
+        assert_eq!(why, "not enough free space to install: the PS5 asks for 261.2 GB free (the package, a fifth more and 2 GB), \
+            and no drive it installs to has more than 30.8 GB");
+        // What a status line holds in the PC's engine (255 bytes).
+        assert!(no_room(u64::MAX / 2, &[u64::MAX / 4]).unwrap().len() < 256);
+        // No drive could be read: the installer decides.
+        assert_eq!(no_room(10_000_000_000, &[]), None);
+    }
+
+    #[test]
+    fn the_installers_codes_are_told_in_words() {
+        assert_eq!(installer_code(0x80B21104), "not enough free space on the drive the PS5 installs to (it counts less than the file system shows) (code 0x80b21104)");
+        assert_eq!(installer_code(0x80B21121), "the PS5 needs a network connection to install it (code 0x80b21121)");
+        assert_eq!(installer_code(0x80990001), "code 0x80990001");
+        match judge(&s(0, "error", 0, 10, 0, 0x80B21104u32 as i32), true, 1000) {
+            Verdict::Failed(why) => assert_eq!(why, "the installer's error: not enough free space on the drive the PS5 installs to (it counts less than the file system shows) (code 0x80b21104)"),
+            v => panic!("{v:?}"),
+        }
     }
 }

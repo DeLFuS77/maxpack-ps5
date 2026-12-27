@@ -3,6 +3,14 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
+## Unreleased
+
+### Fixed
+
+- **Installing a `.pkg` without room** is now told before the console's installer is called: MaxPack for the console asks for the package's size, a fifth more and 2 GB free on one of the drives the console installs to, and says how much the roomiest one has.
+- **Installer errors** `0x80B21104` (not enough free space) and `0x80B21121` (the PS5 needs a network connection) are now told in words; any other shows as `code 0x…`.
+- **README**: firmware 14.00 and 14.10 are named too. MaxPack for the console is built for 14.00 to 14.42 and tested on 13.60 only.
+
 ## 1.7.0 - 2026-12-26
 
 The `.pkg` install queue: MaxPack for the PC 1.8.0 sends the packages and this version installs them in order. Tried on a console (firmware 13.60) with one base game, which installed and started, and with a DLC whose game was not installed, which was refused. Not tried yet: a full run of game, update and DLC together, and an update on its own.
