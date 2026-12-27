@@ -172,8 +172,8 @@ Where the `.p5z` sits decides how fast the game can read it:
 ## Requirements
 
 - A **jailbroken PS5** with **kstuff** loaded and an **ELF loader on port 9021** (elfldr, etaHEN or a
-  payload manager). Tested so far on firmware 13.60. It is built for 14.20, 14.22, 14.23, 14.40 and 14.42 too,
-  but not tried on a console on those yet; later firmwares are not supported.
+  payload manager). Tested on firmware 13.60 only. It is also built for 14.00 to 14.42 (14.00, 14.10, 14.20,
+  14.22, 14.23, 14.40 and 14.42), but not tried on a console on any of those; later firmwares are not supported.
 - Games you own: dump folders, debug FPKGs, or `.p5z` files made by
   [MaxPack for the PC](https://github.com/DeLFuS77/maxpack).
 - For a `.p5z`, a fast drive: the internal SSD, or an SSD on a 10 Gbps USB port, formatted **exFAT** for
