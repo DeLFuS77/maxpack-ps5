@@ -3,7 +3,9 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
-## Unreleased
+## 1.7.1 - 2026-12-27
+
+A .pkg that does not fit is refused before the install starts, and two installer errors are told in words. Not tried on a console yet.
 
 ### Fixed
 
