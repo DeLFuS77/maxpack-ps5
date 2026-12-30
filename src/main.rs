@@ -27,6 +27,7 @@ mod saves;
 mod transfer;
 mod recommended;
 mod register;
+mod rest;
 mod scan;
 mod storage;
 mod tls;
@@ -551,6 +552,8 @@ fn klog_capture() {
                 return;
             }
         };
+        // No write to /data while the console rests: the chunk waits for the wake.
+        rest::wait_awake();
         if written > 4 << 20 {
             out = std::fs::File::create(OUT).ok();
             written = 0;
@@ -1173,7 +1176,11 @@ fn main() {
     // trophies) read them with another uid. Code that wants a narrower mode sets it explicitly.
     unsafe { libc::umask(0) };
     // panic=abort: record the panic in maxpack.log before the payload dies.
-    std::panic::set_hook(Box::new(|info| sys::log_line(&format!("PANIC: {info}"))));
+    std::panic::set_hook(Box::new(|info| {
+        // Also in rest mode: nothing writes the held lines later.
+        sys::LOG_HOLD.store(false, Ordering::SeqCst);
+        sys::log_line(&format!("PANIC: {info}"));
+    }));
     for dir in [DATA_DIR, cache::CACHES, cache::AMPR_DIR] {
         if let Err(e) = std::fs::create_dir_all(dir) {
             sys::notify(&i18n::cannot_create(i18n::lang(), dir, &e.to_string()));
@@ -1196,6 +1203,8 @@ fn main() {
         }
     };
     toast(&s, i18n::started(i18n::lang()));
+    // Rest mode is watched from the start: every job below waits while the console rests.
+    rest::spawn();
     // The recommended per-game settings in use: the bundled list or the newer downloaded copy.
     recommended::init();
     install_bundled_ampr();
@@ -1271,6 +1280,12 @@ fn main() {
             std::thread::sleep(Duration::from_secs(2));
             continue;
         }
+        // Rest mode: no pass (scan, build, register, purge) until the wake.
+        if rest::resting() {
+            state.busy.store(false, Ordering::SeqCst);
+            rest::wait_awake();
+            continue;
+        }
         // Held to the end of the pass (dropped at `continue` and before the wait): /api/delete waits on it.
         let work = state.work.lock().unwrap();
         // A self-update is under way: the new copy quits this one soon, so no build starts that it
@@ -1294,9 +1309,10 @@ fn main() {
         let roots = usable_roots(if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() });
         // An image is attached only while MaxPack mounts now, asked right before each attach (another mounter may
         // start, or a game, during the pass).
-        let r = scan::scan(&roots, &s.exclude, s.backports, s.stability_wait_secs, &|| state.mounts() && !state.paused());
+        let r = scan::scan(&roots, &s.exclude, s.backports, s.stability_wait_secs,
+            &|| state.mounts() && !state.paused() && !rest::resting());
         let scan_ms = pass.elapsed().as_millis();
-        if state.paused() || !state.mounts() {
+        if state.paused() || !state.mounts() || rest::resting() {
             continue;
         }
         // What this pass leaves to another tool (Ruling R6): the titles of the held games and of the excluded images
@@ -1318,10 +1334,10 @@ fn main() {
             let kept: Vec<String> = keep.iter().chain(&left.spare).cloned().collect();
             // Looked at again before each title: purge unmounts /system_ex/app/<TID>, where another
             // mounter started meanwhile may have mounted that title id.
-            match cache::purge(&kept, &|| state.mounts()) {
+            match cache::purge(&kept, &|| state.mounts() && !rest::resting()) {
                 Ok(true) => log!("caches purged; {} kept for rebuild", keep.len()),
                 Ok(false) => {
-                    log!("purge stopped: MaxPack does not mount now (another mounter, or no kstuff); it goes on once MaxPack mounts again");
+                    log!("purge stopped: MaxPack does not mount now (another mounter, no kstuff, or rest mode); it goes on once MaxPack mounts again");
                     state.purge.store(true, Ordering::SeqCst);
                 }
                 Err(e) => log!("purge {}: {e}", cache::CACHES),
@@ -1376,6 +1392,12 @@ fn main() {
                 full = false;
                 break;
             }
+            // Rest mode: the pass ends here; the next one, after the wake, goes on from this title.
+            if rest::resting() {
+                log!("pass stopped before {}: rest mode", src.title_id);
+                full = false;
+                break;
+            }
             // Excluded since this pass loaded the settings (POST /api/settings): left alone now. An image game goes
             // by its image file (Ruling R11).
             if scan::excluded(src.origin(), &state.settings.lock().unwrap().exclude) {
@@ -1389,10 +1411,10 @@ fn main() {
         // and installs them.
         // ponytail: a title already on the home screen (a rebuild) is only remounted then; its
         // app.db row keeps the old version and name until its next full register.
-        if !state.paused() && state.mounts() {
+        if !state.paused() && state.mounts() && !rest::resting() {
             install_staged(&state, &s, &mut staged, &mut registered, &mut failed);
         }
-        if full_pass && full && !state.paused() && state.mounts() {
+        if full_pass && full && !state.paused() && state.mounts() && !rest::resting() {
             auto_remove(&state, &s, &r, &left.spare, &mut timers, t0.elapsed().as_secs());
         }
         full_pass |= full;

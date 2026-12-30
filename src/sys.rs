@@ -18,6 +18,11 @@ const LOG_MAX: u64 = 1 << 20;
 /// Settings `log`: false = no maxpack.log writes (stdout still gets every line). Set by main on each
 /// config load; true until the first one, so start-up problems are logged.
 pub static LOG_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Rest mode (src/rest.rs): lines wait in memory, with their own time stamps, and the first one after it is false
+/// again writes them all. stdout still gets each line at once.
+pub static LOG_HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The most lines kept in memory in rest mode; older ones are dropped and counted.
+const HELD_MAX: usize = 20_000;
 
 /// Milliseconds since boot (CLOCK_MONOTONIC).
 pub fn uptime_ms() -> u64 {
@@ -43,8 +48,21 @@ fn stamp() -> String {
 pub fn log_line(line: &str) {
     let line = stamp() + line;
     // Serialized, so two threads never rotate at once. A poisoned lock still logs.
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    static HELD: std::sync::Mutex<(std::collections::VecDeque<String>, usize)> =
+        std::sync::Mutex::new((std::collections::VecDeque::new(), 0));
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    if LOG_HOLD.load(std::sync::atomic::Ordering::SeqCst) {
+        let (lines, dropped) = &mut *held;
+        if lines.len() >= HELD_MAX {
+            lines.pop_front();
+            *dropped += 1;
+        }
+        lines.push_back(line.clone());
+        drop(held);
+        let _ = writeln!(io::stdout().lock(), "{line}");
+        return;
+    }
+    let (lines, dropped) = std::mem::take(&mut *held);
     let open = || std::fs::OpenOptions::new().create(true).append(true).open(LOG_PATH);
     let on = LOG_FILE.load(std::sync::atomic::Ordering::Relaxed);
     let mut f = if on { open() } else { Err(io::ErrorKind::Unsupported.into()) };
@@ -52,9 +70,15 @@ pub fn log_line(line: &str) {
         f = std::fs::File::create(LOG_PATH);
     }
     if let Ok(mut f) = f {
+        if dropped > 0 {
+            let _ = writeln!(f, "{}(rest mode: {dropped} older lines were not kept)", stamp());
+        }
+        for l in &lines {
+            let _ = writeln!(f, "{l}");
+        }
         let _ = writeln!(f, "{line}");
     }
-    drop(guard);
+    drop(held);
     // stdout is elfldr's socket; once the sender hangs up a write fails. println! would panic
     // (panic=abort ends the payload), so the error is ignored.
     let _ = writeln!(io::stdout().lock(), "{line}");
@@ -64,6 +88,10 @@ pub fn log_line(line: &str) {
 /// survive a console that hangs or reboots right after (the page cache is lost then).
 pub fn log_line_synced(line: &str) {
     log_line(line);
+    // Rest mode: the line waits in memory, nothing is written now.
+    if LOG_HOLD.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     if let Ok(f) = std::fs::OpenOptions::new().append(true).open(LOG_PATH) {
         let _ = f.sync_all();
     }

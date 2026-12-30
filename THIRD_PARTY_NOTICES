@@ -9,6 +9,9 @@ below, whose terms require these notices to accompany binary distributions.
   ported from v0.3.2, https://github.com/quer3q/kraken-mount/tree/v0.3.2
   Also from v0.4.2: src/image.rs is ported by hand from v0.4.2's src/image.rs (sakulsol's PR #129, merged as
   d8bc52ba, and quer3q's 7effbfd6). Corresponding Source: https://github.com/quer3q/kraken-mount/tree/v0.4.2
+  Also from v0.6.5: the rest-mode watch of src/rest.rs (the event flag SceSystemStateMgrInfo, its states and the wake
+  grace) and the log lines held in memory in rest mode (src/sys.rs) are ported by hand from v0.6.5's src/shutdown.rs and
+  src/sys.rs (commits b80f7053 and 8bd63b3d). Corresponding Source: https://github.com/quer3q/kraken-mount/tree/v0.6.5
 - ShadowMountPlus by drakmor: the image mounting of src/image.rs comes from its src/sm_image.c and
   src/sm_mount_device.c through Kraken Mount v0.4.2, and MaxPack recognises its image mounts by its
   mount-point names: GPL-3.0 (MaxPack's licence; text in LICENSE).

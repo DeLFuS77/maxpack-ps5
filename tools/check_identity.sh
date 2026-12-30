@@ -22,6 +22,8 @@ EXCEPTIONS=(
   '^\.github/ISSUE_TEMPLATE/bug_report\.yml:[0-9]+: *- Kraken Mount$'
   # The credit line of the image mounting ported from the original (GPL-3.0 §5a): exactly this module doc line.
   '^src/image\.rs:[0-9]+: *//! Ported from Kraken Mount v0\.4\.2 src/image\.rs \(sakulsol, quer3q\), itself a port of ShadowMountPlus sm_image\.c / sm_mount_device\.c\.$'
+  # The credit line of the rest-mode watch ported from the original: exactly this module doc line.
+  '^src/rest\.rs:[0-9]+: *//! Ported from Kraken Mount v0\.6\.5 src/shutdown\.rs \(quer3q, b80f7053 and 8bd63b3d\), only the watch and the log hold\.$'
 )
 # The console checklist tests the original mounter itself (before anything, coming from it and
 # going back to it), so there, and only there, it may name it, its data folder and its process:
