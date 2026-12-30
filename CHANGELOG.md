@@ -3,11 +3,13 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
-## [Unreleased]
+## 1.7.2 - 2026-12-31
+
+MaxPack for the console waits while the console is in rest mode, and goes on after the wake. Not tried on a console yet.
 
 ### Fixed
 
-- **Rest mode**: MaxPack for the console no longer reads or writes the drives while the console is in rest mode, which can make the console crash (found by Kraken Mount, whose watch of the system state is ported). From rest mode until 10 s after the wake, the receive from the PC, the copies, the verifies, the installs, the cache builds, the save jobs, the `.pkg` install queue, the value finder and the downloads wait at their next step, and go on by themselves afterwards; the log lines are kept in memory and written after the wake. The page says on each job's line that it is paused because the console is in rest mode. Not tried on a console yet.
+- **Rest mode**: MaxPack for the console no longer reads or writes the drives while the console is in rest mode, which can make the console crash (found by Kraken Mount, whose watch of the system state is ported). From rest mode until 10 s after the wake, the receive from the PC, the copies, the verifies, the cache builds, the save jobs, the `.pkg` install queue, the value finder and the downloads wait at their next step, and go on by themselves afterwards; the log lines are kept in memory and written after the wake. The page says on each job's line that it is paused because the console is in rest mode. Not tried on a console yet.
 
 ## 1.7.1 - 2026-12-27
 
