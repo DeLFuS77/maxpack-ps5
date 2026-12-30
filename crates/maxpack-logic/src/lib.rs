@@ -25,6 +25,7 @@ pub mod presence;
 pub mod receive;
 pub mod recommended;
 pub mod report;
+pub mod rest;
 pub mod roots;
 pub mod sandbox;
 pub mod self_copy;
