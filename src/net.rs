@@ -204,8 +204,17 @@ pub fn too_large(e: &io::Error) -> bool {
 }
 
 /// GETs url (https:// or http://) and returns the body: Err on a non-200 status (`status_of`), a
-/// sce error (hex code in the message) or a body over max bytes (`too_large`).
+/// sce error (hex code in the message) or a body over max bytes (`too_large`). In rest mode it waits for the wake
+/// before the request and again before it returns, as its callers write what it got (the self-update, ampr-emu-ng,
+/// the recommended settings, cheat files).
 pub fn https_get(url: &str, max: usize) -> io::Result<Vec<u8>> {
+    crate::rest::wait_awake();
+    let got = get(url, max);
+    crate::rest::wait_awake();
+    got
+}
+
+fn get(url: &str, max: usize) -> io::Result<Vec<u8>> {
     request(url, c"GET", HTTP_TIMEOUT_US, |req, status| {
         if status != 200 {
             return Err(io::Error::other(HttpStatus { url: url.to_string(), status }));

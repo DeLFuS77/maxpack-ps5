@@ -146,6 +146,8 @@ fn work(state: Arc<State>, folder: PathBuf, items: Vec<Item>) {
     // The titles of the games this run installed.
     let mut installed_now: Vec<String> = Vec::new();
     for (i, item) in items.iter().enumerate() {
+        // Rest mode: no package starts until the wake (a Stop ends the wait and skips the rest).
+        crate::rest::wait_awake_or(|| STOP.load(Ordering::SeqCst));
         if STOP.load(Ordering::SeqCst) {
             set(i, |p| (p.state, p.error) = ("skipped", Some("stopped".into())));
             continue;
@@ -192,6 +194,7 @@ fn work(state: Arc<State>, folder: PathBuf, items: Vec<Item>) {
                 // installer itself said it was completed. A package that failed, or whose end was only guessed from the bytes
                 // standing still, stays.
                 if strong {
+                    crate::rest::wait_awake();
                     match std::fs::remove_file(&path) {
                         Ok(()) => log!("pkg-install: {}: installed; deleted {}", item.name, path.display()),
                         Err(e) => log!("pkg-install: {}: installed; could not delete {}: {e}", item.name, path.display()),
@@ -238,14 +241,23 @@ fn install_one(i: usize, path: &std::path::Path, name: &str) -> Result<bool, Str
     let content = unsafe { CStr::from_ptr(cid.as_ptr()) }.to_string_lossy().into_owned();
     log!("pkg-install: {name}: accepted as {content} (type {kind})");
     let ccid = CString::new(content.clone()).map_err(|_| "NUL in the content id".to_string())?;
-    let begun = Instant::now();
+    let mut begun = Instant::now();
     let mut last_change = Instant::now();
+    let mut wakes = crate::rest::wakes();
     let mut last = (String::new(), 0u64, 0i32);
     let mut seen = false;
     let mut settled = 0u32;
     let mut logged = None;
     loop {
         std::thread::sleep(POLL);
+        // Rest mode: the installer is not asked meanwhile, and its time limits start again after the wake (what the system
+        // does with the install in the meantime is its own).
+        if crate::rest::resting() || crate::rest::wakes() != wakes {
+            crate::rest::wait_awake();
+            wakes = crate::rest::wakes();
+            (begun, last_change, settled) = (Instant::now(), Instant::now(), 0);
+            continue;
+        }
         let mut state = [0 as c_char; 16];
         let (mut done, mut total, mut copy, mut code, mut copy_only) = (0u64, 0u64, 0 as c_int, 0 as c_int, 0 as c_int);
         let rc = unsafe { mp_pkg_status(ccid.as_ptr(), kind, state.as_mut_ptr(), &mut done, &mut total, &mut copy, &mut code, &mut copy_only) };

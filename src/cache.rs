@@ -134,6 +134,8 @@ fn extract<R: PRead>(p: &Pkg, io: &R, e: &Entry, dest: &Path, buf: &mut [u8]) ->
     let mut out = File::create(dest)?;
     let mut off = 0u64;
     while off < e.size {
+        // Rest mode: no write until the wake (DESIGN.md "Rest mode").
+        crate::rest::wait_awake();
         let n = p.read_at(io, e, off, buf).map_err(vfs)?;
         if n == 0 {
             return Err(bad(format!("{}: short read at {off}", e.path)));
@@ -143,6 +145,20 @@ fn extract<R: PRead>(p: &Pkg, io: &R, e: &Entry, dest: &Path, buf: &mut [u8]) ->
     }
     drop(out);
     exec_mode(dest)
+}
+
+/// `fs::copy` in 8 MiB steps that waits while the console rests; `to` gets 0777 (exec_mode).
+fn copy_file(from: &Path, to: &Path) -> Result<()> {
+    use std::io::Read;
+    let (src, mut out) = (File::open(from)?, File::create(to)?);
+    loop {
+        crate::rest::wait_awake();
+        if std::io::copy(&mut (&src).take(8 << 20), &mut out)? == 0 {
+            break;
+        }
+    }
+    drop(out);
+    exec_mode(to)
 }
 
 /// 0777, like SMP's fakelib copies: the PS5 loader refuses a module whose file has no
@@ -209,6 +225,7 @@ fn clear_build(dir: &Path) -> Result<()> {
             continue;
         }
         let path = dir.join(rel);
+        crate::rest::wait_awake();
         match fs::symlink_metadata(&path) {
             Ok(m) if m.is_dir() => dirs.push(path),
             Ok(_) => fs::remove_file(&path)?,
@@ -940,9 +957,7 @@ fn copy_flat(from: &Path, to: &Path, keep: impl Fn(&str) -> bool) -> Result<()> 
         if !fs::metadata(e.path()).is_ok_and(|m| m.is_file()) || !keep(&name) {
             continue;
         }
-        let dest = to.join(&name);
-        fs::copy(e.path(), &dest)?;
-        exec_mode(&dest)?;
+        copy_file(&e.path(), &to.join(&name))?;
     }
     Ok(())
 }
@@ -1453,8 +1468,7 @@ fn copy_backport(src: &Source, dir: &Path, keep: impl Fn(&str) -> bool) -> Resul
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(&path, &dest)?;
-        exec_mode(&dest)?;
+        copy_file(&path, &dest)?;
         out.push((rel.to_string(), m.len()));
     }
     Ok(out)
@@ -1500,6 +1514,8 @@ fn build_p5z(src: &Source, s: &Settings, dir: &Path, start: SystemTime, inputs: 
     // Each path is loose_dest-checked: relative, no `..`, never MaxPack's own names; under `dir` only.
     for (l, _) in loose.iter().filter(|(_, d)| *d == LooseDest::App0) {
         let dest = dir.join(&l.path);
+        // The engine's extract does not look at its pause: rest mode waits between two files.
+        crate::rest::wait_awake();
         play.extract(&l.path, &dest)?;
         exec_mode(&dest)?;
     }

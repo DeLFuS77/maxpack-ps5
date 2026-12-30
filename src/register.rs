@@ -510,6 +510,8 @@ pub fn spawn_snd0info(title_id: &str, delay_ms: u64) {
     let tid = title_id.to_string();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+        // app.db is not written while the console rests.
+        crate::rest::wait_awake();
         set_snd0info(&tid);
     });
 }

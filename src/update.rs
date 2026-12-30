@@ -242,6 +242,7 @@ pub fn go_back(paused: &dyn Fn() -> bool, pass_idle: &dyn Fn() -> bool, installe
 /// put itself back as the tile's copy at the next start). Each keeps its previous version. A failure is
 /// logged: the ELF still goes to elfldr.
 fn save(elf: &[u8], what: &str) {
+    crate::rest::wait_awake();
     let mut paths = vec![PathBuf::from(crate::SELF_COPY)];
     paths.extend(crate::own_elf().filter(|p| p.as_path() != Path::new(crate::SELF_COPY)));
     for p in paths {
