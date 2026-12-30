@@ -1011,7 +1011,7 @@ minute):
   `GET /maxpack.appcache` the AppCache manifest (version + page hash). These three are `no-cache`,
   the rest `no-store`.
 - `GET /api/state`:
-  `{version, update:{version, size, tls_passed}|null (a newer release found at start, see Self-update), tls_check:{passed?, at?, version?, running} (the secure-connection self-test), busy, paused, waiting:"kstuff"|"other:<process>"|null, running:[TID], images:[{path, kind:"ffpkg"|"exfat"|"ffpfs"|"ffpfsc", title_id?, code?, detail?}] (images found where a source could be that are not games: each image MaxPack does not play, and each one still being copied; `title_id` from the image's own param.json when it was read, else from a `[TITLE_ID]` in the file name, absent otherwise; `code` only on an image MaxPack does not play: `not_exfat`, `not_ufs2`, `not_pfs`, `not_pfsc`, `unreadable`, `no_game`, `bad_param` or `mount_failed`, with `detail`, the English reason; an image still being copied has neither), games:[{title_id, title_name, version, path, kind:"pkg"|"folder"|"p5z"|"exfat"|"ffpkg"|"ffpfs"|"ffpfsc" (an image game's is its extension), packing:"plain"|"zstd"|"lz4"|null (the game folder's, for an image),
+  `{version, update:{version, size, tls_passed}|null (a newer release found at start, see Self-update), tls_check:{passed?, at?, version?, running} (the secure-connection self-test), busy, paused, resting (rest mode, until 10 s after the wake: see Rest mode), waiting:"kstuff"|"other:<process>"|null, running:[TID], images:[{path, kind:"ffpkg"|"exfat"|"ffpfs"|"ffpfsc", title_id?, code?, detail?}] (images found where a source could be that are not games: each image MaxPack does not play, and each one still being copied; `title_id` from the image's own param.json when it was read, else from a `[TITLE_ID]` in the file name, absent otherwise; `code` only on an image MaxPack does not play: `not_exfat`, `not_ufs2`, `not_pfs`, `not_pfsc`, `unreadable`, `no_game`, `bad_param` or `mount_failed`, with `detail`, the English reason; an image still being copied has neither), games:[{title_id, title_name, version, path, kind:"pkg"|"folder"|"p5z"|"exfat"|"ffpkg"|"ffpfs"|"ffpfsc" (an image game's is its extension), packing:"plain"|"zstd"|"lz4"|null (the game folder's, for an image),
   image (the image file that holds the game, else null; `path` is then its game folder in `/mnt/maxpack/<name>`, or the image file itself for a held or duplicate image, which is never mounted here), held_by (`"ShadowMount+"`|`"Kraken Mount"` when that tool has the image mounted, with status "error" and error_code `image_held`; else null),
   drive, size (an image game's: the image's bytes), status:"pending"|"checking"|"building"|"ready"|"error"|"duplicate", error, installed_copy (the path that
   shows this title id installed on the console, with status "error": MaxPack leaves it alone; else null), error_code ("image_held" for an image another tool has mounted, "no_space" for a .p5z that does not fit, "old_ng" for a .p5z that grew and an ampr-emu-ng that does not play it (Cache), with status "error"; else null), missing_bytes (bytes short, margin included, with `no_space`; else null), cache_size, cache_built, backport,
@@ -1374,6 +1374,36 @@ bytes stay. Delete and eject wait for a copy from or to that file or drive (409)
 of that file or drive (409), and eject for a receive writing on that drive. A save backup (Saves) is a console job
 too, from its start to its end; quitting stops it (its `.part` deleted, its mount taken down), and eject waits for one
 writing on that drive (409).
+
+## Rest mode (`src/rest.rs`, `maxpack_logic::rest`)
+A payload that goes on writing to `/data` or a drive while the console is in rest mode can make the console panic (the
+kernel suspends its disk threads; Kraken Mount v0.6.5 found and fixed it, its commits b80f7053 and 8bd63b3d, and the
+watch is ported from its `src/shutdown.rs`). A thread opens the event flag `SceSystemStateMgrInfo`
+(`sceKernelOpenEventFlag`) and polls it every 100 ms (`sceKernelPollEventFlag`); the state is its low 16 bits.
+`maxpack_logic::rest::Watch` turns the states into events: `SUSPEND_ON_GOING` (300) or `MAIN_ON_STANDBY` (500) begins
+rest mode, `WORKING` (1000) starts a 10 s grace, and rest mode ends when the grace is over (asleep again within it, the
+grace starts over at the next wake). `SHUTDOWN_ON_GOING` (100) only writes the held log lines. If the flag cannot be
+opened, that is logged once and nothing else changes.
+From the start of rest mode to the end of the grace `rest::resting()` is true, and:
+- the engine is paused (`mp_pause_set`): an install, uninstall or verify of the installer and the full verify end the
+  piece they have and take no other;
+- the scan loop starts no pass, and a pass under way stops before its next title (a cache build waits at its next
+  piece or file);
+- the receive from the PC writes no piece (a PUT waits before it; after the wake a connection that went meanwhile ends
+  the PUT as any cut does, what was written stays and the PC goes on from `have`), and its check waits before its next
+  piece; the idle pause applies as always;
+- the copies of a `.p5z`, the save jobs (backup, restore, seal, the PC's upload), the value finder and the quick verify
+  and SHA-256 checks wait before their next piece (a cancel ends the wait);
+- the `.pkg` install queue starts no package and asks the installer nothing; its time limits start again after the
+  wake (the system's own install of the package under way is its own);
+- every download (`net::https_get`: the self-update, ampr-emu-ng, the recommended settings, cheat files) waits before
+  it starts and before it gives what it got to be written; the self-update's save, `verified.json`, the klog capture
+  and the snd0info write to app.db wait too;
+- `maxpack.log` lines are kept in memory with their own time stamps (20000 at most, the oldest dropped and counted) and
+  written at the first line after rest mode, at a console shutdown or when the payload panics; stdout gets each at once.
+Everything goes on by itself after the grace. `/api/state` `resting` lets the page add "paused: rest mode" to the line
+of each job under way (the receive banner, the verify, the install strip and layer, the copies, the save job, the
+update, the value finder). Nothing is unmounted or released in rest mode.
 
 ## Saves (`src/saves.rs`, `ps5/saves.c`, `maxpack_logic::saves`)
 Backups of the console users' PS5 saves, as `.mpsave` files. The user's savedata is only ever read: an image is copied
