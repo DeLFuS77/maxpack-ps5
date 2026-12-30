@@ -1325,6 +1325,8 @@ fn api_state(state: &State, loopback: bool) -> Vec<u8> {
         "tls_check": crate::tls::summary(),
         "busy": state.busy.load(Ordering::SeqCst),
         "paused": !running.is_empty(),
+        // Rest mode, until 10 s after the wake (src/rest.rs): the jobs wait meanwhile, and their lines say so.
+        "resting": crate::rest::resting(),
         // null | "kstuff" | "other:<process>"
         "waiting": state.mounter.lock().unwrap().api_waiting(),
         "running": running,

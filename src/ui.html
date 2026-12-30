@@ -2056,7 +2056,8 @@ var MSG = {
     recvPaused: "The receive of {name} is paused: {have} of {size} arrived and stays as {path}. Send it again from the PC to go on where it was.",
     recvPausedWhy: "The receive of {name} stopped ({error}): {have} of {size} arrived and stays as {path}. Send it again from the PC to go on where it was.",
     recvLeftTitle: "Unfinished games from the PC",
-    recvLeftHint: "What sends left on the drives: paused, damaged or never finished. A send of the same file goes on from it; delete the ones you no longer want."
+    recvLeftHint: "What sends left on the drives: paused, damaged or never finished. A send of the same file goes on from it; delete the ones you no longer want.",
+    restWait: "Paused: the console is in rest mode. It goes on by itself once the console wakes."
   },
   ru: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -2604,7 +2605,8 @@ var MSG = {
     recvPaused: "Приём {name} приостановлен: получено {have} из {size}, это остаётся как {path}. Отправьте его с ПК ещё раз, чтобы продолжить с того же места.",
     recvPausedWhy: "Приём {name} остановлен ({error}): получено {have} из {size}, это остаётся как {path}. Отправьте его с ПК ещё раз, чтобы продолжить с того же места.",
     recvLeftTitle: "Незавершённые игры с ПК",
-    recvLeftHint: "Что оставили на дисках отправки: приостановленные, повреждённые или не законченные. Отправка того же файла продолжит с него; удалите те, что больше не нужны."
+    recvLeftHint: "Что оставили на дисках отправки: приостановленные, повреждённые или не законченные. Отправка того же файла продолжит с него; удалите те, что больше не нужны.",
+    restWait: "Приостановлено: консоль в режиме покоя. Продолжится само, когда консоль проснётся."
   }; },
   zh: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -3143,7 +3145,8 @@ var MSG = {
     recvPaused: "{name} 的接收已暂停：已收到 {size} 中的 {have}，保留为 {path}。从电脑再次发送即可从中断处继续。",
     recvPausedWhy: "{name} 的接收已停止（{error}）：已收到 {size} 中的 {have}，保留为 {path}。从电脑再次发送即可从中断处继续。",
     recvLeftTitle: "来自电脑的未完成游戏",
-    recvLeftHint: "发送留在磁盘上的文件：暂停的、损坏的或从未完成的。再次发送同一个文件会从它继续；不再需要的请删除。"
+    recvLeftHint: "发送留在磁盘上的文件：暂停的、损坏的或从未完成的。再次发送同一个文件会从它继续；不再需要的请删除。",
+    restWait: "已暂停：主机处于待机模式。主机唤醒后会自动继续。"
   }; },
   de: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -3691,7 +3694,8 @@ var MSG = {
     recvPaused: "Der Empfang von {name} ist angehalten: {have} von {size} sind angekommen und bleiben als {path}. Sende es vom PC erneut, um dort weiterzumachen.",
     recvPausedWhy: "Der Empfang von {name} wurde gestoppt ({error}): {have} von {size} sind angekommen und bleiben als {path}. Sende es vom PC erneut, um dort weiterzumachen.",
     recvLeftTitle: "Unfertige Spiele vom PC",
-    recvLeftHint: "Was Sendungen auf den Laufwerken zurückgelassen haben: angehalten, beschädigt oder nie fertig. Ein erneutes Senden derselben Datei macht mit ihr weiter; lösche, was du nicht mehr willst."
+    recvLeftHint: "Was Sendungen auf den Laufwerken zurückgelassen haben: angehalten, beschädigt oder nie fertig. Ein erneutes Senden derselben Datei macht mit ihr weiter; lösche, was du nicht mehr willst.",
+    restWait: "Angehalten: Die Konsole ist im Ruhemodus. Es geht von selbst weiter, sobald die Konsole aufwacht."
   }; },
   es: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -4171,7 +4175,8 @@ var MSG = {
     recvPaused: "La recepción de {name} está en pausa: han llegado {have} de {size} y se quedan como {path}. Envíalo otra vez desde el PC para seguir donde iba.",
     recvPausedWhy: "La recepción de {name} se ha parado ({error}): han llegado {have} de {size} y se quedan como {path}. Envíalo otra vez desde el PC para seguir donde iba.",
     recvLeftTitle: "Juegos del PC sin terminar",
-    recvLeftHint: "Lo que dejaron los envíos en los discos: en pausa, dañados o sin terminar. Un envío del mismo archivo sigue desde él; borra los que ya no quieras."
+    recvLeftHint: "Lo que dejaron los envíos en los discos: en pausa, dañados o sin terminar. Un envío del mismo archivo sigue desde él; borra los que ya no quieras.",
+    restWait: "En pausa: la consola está en modo de reposo. Sigue sola en cuanto la consola despierte."
   }; },
   fr: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -4721,7 +4726,8 @@ var MSG = {
     recvPaused: "La réception de {name} est en pause : {have} sur {size} sont arrivés et restent sous {path}. Renvoyez-le depuis le PC pour reprendre là où il en était.",
     recvPausedWhy: "La réception de {name} s'est arrêtée ({error}) : {have} sur {size} sont arrivés et restent sous {path}. Renvoyez-le depuis le PC pour reprendre là où il en était.",
     recvLeftTitle: "Jeux du PC inachevés",
-    recvLeftHint: "Ce que des envois ont laissé sur les disques : en pause, endommagés ou jamais finis. Un envoi du même fichier reprend à partir de lui ; supprimez ceux dont vous ne voulez plus."
+    recvLeftHint: "Ce que des envois ont laissé sur les disques : en pause, endommagés ou jamais finis. Un envoi du même fichier reprend à partir de lui ; supprimez ceux dont vous ne voulez plus.",
+    restWait: "En pause : la console est en mode repos. Cela reprend tout seul dès que la console se réveille."
   }; },
   ja: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -5262,7 +5268,8 @@ var MSG = {
     recvPaused: "{name} の受信は一時停止中です: {size} 中 {have} が届き、{path} として残っています。PC からもう一度送ると続きから再開します。",
     recvPausedWhy: "{name} の受信は止まりました（{error}）: {size} 中 {have} が届き、{path} として残っています。PC からもう一度送ると続きから再開します。",
     recvLeftTitle: "PC からの未完了のゲーム",
-    recvLeftHint: "送信がドライブに残したもの（一時停止、破損、未完了）。同じファイルをもう一度送るとそこから続きます。不要なものは削除してください。"
+    recvLeftHint: "送信がドライブに残したもの（一時停止、破損、未完了）。同じファイルをもう一度送るとそこから続きます。不要なものは削除してください。",
+    restWait: "一時停止中：本体がレストモードです。本体が復帰すると自動で再開します。"
   }; },
   pt: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -5810,7 +5817,8 @@ var MSG = {
     recvPaused: "O recebimento de {name} está pausado: {have} de {size} chegaram e ficam como {path}. Envie de novo do PC para continuar de onde parou.",
     recvPausedWhy: "O recebimento de {name} parou ({error}): {have} de {size} chegaram e ficam como {path}. Envie de novo do PC para continuar de onde parou.",
     recvLeftTitle: "Jogos do PC não terminados",
-    recvLeftHint: "O que envios deixaram nos discos: pausados, danificados ou nunca terminados. Um envio do mesmo arquivo continua a partir dele; apague os que não quiser mais."
+    recvLeftHint: "O que envios deixaram nos discos: pausados, danificados ou nunca terminados. Um envio do mesmo arquivo continua a partir dele; apague os que não quiser mais.",
+    restWait: "Pausado: o console está em modo de descanso. Continua sozinho assim que o console acordar."
   }; },
   it: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -6359,7 +6367,8 @@ var MSG = {
     recvPaused: "La ricezione di {name} è in pausa: sono arrivati {have} di {size} e restano come {path}. Invialo di nuovo dal PC per riprendere da dove era.",
     recvPausedWhy: "La ricezione di {name} si è fermata ({error}): sono arrivati {have} di {size} e restano come {path}. Invialo di nuovo dal PC per riprendere da dove era.",
     recvLeftTitle: "Giochi dal PC non finiti",
-    recvLeftHint: "Ciò che gli invii hanno lasciato sui dischi: in pausa, danneggiati o mai finiti. Un invio dello stesso file riprende da esso; elimina quelli che non vuoi più."
+    recvLeftHint: "Ciò che gli invii hanno lasciato sui dischi: in pausa, danneggiati o mai finiti. Un invio dello stesso file riprende da esso; elimina quelli che non vuoi più.",
+    restWait: "In pausa: la console è in modalità riposo. Riprende da sola appena la console si riattiva."
   }; },
   ko: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -6899,7 +6908,8 @@ var MSG = {
     recvPaused: "{name} 받기가 일시 중지되었습니다: {size} 중 {have}이(가) 도착해 {path}(으)로 남아 있습니다. PC에서 다시 보내면 이어서 받습니다.",
     recvPausedWhy: "{name} 받기가 멈췄습니다({error}): {size} 중 {have}이(가) 도착해 {path}(으)로 남아 있습니다. PC에서 다시 보내면 이어서 받습니다.",
     recvLeftTitle: "PC에서 온 미완료 게임",
-    recvLeftHint: "보내기가 드라이브에 남긴 파일입니다(일시 중지, 손상, 미완료). 같은 파일을 다시 보내면 그 파일에서 이어집니다. 필요 없는 것은 삭제하세요."
+    recvLeftHint: "보내기가 드라이브에 남긴 파일입니다(일시 중지, 손상, 미완료). 같은 파일을 다시 보내면 그 파일에서 이어집니다. 필요 없는 것은 삭제하세요.",
+    restWait: "일시 정지됨: 본체가 휴식 모드입니다. 본체가 깨어나면 저절로 계속됩니다."
   }; },
   ar: function () { return {
     // Header (connection, L1/R1), Settings sections and cards, the key bar
@@ -7446,7 +7456,8 @@ var MSG = {
     recvPaused: "استقبال {name} متوقف مؤقتًا: وصل {have} من {size} ويبقى باسم {path}. أرسله من الحاسوب مرة أخرى للمتابعة من حيث توقف.",
     recvPausedWhy: "توقف استقبال {name} ({error}): وصل {have} من {size} ويبقى باسم {path}. أرسله من الحاسوب مرة أخرى للمتابعة من حيث توقف.",
     recvLeftTitle: "ألعاب غير مكتملة من الحاسوب",
-    recvLeftHint: "ما تركته عمليات الإرسال على الأقراص: متوقفة مؤقتًا أو تالفة أو لم تكتمل. إرسال الملف نفسه يتابع منه؛ احذف ما لم تعد تريده."
+    recvLeftHint: "ما تركته عمليات الإرسال على الأقراص: متوقفة مؤقتًا أو تالفة أو لم تكتمل. إرسال الملف نفسه يتابع منه؛ احذف ما لم تعد تريده.",
+    restWait: "متوقف مؤقتًا: الجهاز في وضع الراحة. يتابع من تلقاء نفسه عندما يستيقظ الجهاز."
   }; }
 };
 // Each language in its own words (dump-forge's names and order), the <html lang> tag where it
@@ -8382,6 +8393,7 @@ function renderVerify(g) {
   if (busy && !mine) lines.push(t('verifyOther', { path: all.path }));
   var now = v ? verifyStatus(v) : '';
   if (now) lines.push(now);
+  if (mine && state.resting) lines.push(t('restWait'));
   if (!mine) lines.push(g.verified ? verifyResult(g.verified) : t('verifyNever'));
   setText($('m-verify-status'), lines.join(' '));
   $('m-verify-status').classList.toggle('bad', !mine && !!(g.verified && !g.verified.ok || v && v.state === 'failed'));
@@ -8936,7 +8948,7 @@ function renderUpdate() {
   var tlsBad = needTls && !tlsRunning() && tlsNotPassed();
   live($('update-msg'), !show ? null : function () {
     if (upd.error) return updErrorText(upd.error);
-    if (upd.busy) return upd.local ? t('updWorking') : t('updRunning', { v: updVersion() });
+    if (upd.busy) return restNote(upd.local ? t('updWorking') : t('updRunning', { v: updVersion() }), true);
     if (!updNeedsTls()) return t('updAvail', { v: updVersion() });
     if (tlsRunning()) return t('tlsChecking');
     return t(tlsNotPassed() ? 'updTlsNotPassed' : 'updNeedsTls', { v: updVersion() });
@@ -9100,6 +9112,8 @@ function bannerButtons() {
 // over every screen. While it is under way, "Stop (keep what arrived)" pauses it (a send again goes on where it was);
 // "Delete what arrived" asks first; Close once it ended. Paused by itself after a while with nothing from the PC.
 var recvClosed = 0;
+// Rest mode (state.resting, src/rest.rs): a job under way waits for the wake by itself; its line says so.
+function restNote(text, on) { return on && state && state.resting ? text + ' ' + t('restWait') : text; }
 function recvText() {
   var r = state && state.receive;
   if (!r) return '';
@@ -9128,7 +9142,7 @@ function recvText() {
 function renderReceive() {
   var r = state && state.receive, under = !!r && (r.state === 'receiving' || r.state === 'verifying');
   var show = !!r && (under || r.seq !== recvClosed);
-  live($('recv-msg'), show ? recvText : null);
+  live($('recv-msg'), show ? function () { return restNote(recvText(), under); } : null);
   $('recv').classList.toggle('show', show);
   var warn = show && (r.state === 'failed' || r.state === 'paused' || (r.state === 'cancelled' && !!r.error));
   $('recv').classList.toggle('ok', show && !warn);
@@ -9683,7 +9697,7 @@ function renderSavesJob(sv) {
   var job = sv.job, last = sv.last;
   setHidden($('sv-job'), !job);
   if (job) {
-    setText($('sv-job-what'), job.title_id + ' / ' + job.dir + ' · ' + t('savesStage_' + job.stage));
+    setText($('sv-job-what'), restNote(job.title_id + ' / ' + job.dir + ' · ' + t('savesStage_' + job.stage), true));
     setText($('sv-job-nums'), fmtSize(job.done) + ' / ' + fmtSize(job.total));
     setShare($('sv-job-bar'), job.total ? job.done / job.total : 0);
   }
@@ -10257,6 +10271,7 @@ function renderInstJob() {
   }
   var waiting = j.kind === 'copy' ? copyQueue().length : inst.queue;
   if (waiting) parts.push(t('iQueue', { n: waiting }));
+  if (state && state.resting) parts.push(t('restWait'));
   setText($('i-job-nums'), parts.join(' · '));
   setHidden($('i-pause'), j.kind !== 'install');
   setText($('i-pause'), t(j.paused ? 'iPausing' : 'iPause'));
@@ -10725,7 +10740,7 @@ function fdRender() {
   var places = Array.isArray(s.places) ? s.places : null;
   var ask = false, rel = false, nonum = false, end = false, say;
   if (!game && !s.busy) say = t('fdNoGame');
-  else if (s.busy) say = t(s.chaining ? 'fdChBusy' : 'fdBusy');
+  else if (s.busy) say = restNote(t(s.chaining ? 'fdChBusy' : 'fdBusy'), true);
   else if (stage === 'snapshot') { say = t('fdSnap'); ask = rel = end = true; }
   else if (stage === 'list' && n === 0) { say = t('fdNone'); end = true; }
   else if (stage === 'list' && places) { say = n === 1 ? t('fdFound') : t('fdFew', { n: n.toLocaleString(lang) }); ask = rel = n > 1; end = true; }

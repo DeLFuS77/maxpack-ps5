@@ -116,6 +116,8 @@ const mock = {
   image_fs: arg('image-fs', 'exfat'),
   image_verify: arg('image-verify', 'sent'),
   drives: Number(arg('drives', '2')),
+  // --resting 1: the console is in rest mode (state.resting): the job lines say the work waits for the wake.
+  resting: arg('resting', '0') === '1',
   many: args.includes('--many'),
   // --covers <file.png>: every game's picture (/icon/, /pic/) is that file, as big as a console's (about 420 KB).
   covers: arg('covers', ''),
@@ -448,7 +450,7 @@ function savesList() {
 
 function apiState(req) {
   return {
-    version, update: updateValue(), update_previous: !!previous, tls_check: tlsCheckValue(), busy: false, paused: runningNow().length > 0, waiting: waitingValue(), running: runningNow(),
+    version, update: updateValue(), update_previous: !!previous, tls_check: tlsCheckValue(), busy: false, paused: runningNow().length > 0, resting: mock.resting, waiting: waitingValue(), running: runningNow(),
     games: games(),
     // Settings > "Add the bundled emulators" (src/web.rs api_state): the reset line names the PlayGo stub only with it on.
     add_emulators: settings.add_emulators,
@@ -1119,6 +1121,7 @@ http.createServer((req, res) => {
     if (p === '/mock') {
       for (const k of ['waiting', 'job', 'last', 'update', 'update_fail', 'tls', 'tls_result', 'ampr_fail', 'image', 'image_fs', 'image_verify']) if (url.searchParams.has(k)) mock[k] = url.searchParams.get(k);
       if (url.searchParams.has('empty')) mock.empty = url.searchParams.get('empty') === '1';
+      if (url.searchParams.has('resting')) mock.resting = url.searchParams.get('resting') === '1';
       if (url.searchParams.has('drives')) mock.drives = Number(url.searchParams.get('drives')) || 2;
       if (url.searchParams.has('receive_delete_fail')) mock.receive_delete_fail = url.searchParams.get('receive_delete_fail') === '1';
       if (url.searchParams.has('receive_quiet_ms')) mock.receive_quiet_ms = Number(url.searchParams.get('receive_quiet_ms')) || 0;
