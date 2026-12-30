@@ -228,8 +228,15 @@ pub fn stop() {
     }
 }
 
-fn cancelled() -> bool {
+fn cancel_asked() -> bool {
     QUIT.load(Ordering::SeqCst) || with(|c| c.cur.as_ref().is_none_or(|x| x.cancel))
+}
+
+/// Asked before each piece and before each step that writes: in rest mode it waits there for the wake first (a cancel
+/// or a quit ends the wait), so nothing is read or written while the console rests (DESIGN.md "Rest mode").
+fn cancelled() -> bool {
+    crate::rest::wait_awake_or(cancel_asked);
+    cancel_asked()
 }
 
 fn set_progress(stage: &'static str, done: u64, total: u64) {

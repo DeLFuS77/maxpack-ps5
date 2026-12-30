@@ -162,7 +162,10 @@ fn progress(done: u64) {
     finder().done = done;
 }
 
+/// Asked before each piece of a search: in rest mode it waits there for the wake first (a cancel ends the wait), so the
+/// lists in /data are not written while the console rests.
 fn cancelled() -> Result<(), (String, String)> {
+    crate::rest::wait_awake_or(|| CANCEL.load(Ordering::SeqCst));
     if CANCEL.load(Ordering::SeqCst) {
         Err(("cancelled".into(), "the search was cancelled".into()))
     } else {

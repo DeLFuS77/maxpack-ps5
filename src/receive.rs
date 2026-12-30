@@ -531,6 +531,9 @@ pub fn put(state: &State, head: &str, query: &str, pre: &[u8], len: Option<u64>,
                 Ok(n) => n,
             }
         };
+        // Rest mode: the piece waits for the wake (no write meanwhile). A connection that went in the meantime then
+        // ends the PUT as any cut does: what was written stays, and the PC goes on from `have`.
+        crate::rest::wait_awake();
         // Not a byte after a pause (or a cancel): checked before each piece, and again before it is counted.
         if let Err(r) = goes_on(&id, gen) {
             failure = Some((r.into(), None));
@@ -674,8 +677,11 @@ extern "C" fn on_verify(_ctx: *mut c_void, done: u64, total: u64) {
     }
 }
 
+/// Asked before each piece of a check: in rest mode it waits there for the wake (a Stop or a Delete ends the wait).
 extern "C" fn verify_stopped(_ctx: *mut c_void) -> std::ffi::c_int {
-    std::ffi::c_int::from(recv().as_ref().is_none_or(|r| r.stop.is_some()))
+    let stop = || recv().as_ref().is_none_or(|r| r.stop.is_some());
+    crate::rest::wait_awake_or(stop);
+    std::ffi::c_int::from(stop())
 }
 
 /// Deletes a `.maxpack-recv` file (already gone is fine), and forgets that its check ended unreadable; Err: the OS
@@ -727,6 +733,7 @@ fn settle(r: &mut Recv, partial: &Path, dest: &Path) -> bool {
 fn verify_received(id: &str) {
     let Some((partial, dest, name, t0)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.partial.clone(), r.dest.clone(), r.name.clone(), r.started_ms))
     else { return };
+    crate::rest::wait_awake();
     // On the disk before it is read back, and before it gets its name.
     if let Err(e) = File::open(&partial).and_then(|f| f.sync_all()) {
         log!("receive: fsync {}: {e}", partial.display());
@@ -746,6 +753,8 @@ fn verify_received(id: &str) {
         QuickOutcome::NotMaxpack => Err("not a .p5z".to_string()),
         o => Ok(o),
     });
+    // The rename (or a cancel's delete) waits for the wake too.
+    crate::rest::wait_awake();
     let mut g = recv();
     let Some(r) = g.as_mut().filter(|r| r.id == id) else { return };
     let now = crate::sys::uptime_ms();
@@ -812,6 +821,7 @@ fn pkg_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64) {
     } else {
         Err(format!("the file on the console is not {size} bytes long"))
     };
+    crate::rest::wait_awake();
     let mut g = recv();
     let Some(r) = g.as_mut().filter(|r| r.id == id) else { return };
     let now = crate::sys::uptime_ms();
@@ -895,6 +905,7 @@ fn exfat_received(id: &str, partial: &Path, dest: &Path, name: &str, t0: u64, be
             logic::believed(prev, crate::image::read_game(partial))
         }, |g| matches!(g, Err(NoGame::Engine(_) | NoGame::Unreadable(_))), stop));
     }
+    crate::rest::wait_awake();
     let mut g = recv();
     let Some(r) = g.as_mut().filter(|r| r.id == id) else { return };
     let now = crate::sys::uptime_ms();

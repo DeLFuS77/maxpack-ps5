@@ -828,8 +828,15 @@ struct Job {
     as_title: Option<String>,
 }
 
-fn cancelled() -> bool {
+fn cancel_asked() -> bool {
     QUIT.load(Ordering::SeqCst) || with(|s| s.cur.as_ref().is_none_or(|c| c.cancel))
+}
+
+/// Asked before each piece and before each step that writes: in rest mode it waits there for the wake first (a cancel
+/// or a quit ends the wait), so nothing is read or written while the console rests (DESIGN.md "Rest mode").
+fn cancelled() -> bool {
+    crate::rest::wait_awake_or(cancel_asked);
+    cancel_asked()
 }
 
 fn progress(stage: &'static str, done: u64, total: u64) {
@@ -1769,6 +1776,8 @@ pub fn upload_put(state: &State, head: &str, query: &str, pre: &[u8], len: Optio
                 Ok(n) => n,
             }
         };
+        // Rest mode: the piece waits for the wake; a connection gone meantime ends the piece as any cut does.
+        crate::rest::wait_awake();
         if let Err(e) = f.write_all_at(&buf[..n], offset + written) {
             return refuse(500, "io_error", format!("write {}: {e}", part.display()));
         }

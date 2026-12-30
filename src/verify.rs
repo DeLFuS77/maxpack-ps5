@@ -192,6 +192,7 @@ pub fn remember(path: &Path, rec: Record) {
         logic::render(s)
     });
     let tmp = format!("{STORE_PATH}.tmp");
+    crate::rest::wait_awake();
     if let Err(e) = std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, STORE_PATH)) {
         log!("verify: write {STORE_PATH}: {e} (the result stays until MaxPack stops)");
     }
@@ -328,8 +329,12 @@ extern "C" fn on_quick(_ctx: *mut c_void, done: u64, total: u64) {
     see(done, total);
 }
 
+/// Asked before each piece of a quick check: in rest mode it waits there for the wake (a cancel ends the wait). The full
+/// verify runs on the engine's threads, which the engine's pause holds (src/rest.rs).
 extern "C" fn quick_cancelled(_ctx: *mut c_void) -> c_int {
-    c_int::from(job().as_ref().is_none_or(|j| j.cancel))
+    let stop = || job().as_ref().is_none_or(|j| j.cancel);
+    crate::rest::wait_awake_or(stop);
+    c_int::from(stop())
 }
 
 fn err_text(buf: &[c_char]) -> String {
