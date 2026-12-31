@@ -3,7 +3,9 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
-## [Unreleased]
+## 1.7.3 - 2026-12-31
+
+MaxPack's icon in ps5-payload-manager. The payload itself is the same as 1.7.2.
 
 ### Fixed
 
