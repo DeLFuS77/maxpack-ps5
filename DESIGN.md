@@ -1277,7 +1277,9 @@ minute):
   tried by the payload job on every push): one payload, `maxpack.elf` of that release with its SHA-256. The address
   to add to the manager is `https://github.com/DeLFuS77/maxpack-ps5/releases/latest/download/payloads.json`. The
   release job refuses a tag that is not `v` plus `Cargo.toml`'s version, so the tag the page compares is the
-  version the ELF reports.
+  version the ELF reports. Its `icons_url` points at `ps5/icons.json` on main (raw.githubusercontent.com), the
+  manager's icon catalog: `ps5/icon.svg` as a base64 SVG data URI under the key `maxpack`, which the payload names
+  as `icon_key`. `ps5/make-icons-json.sh` writes it and the payload job checks it matches `icon.svg` (`--check`).
 
 ## Self copy and start on open (as Dump Forge)
 `ps5/build.sh` builds once, with env `MAXPACK_BUILD_ID` (UTC time and 4 random bytes). The ELF keeps a marker

@@ -142,6 +142,8 @@ jobs:
           cp target/ps5/maxpack.elf .
           sha256sum maxpack.elf | tee SHA256SUMS
       # The release job writes it again for the release; here it is only tried, on every push.
+      - name: icons.json (ps5-payload-manager's icon) matches icon.svg
+        run: bash ps5/make-icons-json.sh --check
       - name: payloads.json (as the release writes it)
         run: bash ps5/make-payloads-json.sh maxpack.elf "$RUNNER_TEMP/payloads.json" && cat "$RUNNER_TEMP/payloads.json"
       - uses: actions/upload-artifact@v4

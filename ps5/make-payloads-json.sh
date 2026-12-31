@@ -18,7 +18,8 @@
 # `filename` is the name the manager saves the payload under; the release asset has the same
 # stable name, so an autoload entry keeps working across updates, and `url` names this release's.
 # The values are all produced here (digits, hex, fixed text), so the JSON is written with printf
-# and needs no jq; the check below parses it back.
+# and needs no jq; the check below parses it back. The icon is in ps5/icons.json on main
+# (ps5/make-icons-json.sh), named by `icons_url` and `icon_key`.
 set -euo pipefail
 
 # Paths are the caller's: only Cargo.toml is read from the repository root.
@@ -50,6 +51,7 @@ sha=$(sha256sum -- "$elf" | cut -d' ' -f1)
 printf '%s\n' \
   '{' \
   '  "name": "MaxPack",' \
+  '  "icons_url": "https://raw.githubusercontent.com/DeLFuS77/maxpack-ps5/main/ps5/icons.json",' \
   '  "payloads": [' \
   '    {' \
   '      "id": "maxpack",' \
@@ -63,7 +65,8 @@ printf '%s\n' \
   "      \"checksum\": \"$sha\"," \
   '      "author": "DeLFuS77",' \
   "      \"source\": \"https://github.com/$repo\"," \
-  "      \"details_url\": \"https://github.com/$repo#readme\"" \
+  "      \"details_url\": \"https://github.com/$repo#readme\"," \
+  '      "icon_key": "maxpack"' \
   '    }' \
   '  ]' \
   '}' > "$out"
@@ -72,7 +75,8 @@ printf '%s\n' \
 # hex characters and the URL names the asset this ELF is.
 if command -v jq > /dev/null; then
   jq -e --arg sha "$sha" --arg asset "$asset" '
-    (.payloads | length == 1)
+    (.payloads | length == 1) and (.icons_url | startswith("https://"))
+    and .payloads[0].icon_key == "maxpack"
     and (.payloads[0] | .name != "" and (.filename | endswith(".elf"))
         and (.url | startswith("https://") and endswith("/" + $asset))
         and .checksum == $sha and (.checksum | test("^[0-9a-f]{64}$")))' "$out" > /dev/null ||
@@ -83,6 +87,7 @@ import json, re, sys
 path, sha, asset = sys.argv[1:]
 doc = json.load(open(path, encoding="utf-8"))
 (p,) = doc["payloads"]
+assert doc["icons_url"].startswith("https://") and p["icon_key"] == "maxpack", doc
 assert p["name"] and p["filename"].endswith(".elf"), p
 assert p["url"].startswith("https://") and p["url"].endswith("/" + asset), p["url"]
 assert p["checksum"] == sha and re.fullmatch("[0-9a-f]{64}", sha), p["checksum"]

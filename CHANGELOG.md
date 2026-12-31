@@ -3,6 +3,12 @@
 What changed in each version of MaxPack for the console. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions are those of `Cargo.toml`.
 
+## [Unreleased]
+
+### Fixed
+
+- **MaxPack's icon in ps5-payload-manager** ([#3](https://github.com/DeLFuS77/maxpack-ps5/issues/3)): the manager showed its generic icon for MaxPack. `payloads.json` now names an icon catalog, `ps5/icons.json` on main, with MaxPack's icon (`ps5/icon.svg`), so the store card and the Launch Payload list show it. The manager refreshes its icon cache within seven days, or at once with Settings › Repository Cache › Clear Cache. Thanks to iManu900809, who asked for it.
+
 ## 1.7.2 - 2026-12-31
 
 MaxPack for the console waits while the console is in rest mode, and goes on after the wake. Not tried on a console yet.
