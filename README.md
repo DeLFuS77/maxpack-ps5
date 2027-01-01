@@ -45,7 +45,7 @@
 - **Saves, cheats and signed updates**, new in 1.6.0: backups and restores of saves, also into the same game of another region and to a console with no jailbreak, with MaxPack for the PC ([more](#saves)); a Cheats tab with a value finder; and a self-update that takes only releases signed by MaxPack's author ([more](#updates)).
 
 > [!NOTE]
-> **Status: early release, help us test.** MaxPack 1.7.3 is the current release (1.0.0 was the first public one). It has
+> **Status: early release, help us test.** MaxPack 1.7.4 is the current release (1.0.0 was the first public one). It has
 > been tested on one console (firmware 13.60) with a handful of games, so expect rough edges. Testing
 > on other firmwares, games and drives is the most useful help right now:
 > [here is how](#help-test-maxpack).
@@ -647,7 +647,7 @@ PFS image, one level deep).
 
 ## Status
 
-MaxPack for the console **1.7.3** is the current release (1.0.0 was the first public one). Honestly, this
+MaxPack for the console **1.7.4** is the current release (1.0.0 was the first public one). Honestly, this
 is where it stands:
 
 | Area | State |
