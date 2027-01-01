@@ -377,6 +377,15 @@ fn start_once(state: &State, req: &logic::StartReq, writer: bool) -> Option<Answ
         Ok(Start::New { have }) => have,
         Err(r) => {
             log!("receive: {:?} ({} bytes) to {:?} refused: {}", req.name, req.size, req.drive, r.detail());
+            if r == Refusal::Exists {
+                // What is there, so that a PC whose receive was at its finish when the payload started again can
+                // tell whether it is its own file: the size of a file, and the SHA-256 an image was sent with.
+                drop(g);
+                let dest = dest.as_deref();
+                let size = dest.and_then(|d| fs::symlink_metadata(d).ok()).filter(|m| m.is_file()).map(|m| m.len());
+                let sha = dest.filter(|_| size.is_some()).and_then(crate::verify::sent_sha);
+                return Some(ok(409, logic::exists_json(size, sha.as_deref())));
+            }
             return Some(r.into());
         }
     };
@@ -610,7 +619,7 @@ fn paused_by(id: &str, gen: u64, why: String, a: Answer) -> Answer {
 }
 
 fn status_of(r: &Recv) -> Value {
-    logic::status_json(r.have, r.size, r.stage, r.verify.as_ref(), r.error.as_deref())
+    logic::status_json(r.have, r.size, r.stage, r.verify.as_ref(), r.error.as_deref(), r.sha256.as_deref())
 }
 
 /// GET /api/receive/status?id=<token>.
@@ -636,11 +645,18 @@ pub fn finish(query: &str, body: &[u8]) -> Answer {
     let Some(_w) = writer() else { return Refusal::State(Stage::Receiving).into() };
     let mut g = swept();
     let Some(r) = by_id(&mut g, &id) else { return Refusal::UnknownId.into() };
-    if let Err(e) = logic::finish_check(r.stage, r.have, r.size) {
-        return e.into();
-    }
     // Start takes only .p5z and image (.exfat, .ffpkg, .ffpfs, .ffpfsc) names; anything else would be checked as a .p5z, as before the v4.
     let kind = logic::kind_of(&r.name).unwrap_or(RecvKind::P5z);
+    if let Err(e) = logic::finish_check(r.stage, r.have, r.size) {
+        // A finish taken already: this one's SHA-256 against it (another send of the same name and size shares the
+        // receive), and the SHA-256 it verifies said (maxpack_logic::receive::finish_refused).
+        let sent = logic::parse_finish(body, kind).ok().flatten();
+        let (e, body) = logic::finish_refused(e, r.sha256.as_deref(), sent.as_deref());
+        if e == Refusal::ShaMismatch {
+            log!("receive: {}: a finish of another SHA-256 refused: it verifies another send's", r.name);
+        }
+        return ok(e.status(), body);
+    }
     let sha = match logic::parse_finish(body, kind) {
         Ok(s) => s,
         Err(e) => {
@@ -696,8 +712,16 @@ fn delete(partial: &Path) -> Result<(), String> {
     }
 }
 
+/// A flush that failed for a reason other than the drive not flushing that kind of thing at all (EINVAL, ENOTSUP,
+/// EOPNOTSUPP: some file systems do not flush a folder): what was written may not be on the disk.
+fn flush_failed(e: &std::io::Error) -> bool {
+    !matches!(e.raw_os_error(), Some(c) if c == libc::EINVAL || c == libc::ENOTSUP || c == libc::EOPNOTSUPP)
+}
+
 /// What arrived and checked out, renamed to its name for the library's next pass: only onto nothing, then its folder
-/// flushed, and the receive is done. false when it could not be: the receive failed, and its error and the log say why.
+/// flushed, and the receive is done. false when it could not be: the receive failed, and its error and the log say why;
+/// or, when the folder could not be flushed, the file is renamed back and the receive pauses as a write error (the
+/// rename may not be on the disk: the PC sends it again as after any write error, and it is verified again).
 fn settle(r: &mut Recv, partial: &Path, dest: &Path) -> bool {
     if let Some(dir) = dest.parent() {
         // only a package's folder is not there already
@@ -720,8 +744,22 @@ fn settle(r: &mut Recv, partial: &Path, dest: &Path) -> bool {
         return false;
     }
     if let Some(dir) = dest.parent() {
-        if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
-            log!("receive: fsync {}: {e} (the rename may not be on the disk yet)", dir.display());
+        match File::open(dir).and_then(|d| d.sync_all()) {
+            Err(e) if flush_failed(&e) => {
+                let why = format!("flush {}: {e}", dir.display());
+                match fs::rename(dest, partial) {
+                    Ok(()) => pause(r, PauseReason::WriteError, Some(why.clone()), &why),
+                    Err(back) => {
+                        r.stage = Stage::Failed;
+                        r.error = Some(format!("{why}; renaming it back to {}: {back}: it is {}, which the drive may not \
+                            keep", partial.display(), dest.display()));
+                        log!("receive: {}: {}", r.name, r.error.as_deref().unwrap_or(""));
+                    }
+                }
+                return false;
+            }
+            Err(e) => log!("receive: fsync {}: {e} (this drive does not flush a folder)", dir.display()),
+            Ok(()) => {}
         }
     }
     r.stage = Stage::Done;
@@ -734,9 +772,21 @@ fn verify_received(id: &str) {
     let Some((partial, dest, name, t0)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.partial.clone(), r.dest.clone(), r.name.clone(), r.started_ms))
     else { return };
     crate::rest::wait_awake();
-    // On the disk before it is read back, and before it gets its name.
+    // On the disk before it is read back, and before it gets its name: a flush that fails pauses it as a write error
+    // (as a PUT's does), so the PC sends it again and it is never verified or named as it may not be on the disk.
     if let Err(e) = File::open(&partial).and_then(|f| f.sync_all()) {
         log!("receive: fsync {}: {e}", partial.display());
+        if flush_failed(&e) {
+            let mut g = recv();
+            let Some(r) = g.as_mut().filter(|r| r.id == id && r.stage == Stage::Verifying) else { return };
+            if r.stop.is_some() {
+                stopped(r, &partial);
+            } else {
+                let why = format!("flush: {e}");
+                pause(r, PauseReason::WriteError, Some(why.clone()), &why);
+            }
+            return;
+        }
     }
     let before = fs::metadata(&partial).ok();
     if logic::kind_of(&name).and_then(RecvKind::image).is_some() {

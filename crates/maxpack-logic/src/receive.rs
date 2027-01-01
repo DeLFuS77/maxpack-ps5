@@ -131,6 +131,11 @@ pub enum Refusal {
     /// A discard of the file a receive is receiving now, which had data within DISCARD_QUIET_MS or has a data
     /// request in flight: busy for this many more seconds at least.
     Receiving { retry_after: u64 },
+    /// A finish on a receive that verifies (or verified) a finish of another SHA-256: another send of the same name
+    /// and size shares the receive, and its finish was taken first.
+    ShaMismatch,
+    /// Something that is not a file (a folder, a link) is at `<name>.maxpack-recv`.
+    NotAFile,
 }
 
 impl Refusal {
@@ -142,7 +147,7 @@ impl Refusal {
             Refusal::BadRequest(_) | Refusal::BadName | Refusal::BadSize | Refusal::BadSha256 | Refusal::Fat32 | Refusal::PastSize => 400,
             Refusal::NoDrive | Refusal::UnknownId => 404,
             Refusal::Exists | Refusal::Busy(_) | Refusal::Offset(_) | Refusal::State(_) | Refusal::Incomplete(_)
-            | Refusal::Paused { .. } => 409,
+            | Refusal::Paused { .. } | Refusal::ShaMismatch | Refusal::NotAFile => 409,
             Refusal::NoSpace { .. } => 507,
             Refusal::TooLarge => 413,
             Refusal::LengthRequired => 411,
@@ -175,6 +180,8 @@ impl Refusal {
             Refusal::Paused { .. } => "paused",
             Refusal::DeleteFailed(_) => "delete_failed",
             Refusal::Receiving { .. } => "busy",
+            Refusal::ShaMismatch => "sha_mismatch",
+            Refusal::NotAFile => "not_a_file",
         }
     }
 
@@ -207,6 +214,8 @@ impl Refusal {
             Refusal::Receiving { retry_after } => format!(
                 "a receive of this file is under way: it can be deleted once no data came from the PC for {} s (in {retry_after} s at the soonest)",
                 DISCARD_QUIET_MS / 1000),
+            Refusal::ShaMismatch => "the receive verifies a finish of another SHA-256: another send of this file finished first".into(),
+            Refusal::NotAFile => format!("something that is not a file is where the receive writes ({PARTIAL_SUFFIX}): remove it"),
         }
     }
 
@@ -498,7 +507,7 @@ pub fn start_gate(f: &StartFacts) -> Result<Start, Refusal> {
         return Err(Refusal::Busy(b));
     }
     if f.partial == Some(u64::MAX) {
-        return Err(Refusal::Exists);
+        return Err(Refusal::NotAFile);
     }
     let have = match unpause {
         Some(Some(exact)) => exact,
@@ -645,6 +654,40 @@ pub fn put_goes_on(stage: State, gen: u64, checked_gen: u64, have: u64, paused_f
 /// receive under way, as it is) does not.
 pub fn start_needs_writer(s: Start) -> bool {
     !matches!(s, Start::Resume { .. })
+}
+
+/// The answer to a start refused `exists`: with the size of the file there when it is a file, and the SHA-256 an image
+/// was sent with while it is that file (crate::verify::sent_sha), so that a PC whose receive was at its finish when the
+/// payload started again can tell whether it is its own file.
+pub fn exists_json(size: Option<u64>, sha256: Option<&str>) -> Value {
+    let mut v = Refusal::Exists.json();
+    if let Some(n) = size {
+        v["size"] = n.into();
+    }
+    if let Some(s) = sha256 {
+        v["sha256"] = s.into();
+    }
+    v
+}
+
+/// A finish refused by finish_check (`e`), on a receive whose finish carried `taken` (an image's SHA-256), this one
+/// carrying `sent`: a receive that verifies or verified one already answers `sha_mismatch` to another SHA-256 (another
+/// send's finish), and `state` with the SHA-256 it verifies otherwise, so the PC takes that verify as its own only when
+/// it is. Every other refusal is as it is.
+pub fn finish_refused(e: Refusal, taken: Option<&str>, sent: Option<&str>) -> (Refusal, Value) {
+    let Refusal::State(_) = e else {
+        let j = e.json();
+        return (e, j);
+    };
+    let e = match (taken, sent) {
+        (Some(t), Some(s)) if t != s => Refusal::ShaMismatch,
+        _ => e,
+    };
+    let mut j = e.json();
+    if let Some(t) = taken {
+        j["sha256"] = t.into();
+    }
+    (e, j)
 }
 
 /// `POST /api/receive/finish`: only a receive that has every byte.
@@ -1090,9 +1133,9 @@ pub fn read_tries<T>(mut read: impl FnMut(Option<&T>) -> T, again: impl Fn(&T) -
     t
 }
 
-/// `GET /api/receive/status`'s answer: `{"have","size","state","verify":{bytes,total,nbad,bad:[...]}|null,"error"}`,
-/// and `reason` when paused.
-pub fn status_json(have: u64, size: u64, state: State, verify: Option<&VerifyProgress>, error: Option<&str>) -> Value {
+/// `GET /api/receive/status`'s answer: `{"have","size","state","verify":{bytes,total,nbad,bad:[...]}|null,"error",
+/// "sha256"}` (`sha256`: that of the image finish it verifies or verified, null for none), and `reason` when paused.
+pub fn status_json(have: u64, size: u64, state: State, verify: Option<&VerifyProgress>, error: Option<&str>, sha256: Option<&str>) -> Value {
     // Each item as the PC's `maxpack verify --quick --json` gives it: a volume by its number, a file by its path, and
     // `found` only when something whole could be hashed.
     let verify = verify.map(|v| {
@@ -1109,7 +1152,7 @@ pub fn status_json(have: u64, size: u64, state: State, verify: Option<&VerifyPro
         }).collect();
         json!({"bytes": v.bytes, "total": v.total, "nbad": v.nbad, "bad": bad})
     });
-    let mut s = json!({"have": have, "size": size, "state": state.name(), "verify": verify, "error": error});
+    let mut s = json!({"have": have, "size": size, "state": state.name(), "verify": verify, "error": error, "sha256": sha256});
     if let State::Paused(reason) = state {
         s["reason"] = reason.name().into();
     }
@@ -1213,9 +1256,9 @@ mod tests {
         let j = r.json();
         assert_eq!((j["error"].as_str(), j["reason"].as_str(), j["have"].as_u64()), (Some("paused"), Some("stopped"), Some(40)));
         // The status says it with its reason; any other state has none.
-        let s = status_json(40, 100, State::Paused(PauseReason::Idle), None, None);
+        let s = status_json(40, 100, State::Paused(PauseReason::Idle), None, None, None);
         assert_eq!((s["state"].as_str(), s["reason"].as_str()), (Some("paused"), Some("idle")));
-        assert!(status_json(40, 100, State::Receiving, None, None).get("reason").is_none());
+        assert!(status_json(40, 100, State::Receiving, None, None, None).get("reason").is_none());
     }
 
     #[test]
@@ -1368,7 +1411,8 @@ mod tests {
         assert_eq!(start_gate(&fits), Err(Refusal::Fat32));
         let busy_too = Some(Active { state: State::Receiving, same: false, have: 0 });
         assert_eq!(start_gate(&StartFacts { dest_exists: true, active: busy_too, ..f() }), Err(Refusal::Exists));
-        assert_eq!(start_gate(&StartFacts { partial: Some(u64::MAX), ..f() }), Err(Refusal::Exists));
+        // Something that is not a file where the partial goes has its own code: it is no game that is there already.
+        assert_eq!(start_gate(&StartFacts { partial: Some(u64::MAX), ..f() }), Err(Refusal::NotAFile));
         // The space: what is still to come and the margin.
         let tight = Some(DriveFacts { free: (10 << 30) + MARGIN - 1, fat32: false, usable: true });
         assert_eq!(start_gate(&StartFacts { drive: tight.clone(), ..f() }), Err(Refusal::NoSpace { need: 1, have: 0 }));
@@ -1556,7 +1600,7 @@ mod tests {
         let left = State::Paused(PauseReason::Left);
         assert_eq!(data_check(left, 40, 100, 40, 10), Err(Refusal::Paused { reason: PauseReason::Left, have: 40 }));
         assert_eq!(finish_check(left, 40, 100), Err(Refusal::Paused { reason: PauseReason::Left, have: 40 }));
-        assert_eq!(status_json(40, 100, left, None, None)["reason"], "left");
+        assert_eq!(status_json(40, 100, left, None, None, None)["reason"], "left");
         let paused = Some(Active { state: left, same: true, have: 3 << 30 });
         assert_eq!(start_gate(&StartFacts { active: paused, partial: Some(3 << 30), ..facts() }), Ok(Start::Unpause { have: 3 << 30 }));
         // A discard of it deletes at once.
@@ -1615,6 +1659,43 @@ mod tests {
         for s in [State::Done, State::Failed, State::Cancelled, State::Paused(PauseReason::Idle)] {
             assert_eq!(stop_check(s), Err(Refusal::State(s)));
         }
+    }
+
+    #[test]
+    fn a_finish_of_another_sha256_is_refused() {
+        let (a, b) = ("aa".repeat(32), "bb".repeat(32));
+        // A receive verifying (or that verified) a finish: another finish of another SHA-256 is another send's.
+        for s in [State::Verifying, State::Done, State::Failed] {
+            let (r, j) = finish_refused(Refusal::State(s), Some(&a), Some(&b));
+            assert_eq!((r.status(), r.code()), (409, "sha_mismatch"));
+            assert_eq!(j["error"], "sha_mismatch");
+            assert_eq!(j["sha256"], a.as_str());
+            // The same SHA-256: 409 state, with the SHA-256 it verifies, so the PC knows it is its own.
+            let (r, j) = finish_refused(Refusal::State(s), Some(&a), Some(&a));
+            assert_eq!((r, j["error"].as_str(), j["sha256"].as_str()), (Refusal::State(s), Some("state"), Some(a.as_str())));
+        }
+        // A .p5z (none kept, none sent or one sent that is not kept): 409 state, no SHA-256 to say.
+        let (r, j) = finish_refused(Refusal::State(State::Verifying), None, Some(&b));
+        assert_eq!((r, j.get("sha256")), (Refusal::State(State::Verifying), None));
+        let (r, _) = finish_refused(Refusal::State(State::Verifying), Some(&a), None);
+        assert_eq!(r, Refusal::State(State::Verifying));
+        // Every other refusal is as it was.
+        for e in [Refusal::Incomplete(3), Refusal::Paused { reason: PauseReason::Idle, have: 3 }] {
+            assert_eq!(finish_refused(e.clone(), Some(&a), Some(&b)), (e.clone(), e.json()));
+        }
+    }
+
+    #[test]
+    fn exists_says_what_is_there() {
+        let a = "aa".repeat(32);
+        let j = exists_json(Some(77), Some(&a));
+        assert_eq!((j["error"].as_str(), j["size"].as_u64(), j["sha256"].as_str()), (Some("exists"), Some(77), Some(a.as_str())));
+        let j = exists_json(Some(77), None);
+        assert_eq!((j["size"].as_u64(), j.get("sha256")), (Some(77), None));
+        // Not a file (a folder, a link): no size, as a console of before said.
+        let j = exists_json(None, None);
+        assert_eq!((j.get("size"), j.get("sha256")), (None, None));
+        assert_eq!(j, Refusal::Exists.json());
     }
 
     #[test]
@@ -1807,6 +1888,7 @@ mod tests {
             (Refusal::UnknownId, 404, "unknown_id"), (Refusal::Offset(7), 409, "offset"), (Refusal::PastSize, 400, "past_size"),
             (Refusal::TooLarge, 413, "too_large"), (Refusal::LengthRequired, 411, "length_required"),
             (Refusal::State(State::Done), 409, "state"), (Refusal::Incomplete(3), 409, "incomplete"),
+            (Refusal::ShaMismatch, 409, "sha_mismatch"), (Refusal::NotAFile, 409, "not_a_file"),
         ];
         for (r, status, code) in cases {
             assert_eq!((r.status(), r.code()), (status, code), "{r:?}");
@@ -1842,13 +1924,16 @@ mod tests {
 
     #[test]
     fn the_status() {
-        let s = status_json(5, 10, State::Receiving, None, None);
-        assert_eq!(s, json!({"have": 5, "size": 10, "state": "receiving", "verify": null, "error": null}));
+        let s = status_json(5, 10, State::Receiving, None, None, None);
+        assert_eq!(s, json!({"have": 5, "size": 10, "state": "receiving", "verify": null, "error": null, "sha256": null}));
+        // The SHA-256 of the finish it verifies, so the PC can tell its own finish from another send's.
+        let a = "aa".repeat(32);
+        assert_eq!(status_json(10, 10, State::Verifying, None, None, Some(&a))["sha256"], a.as_str());
         let v = VerifyProgress {
             bytes: 10, total: 10, nbad: 1,
             bad: vec![BadItem { kind: "volume", volume: Some(3), name: "ampr_zstd-003.pak".into(), expected: "aa".into(), found: Some("bb".into()), why: "sha256".into() }],
         };
-        let s = status_json(10, 10, State::Failed, Some(&v), Some("1 of 12 volumes and files do not match"));
+        let s = status_json(10, 10, State::Failed, Some(&v), Some("1 of 12 volumes and files do not match"), None);
         // The shape of the PC's maxpack verify --quick --json: a volume by its number, a file by its path, no found
         // when nothing whole could be hashed.
         assert_eq!(s["verify"], json!({"bytes": 10, "total": 10, "nbad": 1, "bad": [
@@ -1857,7 +1942,7 @@ mod tests {
             bytes: 10, total: 10, nbad: 1,
             bad: vec![BadItem { kind: "file", volume: None, name: "sce_sys/param.json".into(), expected: "aa".into(), found: None, why: "data".into() }],
         };
-        assert_eq!(status_json(10, 10, State::Failed, Some(&v), None)["verify"]["bad"],
+        assert_eq!(status_json(10, 10, State::Failed, Some(&v), None, None)["verify"]["bad"],
             json!([{"path": "sce_sys/param.json", "expected": "aa", "why": "data"}]));
         assert_eq!(s["error"], "1 of 12 volumes and files do not match");
         assert_eq!(s["state"], "failed");
@@ -1955,7 +2040,7 @@ mod tests {
         assert_eq!(sha_verdict(name, 5 << 20, &a, &a), Ok(VerifyProgress { bytes: 5 << 20, total: 5 << 20, nbad: 0, bad: vec![] }));
         let Err((v, e)) = sha_verdict(name, 5 << 20, &a, &b) else { panic!("a mismatch passed") };
         assert_eq!(e, format!("the whole file's SHA-256 is not the one the PC sent (expected {a}, found {b})"));
-        assert_eq!(status_json(5 << 20, 5 << 20, State::Failed, Some(&v), Some(&e))["verify"],
+        assert_eq!(status_json(5 << 20, 5 << 20, State::Failed, Some(&v), Some(&e), None)["verify"],
             json!({"bytes": 5 << 20, "total": 5 << 20, "nbad": 1, "bad": [{"path": name, "why": "sha256", "expected": a, "found": b}]}));
         // Failed in this run: the next start begins from 0, never from what is there.
         let req = StartReq { name: name.into(), size: 3 << 30, drive: "usb0".into() };
