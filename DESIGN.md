@@ -1834,9 +1834,9 @@ adds the image names (`.ffpkg` too, from 1.3.0, and `.ffpfs` and `.ffpfsc` from 
   or verified one already (two sends of the same name and size share the receive under way) is 409 `sha_mismatch` when
   its SHA-256 is another, else 409 `state` with the `sha256` it verifies (`receive::finish_refused`), so the PC takes
   that verify as its own only when it is. A `.p5z` goes through the engine's
-  quick verify. All of it matches: renamed to `<name>` (only onto nothing; the folder `fsync`ed: when that fails for a
-  reason other than the drive not flushing folders at all, EINVAL, ENOTSUP or EOPNOTSUPP, it is renamed back and paused
-  as a write error, so the PC sends it again and it is checked again), `done`, recorded as
+  quick verify. All of it matches: renamed to `<name>` (only onto nothing; the folder `fsync`ed, a failure only logged: the
+  file was flushed and verified, and a rename a power cut loses leaves the `.maxpack-recv`, which the next send resumes
+  and verifies), `done`, recorded as
   verified quickly, and the scan loop is woken, so the library lists it on that pass. Damaged or unreadable: `failed`,
   the file stays `.maxpack-recv` and `verify.bad` and `error` say what failed; a start of that name begins again from 0.
   - **The body (v4).** `{"sha256":"<64 lowercase hex>"}`, the SHA-256 of the whole file the PC sent

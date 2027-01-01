@@ -712,16 +712,8 @@ fn delete(partial: &Path) -> Result<(), String> {
     }
 }
 
-/// A flush of a folder that failed for a reason other than the drive not flushing folders at all (EINVAL, ENOTSUP,
-/// EOPNOTSUPP): the rename may not be on the disk.
-fn flush_failed(e: &std::io::Error) -> bool {
-    !matches!(e.raw_os_error(), Some(c) if c == libc::EINVAL || c == libc::ENOTSUP || c == libc::EOPNOTSUPP)
-}
-
 /// What arrived and checked out, renamed to its name for the library's next pass: only onto nothing, then its folder
-/// flushed, and the receive is done. false when it could not be: the receive failed, and its error and the log say why;
-/// or, when the folder could not be flushed, the file is renamed back and the receive pauses as a write error (the
-/// rename may not be on the disk: the PC sends it again as after any write error, and it is verified again).
+/// flushed, and the receive is done. false when it could not be: the receive failed, and its error and the log say why.
 fn settle(r: &mut Recv, partial: &Path, dest: &Path) -> bool {
     if let Some(dir) = dest.parent() {
         // only a package's folder is not there already
@@ -743,23 +735,13 @@ fn settle(r: &mut Recv, partial: &Path, dest: &Path) -> bool {
         log!("receive: {}: {}", r.name, r.error.as_deref().unwrap_or(""));
         return false;
     }
+    // A folder flush that fails is logged only: the file itself was flushed and verified before the rename, and a
+    // rename a power cut loses leaves the .maxpack-recv, which the next send resumes and verifies again. Failing the
+    // receive on it would risk every receive to a drive whose file system does not flush folders (untested on USB
+    // exFAT).
     if let Some(dir) = dest.parent() {
-        match File::open(dir).and_then(|d| d.sync_all()) {
-            Err(e) if flush_failed(&e) => {
-                let why = format!("flush {}: {e}", dir.display());
-                match fs::rename(dest, partial) {
-                    Ok(()) => pause(r, PauseReason::WriteError, Some(why.clone()), &why),
-                    Err(back) => {
-                        r.stage = Stage::Failed;
-                        r.error = Some(format!("{why}; renaming it back to {}: {back}: it is {}, which the drive may not \
-                            keep", partial.display(), dest.display()));
-                        log!("receive: {}: {}", r.name, r.error.as_deref().unwrap_or(""));
-                    }
-                }
-                return false;
-            }
-            Err(e) => log!("receive: fsync {}: {e} (this drive does not flush a folder)", dir.display()),
-            Ok(()) => {}
+        if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
+            log!("receive: fsync {}: {e} (the rename may not be on the disk yet)", dir.display());
         }
     }
     r.stage = Stage::Done;

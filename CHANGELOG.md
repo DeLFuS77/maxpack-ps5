@@ -7,7 +7,7 @@ What changed in each version of MaxPack for the console. The format follows
 
 ### Fixed
 
-- **A receive from the PC ends as done only for the PC's very file**: a flush of what arrived that fails before the check now pauses the receive as a write error (the PC sends it again) instead of checking and naming a file that may not be on the disk, and so does a failed flush of its folder after the rename (the file gets its `.maxpack-recv` name back). When two sends of the same name and size share the receive, a finish with another SHA-256 than the one being checked is refused (`sha_mismatch`), and the status says which SHA-256 it checks, so the PC no longer takes the other send's check as its own. `exists` now says the size of the file there (and an image's SHA-256), and something that is not a file where the receive writes has its own code (`not_a_file`). Not tried on a console yet.
+- **A receive from the PC ends as done only for the PC's very file**: a flush of what arrived that fails before the check now pauses the receive as a write error (the PC sends it again) instead of checking and naming a file that may not be on the disk. When two sends of the same name and size share the receive, a finish with another SHA-256 than the one being checked is refused (`sha_mismatch`), and the status says which SHA-256 it checks, so the PC no longer takes the other send's check as its own. `exists` now says the size of the file there (and an image's SHA-256), and something that is not a file where the receive writes has its own code (`not_a_file`). Not tried on a console yet.
 
 ## 1.7.3 - 2026-12-31
 
