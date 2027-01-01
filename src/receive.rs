@@ -712,8 +712,8 @@ fn delete(partial: &Path) -> Result<(), String> {
     }
 }
 
-/// A flush that failed for a reason other than the drive not flushing that kind of thing at all (EINVAL, ENOTSUP,
-/// EOPNOTSUPP: some file systems do not flush a folder): what was written may not be on the disk.
+/// A flush of a folder that failed for a reason other than the drive not flushing folders at all (EINVAL, ENOTSUP,
+/// EOPNOTSUPP): the rename may not be on the disk.
 fn flush_failed(e: &std::io::Error) -> bool {
     !matches!(e.raw_os_error(), Some(c) if c == libc::EINVAL || c == libc::ENOTSUP || c == libc::EOPNOTSUPP)
 }
@@ -772,21 +772,21 @@ fn verify_received(id: &str) {
     let Some((partial, dest, name, t0)) = recv().as_ref().filter(|r| r.id == id).map(|r| (r.partial.clone(), r.dest.clone(), r.name.clone(), r.started_ms))
     else { return };
     crate::rest::wait_awake();
-    // On the disk before it is read back, and before it gets its name: a flush that fails pauses it as a write error
-    // (as a PUT's does), so the PC sends it again and it is never verified or named as it may not be on the disk.
-    if let Err(e) = File::open(&partial).and_then(|f| f.sync_all()) {
+    // On the disk before it is read back, and before it gets its name, flushed through a handle open for writing (as
+    // prepare's, never through a link): a flush that fails pauses it as a write error (as a PUT's does), so the PC
+    // sends it again and it is never verified or named as it may not be on the disk.
+    let flushed = OpenOptions::new().write(true).custom_flags(libc::O_NOFOLLOW).open(&partial).and_then(|f| f.sync_all());
+    if let Err(e) = flushed {
         log!("receive: fsync {}: {e}", partial.display());
-        if flush_failed(&e) {
-            let mut g = recv();
-            let Some(r) = g.as_mut().filter(|r| r.id == id && r.stage == Stage::Verifying) else { return };
-            if r.stop.is_some() {
-                stopped(r, &partial);
-            } else {
-                let why = format!("flush: {e}");
-                pause(r, PauseReason::WriteError, Some(why.clone()), &why);
-            }
-            return;
+        let mut g = recv();
+        let Some(r) = g.as_mut().filter(|r| r.id == id && r.stage == Stage::Verifying) else { return };
+        if r.stop.is_some() {
+            stopped(r, &partial);
+        } else {
+            let why = format!("flush: {e}");
+            pause(r, PauseReason::WriteError, Some(why.clone()), &why);
         }
+        return;
     }
     let before = fs::metadata(&partial).ok();
     if logic::kind_of(&name).and_then(RecvKind::image).is_some() {

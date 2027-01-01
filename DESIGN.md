@@ -1829,8 +1829,8 @@ adds the image names (`.ffpkg` too, from 1.3.0, and `.ffpfs` and `.ffpfsc` from 
   and, when something whole could be hashed, `found`. It answers for a receive that ended too, until another starts or
   the payload restarts.
 - `POST /api/receive/finish?id=` (only with every byte: else 409 `incomplete` with `have`) -> 202 and the status: the file
-  is `fsync`ed, then it is checked (state `verifying`, its progress in `verify`). A failed `fsync` pauses it as a write
-  error (as a PUT's does): never verified or named when it may not be on the disk. A finish on a receive that verifies
+  is `fsync`ed (through a handle open for writing, `O_NOFOLLOW`), then it is checked (state `verifying`, its progress in
+  `verify`). A failed `fsync` pauses it as a write error (as a PUT's does): never verified or named when it may not be on the disk. A finish on a receive that verifies
   or verified one already (two sends of the same name and size share the receive under way) is 409 `sha_mismatch` when
   its SHA-256 is another, else 409 `state` with the `sha256` it verifies (`receive::finish_refused`), so the PC takes
   that verify as its own only when it is. A `.p5z` goes through the engine's
